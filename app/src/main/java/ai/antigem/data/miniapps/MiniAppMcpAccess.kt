@@ -47,6 +47,7 @@ object MiniAppMcpAccess {
         "language_mcp" to setOf("language_list", "language_catalog", "language_sections", "language_missing", "language_get", "language_export"),
         "browser_mcp" to setOf("browser_list_tabs", "browser_read_page", "browser_find", "browser_get_page_text", "browser_get_console_logs", "browser_read_network"),
         "terminal_mcp" to setOf("terminal_list_sessions", "terminal_read_output"),
+        "jev_mcp" to setOf("jev_health", "jev_yes_no", "jev_choice", "jev_rate", "jev_ask", "jev_batch"),
     )
 
     fun isReadOnly(server: String, tool: JSONObject): Boolean =
