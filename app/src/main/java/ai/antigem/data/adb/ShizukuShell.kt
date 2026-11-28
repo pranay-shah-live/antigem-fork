@@ -35,7 +35,7 @@ import kotlin.coroutines.resume
  */
 object ShizukuShell {
     private const val TAG = "ShizukuShell"
-    const val PACKAGE = "moe.shizuku.privileged.api"
+    const val PACKAGE = "com.krishna.omnishizuku"
     private const val PERMISSION_REQUEST = 4320
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
 
