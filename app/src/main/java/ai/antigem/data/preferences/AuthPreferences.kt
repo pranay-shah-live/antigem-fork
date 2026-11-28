@@ -57,6 +57,8 @@ class AuthPreferences(private val context: Context) {
         val ENABLED_MODELS = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_models")
         val IS_DEV_MODE_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_dev_mode_enabled")
         val CHAT_FONT_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("chat_font_scale")
+        /** Settings → Appearance → App text size; read at activity start from syncPrefs (see AppFontScale). */
+        val APP_FONT_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("app_font_scale")
         val WORKING_ANIMATION_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("working_animation_enabled")
         val CHAT_DIVIDERS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("chat_dividers_enabled")
         val IS_LOCAL_TOOLS_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_local_tools_enabled")
@@ -76,6 +78,8 @@ class AuthPreferences(private val context: Context) {
         val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
         val TERMINAL_SESSION_PILL_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("terminal_session_pill_enabled")
         val TERMINAL_DRAWER_SWIPE_AREA = stringPreferencesKey("terminal_drawer_swipe_area")
+        val TERMINAL_EXTRA_KEYS = stringPreferencesKey("terminal_extra_keys")
+        val TERMINAL_SESSION_SHORTCUTS = stringPreferencesKey("terminal_session_shortcuts")
         val TERMINAL_CHAR_BASED_INPUT = androidx.datastore.preferences.core.booleanPreferencesKey("terminal_char_based_input")
         val COMMAND_AUTO_EXECUTION_POLICY = stringPreferencesKey("command_auto_execution_policy")
         val COMMAND_SANDBOX_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("command_sandbox_enabled")
@@ -521,6 +525,31 @@ class AuthPreferences(private val context: Context) {
     }
 
     /**
+     * The terminal's extra-keys bar in Termux's format (rows of keys, see TerminalExtraKeys); empty = the default two
+     * rows. Changed in Settings → Terminal → Extra keys.
+     */
+    val terminalExtraKeys: Flow<String> = context.dataStore.data
+        .map { it[TERMINAL_EXTRA_KEYS] ?: "" }
+
+    fun getTerminalExtraKeysSync(): String = syncPrefs.getString("terminal_extra_keys", "") ?: ""
+
+    suspend fun saveTerminalExtraKeys(json: String) {
+        syncPrefs.edit().putString("terminal_extra_keys", json).apply()
+        context.dataStore.edit { it[TERMINAL_EXTRA_KEYS] = json }
+    }
+
+    /** The terminal's CTRL shortcuts (action → key, see TerminalExtraKeys.parseShortcuts); empty = the defaults. */
+    val terminalSessionShortcuts: Flow<String> = context.dataStore.data
+        .map { it[TERMINAL_SESSION_SHORTCUTS] ?: "" }
+
+    fun getTerminalSessionShortcutsSync(): String = syncPrefs.getString("terminal_session_shortcuts", "") ?: ""
+
+    suspend fun saveTerminalSessionShortcuts(json: String) {
+        syncPrefs.edit().putString("terminal_session_shortcuts", json).apply()
+        context.dataStore.edit { it[TERMINAL_SESSION_SHORTCUTS] = json }
+    }
+
+    /**
      * Terminal keyboard input mode. Off (the default): text mode, so the keyboard shows its toolbar and clipboard
      * (suggestions and autocorrect off). On: key presses only (Android's TYPE_NULL), for keyboards that misbehave in
      * text mode; no keyboard clipboard then.
@@ -713,6 +742,17 @@ class AuthPreferences(private val context: Context) {
     suspend fun saveChatFontScale(scale: Float) {
         context.dataStore.edit { prefs ->
             prefs[CHAT_FONT_SCALE] = scale
+        }
+    }
+
+    /** The copy the activity reads when it starts (see AppFontScale); written at once, before the restart. */
+    fun saveAppFontScaleSync(scale: Float) {
+        syncPrefs.edit().putFloat(ai.antigem.theme.AppFontScale.KEY, scale).commit()
+    }
+
+    suspend fun saveAppFontScale(scale: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[APP_FONT_SCALE] = scale
         }
     }
 
@@ -1086,6 +1126,7 @@ class AuthPreferences(private val context: Context) {
 
     val floatingSwitcherItems: Flow<List<String>> = context.dataStore.data
         .map {
+            // Network (the Network Interceptor's page) is off until ticked in Settings → Appearance
             val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files,private"
             withNotesSwitcherItem(raw.split(",").map { s -> s.trim() }.filter { s -> s.isNotEmpty() })
         }
@@ -1095,7 +1136,7 @@ class AuthPreferences(private val context: Context) {
         return withNotesSwitcherItem(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
     }
 
-    /** Lists saved before Notes / Files / Private Space existed get them at the end, until the user customizes the switcher items themselves. */
+    /** Lists saved before Notes / Files / Private Space existed get them at the end, until the user customizes the switcher items themselves (Network is never added: it is opt-in). */
     private fun withNotesSwitcherItem(items: List<String>): List<String> {
         val withNotes = if ("notes" in items || syncPrefs.getBoolean("floating_switcher_items_has_notes", false)) items else items + "notes"
         val withFiles = if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"

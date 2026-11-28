@@ -31,6 +31,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -59,6 +60,7 @@ import ai.antigem.domain.model.ModelQuota
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.theme.*
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -154,6 +156,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     GITHUB({ "GitHub" }, { L.settings.dialog.signInWithTheGithubCli }),
     ADB_CONNECT({ L.settings.dialog.adbConnect }, { L.settings.dialog.shellAccessToThisPhoneThrough }),
     ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
+    NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
     REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
     REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
     ANDROID_DEV({ L.settings.dialog.androidDevelopment }, { L.settings.dialog.buildKotlinComposeFlutterAndReact }),
@@ -250,6 +253,8 @@ fun SettingsDialog(
     onSetContextWindowLimit: (Int) -> Unit = {},
     onSetSummaryModelId: (String) -> Unit = {},
     onSetChatFontScale: (Float) -> Unit = {},
+    /** Saves a new app text size and restarts the screen with it (Settings → Appearance → App text size). */
+    onApplyAppFontScale: (Float) -> Unit = {},
     onSetThemeMode: (String) -> Unit = {},
     onSaveServerUrls: (String, String) -> Unit = { _, _ -> },
     onSaveTerminalPreferences: (Int, String, Int, String) -> Unit = { _, _, _, _ -> },
@@ -394,12 +399,52 @@ fun SettingsDialog(
     // Hoisted so the main list keeps its position while a sub-section is open
     val mainMenuScrollState = rememberScrollState()
 
+    // Where agents run has edits not saved yet: every way out of it (Back, the back arrow, Done, Manage) asks first
+    var serversUnsaved by remember { mutableStateOf(false) }
+    // the way out the user took, waiting for their answer to "Unsaved server settings"
+    var pendingLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun leave(go: () -> Unit) {
+        if (serversUnsaved && currentSection == SettingsSection.SERVERS) pendingLeave = go else go()
+    }
+    pendingLeave?.let { go ->
+        AlertDialog(
+            onDismissRequest = { pendingLeave = null },
+            icon = { Icon(Icons.Outlined.Info, null, tint = ClaudeTerracotta, modifier = Modifier.size(28.dp)) },
+            title = { Text(L.settings.serversSettings.unsavedServerSettings, fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+            text = {
+                Text(
+                    L.settings.serversSettings.youHaveUnsavedChangesInThe,
+                    fontSize = 13.5.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { pendingLeave = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta),
+                    shape = RoundedCornerShape(8.dp)
+                ) { Text(L.settings.serversSettings.keepEditing, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                // leaving drops the page and its edits: the next visit shows the saved settings
+                TextButton(onClick = {
+                    pendingLeave = null
+                    serversUnsaved = false
+                    go()
+                }) { Text(L.settings.serversSettings.discardChanges, color = MaterialTheme.colorScheme.error) }
+            },
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    }
+
     // Intercept system Back button
     BackHandler(enabled = true) {
-        if (currentSection != SettingsSection.MAIN) {
-            currentSection = currentSection.parent
-        } else {
-            onDismiss()
+        leave {
+            if (currentSection != SettingsSection.MAIN) {
+                currentSection = currentSection.parent
+            } else {
+                onDismiss()
+            }
         }
     }
 
@@ -454,10 +499,12 @@ fun SettingsDialog(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (currentSection != SettingsSection.MAIN) {
-                            currentSection = currentSection.parent
-                        } else {
-                            onDismiss()
+                        leave {
+                            if (currentSection != SettingsSection.MAIN) {
+                                currentSection = currentSection.parent
+                            } else {
+                                onDismiss()
+                            }
                         }
                     }) {
                         Icon(
@@ -478,7 +525,7 @@ fun SettingsDialog(
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    TextButton(onClick = onDismiss) {
+                    TextButton(onClick = { leave(onDismiss) }) {
                         Text(
                             text = L.common.done,
                             color = ClaudeTerracotta,
@@ -625,6 +672,7 @@ fun SettingsDialog(
                         cardBg = cardBg,
                         cardBorder = cardBorder,
                         onSetChatFontScale = onSetChatFontScale,
+                        onApplyAppFontScale = onApplyAppFontScale,
                         onSetFloatingSwitcherOrientation = onSetFloatingSwitcherOrientation,
                         floatingSwitcherHandleIcon = floatingSwitcherHandleIcon,
                         onSetFloatingSwitcherHandleIcon = onSetFloatingSwitcherHandleIcon,
@@ -654,9 +702,12 @@ fun SettingsDialog(
                         onSaveServerUrls = onSaveServerUrls,
                         onInstallTermux = onInstallLocalTools,
                         onManageChroot = { path ->
-                            chrootManagePath = path
-                            currentSection = SettingsSection.UBUNTU_CHROOT
-                        }
+                            leave {
+                                chrootManagePath = path
+                                currentSection = SettingsSection.UBUNTU_CHROOT
+                            }
+                        },
+                        onUnsavedChanged = { serversUnsaved = it }
                     )
 
                     SettingsSection.CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(cardBg = cardBg, cardBorder = cardBorder)
@@ -917,6 +968,10 @@ fun SettingsDialog(
                         cardBorder = cardBorder,
                         onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }
                     )
+                    SettingsSection.NETWORK_INTERCEPTOR -> NetcapSettingsScreen(
+                        cardBg = cardBg,
+                        cardBorder = cardBorder
+                    )
                     SettingsSection.TERMUX_SUPPORT -> TermuxSupportMenu(
                         cardBg = cardBg,
                         onNavigate = { currentSection = it }
@@ -1132,6 +1187,7 @@ private fun MainSettingsMenu(
                 githubRow,
                 deviceTools.adb,
                 deviceTools.automation,
+                row(SettingsSection.NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck, c.accentTeal),
                 reaRow,
                 androidDevRow,
                 // Termux:API and X11, used by the Termux packages in the terminal; with the Ubuntu chroot only X11
@@ -1683,6 +1739,7 @@ private fun AppearanceSubScreen(
     cardBg: Color,
     cardBorder: BorderStroke,
     onSetChatFontScale: (Float) -> Unit,
+    onApplyAppFontScale: (Float) -> Unit,
     onSetFloatingSwitcherOrientation: (String) -> Unit,
     floatingSwitcherHandleIcon: String,
     onSetFloatingSwitcherHandleIcon: (String) -> Unit,
@@ -1705,6 +1762,86 @@ private fun AppearanceSubScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // App text size: the app's own screens, menus, lists and dialogs (not chat messages). The slider only moves the
+        // sample line; Apply saves it and restarts the screen, so every popup window takes it too (see AppFontScale)
+        val appFontScale = ai.antigem.theme.LocalAppFontScale.current
+        var pendingAppFontScale by remember(appFontScale) { mutableFloatStateOf(appFontScale) }
+        Column {
+            Text(
+                text = L.settings.dialog.appTextSizeValue((pendingAppFontScale * 100).roundToInt()),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = L.settings.dialog.settingsListsMenusAndDialogsChat,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = cardBorder
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("A", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Slider(
+                        value = pendingAppFontScale,
+                        // 5% steps
+                        onValueChange = { pendingAppFontScale = (it * 20).roundToInt() / 20f },
+                        valueRange = ai.antigem.theme.AppFontScale.MIN..ai.antigem.theme.AppFontScale.MAX,
+                        steps = 10,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = ClaudeTerracotta,
+                            activeTrackColor = ClaudeTerracotta
+                        )
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text("A", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // drawn at the slider's size (this page itself still has the size the screen started with)
+                Text(
+                    text = L.settings.dialog.thisIsHowTheAppsText,
+                    fontSize = (14f * pendingAppFontScale / appFontScale).sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { pendingAppFontScale = 1f },
+                        enabled = pendingAppFontScale != 1f
+                    ) {
+                        Text(L.settings.dialog.reset, color = if (pendingAppFontScale != 1f) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                    }
+                    Button(
+                        onClick = { onApplyAppFontScale(pendingAppFontScale) },
+                        enabled = pendingAppFontScale != appFontScale,
+                        colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta, contentColor = Color.White)
+                    ) {
+                        Text(L.settings.dialog.apply)
+                    }
+                }
+            }
+        }
+
         // Font Scaling Section
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1820,7 +1957,7 @@ private fun AppearanceSubScreen(
                     ) {
                         Text(
                             text = L.settings.dialog.howDoesAntigemConnectToAgy,
-                            fontSize = (13 * chatFontScale).sp,
+                            fontSize = (13 * chatFontScale / appFontScale).sp,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
@@ -1840,8 +1977,8 @@ private fun AppearanceSubScreen(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = L.settings.dialog.antigemConnectsViaGrpcWebTo,
-                                fontSize = (13 * chatFontScale).sp,
-                                lineHeight = (18 * chatFontScale).sp,
+                                fontSize = (13 * chatFontScale / appFontScale).sp,
+                                lineHeight = (18 * chatFontScale / appFontScale).sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -2186,7 +2323,7 @@ private fun AppearanceSubScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private")
+                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private", "network")
                 val currentItems = floatingSwitcherItems.toMutableList()
                 val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
@@ -2201,6 +2338,7 @@ private fun AppearanceSubScreen(
                         "files" -> L.settings.dialog.filesFileExplorer
                         "run" -> L.settings.dialog.runBuildRunCommands
                         "private" -> L.privateSpace.settings.switcherLabel
+                        "network" -> L.netcap.ui.switcherLabel
                         else -> itemId
                     }
                     val itemIcon = when (itemId) {
@@ -2212,6 +2350,7 @@ private fun AppearanceSubScreen(
                         "files" -> Icons.Outlined.FolderOpen
                         "run" -> Icons.Outlined.PlayCircle
                         "private" -> Icons.Outlined.Shield
+                        "network" -> Icons.Outlined.SwapVert
                         else -> Icons.Outlined.ChatBubbleOutline
                     }
 
@@ -3025,6 +3164,8 @@ private fun McpSubScreen(
                 McpPreset(L.common.terminal, L.settings.dialog.runCommandsInTheTerminal, Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                 McpPreset(L.settings.dialog.android, L.settings.dialog.tapTypeReadThisPhone, Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,
                     localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
+                McpPreset(L.netcap.preset.title, L.netcap.preset.subtitle, Icons.Outlined.NetworkCheck, ai.antigem.theme.AppColors.accentIndigo,
+                    localSpec(bridge.NETWORK_MCP_NAME, "/network")),
                 McpPreset(L.common.notesToDos, L.settings.dialog.readEditYourNotes, Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                 McpPreset(L.common.jarvis, L.settings.dialog.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
                 McpPreset(L.common.theme, L.settings.dialog.createSwitchAppThemes, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
@@ -4577,6 +4718,29 @@ private fun TerminalSubScreen(
                         }
                     }
                 }
+
+                // The keys above the keyboard and the CTRL session shortcuts, like Termux's extra-keys / shortcut.*
+                var showExtraKeysEditor by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showExtraKeysEditor = true }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(L.settings.extraKeys.extraKeysAndShortcuts, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = L.settings.extraKeys.theKeysAboveTheKeyboardAnd,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                }
+                if (showExtraKeysEditor) ExtraKeysEditorDialog(onDismiss = { showExtraKeysEditor = false })
 
                 // Keyboard input mode: text mode (keyboard toolbar + clipboard) or key presses only (TYPE_NULL)
                 Row(
@@ -9078,6 +9242,32 @@ private fun AboutSubScreen(
                     )
                     Text(
                         text = BuildConfig.BUILD_TYPE.uppercase(Locale.ROOT),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+
+                // which APK this is: normal (AntiGem-v….apk), chroot (-chroot.apk) or x86_64 (-x86_64.apk, has the chroot)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = L.settings.dialog.variant,
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = when {
+                            BuildConfig.TARGET_ABI == "x86_64" -> "x86_64"
+                            BuildConfig.HAS_CHROOT -> "${L.settings.dialog.variantChroot} · ${BuildConfig.TARGET_ABI}"
+                            else -> "${L.settings.dialog.variantNormal} · ${BuildConfig.TARGET_ABI}"
+                        },
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,
