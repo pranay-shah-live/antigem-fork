@@ -1,10 +1,12 @@
 {
-  "version_code": 2060001,
-  "version_name": "F2.0.6-update1",
+  "version_code": 2060002,
+  "version_name": "F2.0.6-update2",
   "min_supported_version_code": 2,
   "changelog": [
-    "Recognize custom Shizuku forks (e.g. OmniShizuku) via permission detection and dynamic package resolution",
+    "Connect to remote device: bidirectional pairing with split UI for PC host vs Phone host",
+    "Expose phone agents to PC: monitor phone agents, chats and live events in VS Code with structured connection logging",
     "Merged upstream through 2.0.6-beta.2: App Text Size, IDE zoom persistence, Network Interceptor (netcap), home-screen scripts & Device controls, terminal extra keys, backup of chats for all agents, and stability fixes",
+    "Recognize custom Shizuku forks (e.g. OmniShizuku) via permission detection and dynamic package resolution",
     "Kept fork features: jev_mcp, 1-shot assistant tools, quote selected text, voice Type input, floating overlay controls, clickable file paths, crash diagnostics, native package installer, and fork release versioning"
   ],
   "is_critical": false,
