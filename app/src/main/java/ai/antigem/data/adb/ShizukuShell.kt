@@ -81,7 +81,17 @@ object ShizukuShell {
     }
 
     fun isInstalled(context: Context = appContext): Boolean =
-        runCatching { context.packageManager.getPackageInfo(PACKAGE, 0); true }.getOrDefault(false)
+        runCatching { Shizuku.pingBinder() }.getOrDefault(false) ||
+            shizukuPermission(context) != null ||
+            runCatching { context.packageManager.getPackageInfo(PACKAGE, 0); true }.getOrDefault(false)
+
+    fun getPackageName(context: Context = appContext): String? =
+        shizukuPermission(context)?.packageName
+
+    private fun shizukuPermission(context: Context) =
+        sequenceOf(ShizukuProvider.PERMISSION, "com.krishna.omnishizuku.permission.API_V23")
+            .mapNotNull { permission -> runCatching { context.packageManager.getPermissionInfo(permission, 0) }.getOrNull() }
+            .firstOrNull()
 
     fun refresh(denied: Boolean? = null) {
         if (!::appContext.isInitialized) return
@@ -90,7 +100,7 @@ object ShizukuShell {
         val usable = running && !tooOld
         val granted = usable && runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
         _status.value = Status(
-            installed = isInstalled(),
+            installed = running || isInstalled(),
             running = running,
             tooOld = tooOld,
             granted = granted,
