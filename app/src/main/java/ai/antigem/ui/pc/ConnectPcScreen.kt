@@ -184,13 +184,35 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
 
             // how to get the PC ready
             Card(cardBg, cardBorder) {
-                Text("ON THE PC (ONCE)", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                Text("SUBSECTION 1: USE PC AGENTS ON PHONE", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 Step(1, L.pc.connectPc.installAntigemInVsCodeAnd)
                 Step(2, L.pc.connectPc.turnOnThePcsSshServer)
                 Step(3, L.pc.connectPc.inAntigemOnThePcOpen)
                 Step(4, L.pc.connectPc.hereAddAPcPickIt)
                 Hint(L.pc.connectPc.thePhoneGetsItsOwnKey)
+            }
+
+            // Expose Phone Agents to PC
+            Card(cardBg, cardBorder) {
+                Text("SUBSECTION 2: EXPOSE PHONE AGENTS TO PC", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                Text("Run agents on this phone and monitor them live in VS Code on your PC.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Spacer(Modifier.height(6.dp))
+                val hostInfo = remember { ai.antigem.data.remote.PhoneHostManager.getHostInfo(context) }
+                Text("Bridge Listening: ${hostInfo.addresses.firstOrNull() ?: "127.0.0.1"}:${hostInfo.bridgePort}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Token: ${if (hostInfo.token.isNotBlank()) hostInfo.token else "Default (Local)"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        val clip = android.content.ClipData.newPlainText("AntiGem Device Payload", hostInfo.toJson())
+                        clipboard.setPrimaryClip(clip)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Copy Device Pairing Payload for VS Code")
+                }
             }
         }
     }
