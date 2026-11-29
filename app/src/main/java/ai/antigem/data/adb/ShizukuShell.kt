@@ -35,7 +35,7 @@ import kotlin.coroutines.resume
  */
 object ShizukuShell {
     private const val TAG = "ShizukuShell"
-    const val PACKAGE = "com.krishna.omnishizuku"
+    const val PACKAGE = "moe.shizuku.privileged.api"
     private const val PERMISSION_REQUEST = 4320
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
 
@@ -82,13 +82,15 @@ object ShizukuShell {
     }
 
     fun isInstalled(context: Context = appContext): Boolean =
-        shizukuPermission(context) != null
+        runCatching { Shizuku.pingBinder() }.getOrDefault(false) ||
+            shizukuPermission(context) != null ||
+            runCatching { context.packageManager.getPackageInfo(PACKAGE, 0); true }.getOrDefault(false)
 
     fun getPackageName(context: Context = appContext): String? =
         shizukuPermission(context)?.packageName
 
     private fun shizukuPermission(context: Context) =
-        sequenceOf("com.krishna.omnishizuku.permission.API_V23", ShizukuProvider.PERMISSION)
+        sequenceOf(ShizukuProvider.PERMISSION, "com.krishna.omnishizuku.permission.API_V23")
             .mapNotNull { permission -> runCatching { context.packageManager.getPermissionInfo(permission, 0) }.getOrNull() }
             .firstOrNull()
 
@@ -99,7 +101,7 @@ object ShizukuShell {
         val usable = running && !tooOld
         val granted = usable && runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
         _status.value = Status(
-            installed = isInstalled(),
+            installed = running || isInstalled(),
             running = running,
             tooOld = tooOld,
             granted = granted,
