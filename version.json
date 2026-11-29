@@ -1,8 +1,9 @@
 {
-  "version_code": 2060002,
-  "version_name": "F2.0.6-update2",
+  "version_code": 2060003,
+  "version_name": "F2.0.6-update3",
   "min_supported_version_code": 2,
   "changelog": [
+    "Fix VerifyError crash on opening ChatScreen by extracting ChatTopBar out of the main scaffold composition",
     "Connect to remote device: bidirectional pairing with split UI for PC host vs Phone host",
     "Expose phone agents to PC: monitor phone agents, chats and live events in VS Code with structured connection logging",
     "Merged upstream through 2.0.6-beta.2: App Text Size, IDE zoom persistence, Network Interceptor (netcap), home-screen scripts & Device controls, terminal extra keys, backup of chats for all agents, and stability fixes",
