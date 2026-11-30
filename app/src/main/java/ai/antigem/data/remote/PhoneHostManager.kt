@@ -69,8 +69,8 @@ object PhoneHostManager {
             java.net.URI(url).port.takeIf { it in 1..65535 } ?: fallback
         }.getOrDefault(fallback)
         // This phone's own local bridge, ignoring a connected-PC override (phone-host pairing is separate).
-        val bridgePort = port(authPrefs.localBridgeHttpUrl, ai.antigem.BuildConfig.BRIDGE_PORT)
-        val hubPort = port(authPrefs.localHubUrl, ai.antigem.BuildConfig.HUB_PORT)
+        val bridgePort = port(ai.antigem.data.preferences.AuthPreferences.localBridgeHttpUrl, ai.antigem.BuildConfig.BRIDGE_PORT)
+        val hubPort = port(ai.antigem.data.preferences.AuthPreferences.localHubUrl, ai.antigem.BuildConfig.HUB_PORT)
         val deviceName = PcConnect.phoneName().ifBlank { "${Build.MANUFACTURER} ${Build.MODEL}".trim() }
         val deviceId = runCatching { PcConnect.phoneId() }.getOrNull()?.takeIf { it.isNotBlank() } ?: "antigem-phone"
 
