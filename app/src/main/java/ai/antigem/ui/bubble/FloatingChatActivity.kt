@@ -48,6 +48,8 @@ class FloatingChatActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openOverlayOrPermission()
+        // Guards Android's copy/paste bar bug (crash in LocalFloatingToolbarPopup), see SafeActionModeLayout
+        ai.antigem.ui.components.SafeActionModeLayout.wrapContent(this)
     }
 
     override fun onResume() {

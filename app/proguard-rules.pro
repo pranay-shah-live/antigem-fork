@@ -104,3 +104,21 @@
 # one class, so redrawing "the Chats widgets" drew every AntiGem widget as Chats. Keep each one whole and named.
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget { <init>(); }
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
+# Hub WebSocket transport (data/remote/core/hubws): its proto3 JSON codec reads the generated messages' @WireField
+# fields, their ADAPTERs and enum constants by reflection (classes named in the annotations). Unused messages may
+# still be removed; the ones kept keep their names and these members.
+-keepnames class exa.language_server_pb.**
+-keepclassmembers class exa.language_server_pb.** {
+    @com.squareup.wire.WireField <fields>;
+    public static final com.squareup.wire.ProtoAdapter ADAPTER;
+}
+-keepclassmembers enum exa.language_server_pb.** {
+    public static **[] values();
+    <fields>;
+}
+
+# On-device models (LiteRT-LM): its native library calls back into these classes by name (message callbacks, tools)
+# and the AAR ships no keep rules.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**

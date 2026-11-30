@@ -22,7 +22,16 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import ai.antigem.i18n.L
 
-class AntiGemApplication : Application(), coil.ImageLoaderFactory {
+class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work.Configuration.Provider {
+    /**
+     * WorkManager sets itself up from this on its first use (its startup provider entry is removed in the manifest).
+     * Android sometimes creates the app without running the startup providers first (seen when it started the
+     * process only for the Automation accessibility service), and then the update-check scheduling in [onCreate]
+     * crashed with "WorkManager is not initialized properly".
+     */
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().build()
+
     /**
      * Images that live on the bridge (a server's files, attachments) need the security header, which Coil's
      * default client does not send. Only requests to the bridge address get it.
@@ -74,7 +83,19 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         }
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // before anything can start WebView: the folder it keeps its data in, so an old AntiGem process that is stuck
+        // closing (still holding WebView's lock) can't make WebView fail to start
+        ai.antigem.ui.browser.WebViewDataDir.choose(this)
+    }
+
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate() {
+        // Compose 1.13 smart selection (long-press grows to the whole phone number / address / link) writes the
+        // phone's suggested range into the selection unchecked: a reversed range crashed drawing the highlight
+        // ("Start(69) or End(34) is out of range"). Off before any Compose code loads; plain select / copy stay.
+        androidx.compose.foundation.ComposeFoundationFlags.isSmartSelectionEnabled = false
         super.onCreate()
         // a crash opens the crash screen (with the report) instead of the app just vanishing
         ai.antigem.crash.CrashHandler.install(this)
@@ -97,6 +118,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         })
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences(this)
+        // how the app talks to the Antigravity hub: gRPC, or its WebSocket once gRPC is gone (saved mode, default AUTO)
+        ai.antigem.data.remote.core.hubws.HubTransport.init(this)
         // where chat pictures that arrive as data are kept as files (its trim runs in the background)
         ai.antigem.data.media.InlineMediaStore.init(this)
         // the chosen light / dark themes and the custom ones, before the first screen draws

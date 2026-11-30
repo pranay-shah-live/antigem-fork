@@ -102,7 +102,7 @@ class AgyConversationService {
                             ?: metaObj?.root_conversation_id?.takeIf { it.isNotBlank() && it != cid }
                         val subagentSpec = metaObj?.subagent_spec
                         val subagentRole = subagentSpec?.role?.takeIf { it.isNotBlank() }
-                            ?: toolSource?.label?.takeIf { it.isNotBlank() }
+                            ?: toolSource?.title?.takeIf { it.isNotBlank() }
                         val subagentTypeName = subagentSpec?.type_name?.takeIf { it.isNotBlank() }
                             ?: toolSource?.tool_call?.name?.takeIf { it.isNotBlank() }
                         val nestingDepth = metaObj?.nesting_depth?.takeIf { it > 0 }
@@ -232,6 +232,22 @@ class AgyConversationService {
         )
         AgyLanguageService.UpdateConversationAnnotations().executeSafely(req).map { }
     }
+
+    /**
+     * The full checkpoint (compaction) at [stepIndex]. The live stream sends a checkpoint step without its summary and
+     * counts, so its row reads them here. Null when it can't be read.
+     */
+    suspend fun getCheckpoint(cascadeId: String, stepIndex: Int): exa.language_server_pb.CortexStepCheckpoint? =
+        withContext(Dispatchers.IO) {
+            val req = GetCascadeTrajectoryStepsRequest(
+                cascade_id = cascadeId,
+                step_offset = stepIndex,
+                trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
+            )
+            val steps = AgyLanguageService.GetCascadeTrajectorySteps().executeSafely(req).getOrNull()?.steps ?: return@withContext null
+            // the list starts at the step (a hub that ignored the offset would send every step)
+            steps.firstOrNull()?.checkpoint ?: steps.getOrNull(stepIndex)?.checkpoint
+        }
 
     /**
      * Loads raw trajectory steps for a conversation via Wire typed RPC

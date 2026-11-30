@@ -268,8 +268,7 @@ fun ChatHistoryDrawer(
             if (conv.id in pinnedIds) {
                 PINNED_GROUP
             } else if (conv.workspaceUri.isNotBlank()) {
-                val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                java.io.File(clean).name.ifBlank { L.common.workspace }
+                ai.antigem.data.remote.HostFileUri.name(conv.workspaceUri).ifBlank { L.common.workspace }
             } else {
                 "General"
             }
@@ -894,6 +893,7 @@ fun ChatHistoryDrawer(
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> L.common.claude
                                 ai.antigem.domain.model.AgentKind.OPENCODE -> L.drawer.chatHistoryDrawer.opencode
                                 ai.antigem.domain.model.AgentKind.CODEX -> L.common.codex
+                                ai.antigem.domain.model.AgentKind.LOCAL -> L.common.onDevice
                             }
                             add(agent to label)
                         }
@@ -1659,6 +1659,7 @@ private fun ChatHistoryItemRow(
                 val isClaudeChat = conv.agent == ai.antigem.domain.model.AgentKind.CLAUDE
                 val isOpenCodeChat = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE
                 val isCodexChat = conv.agent == ai.antigem.domain.model.AgentKind.CODEX
+                val isLocalChat = conv.agent == ai.antigem.domain.model.AgentKind.LOCAL
                 if (isJarvis) {
                     ai.antigem.ui.jarvis.JarvisBotIcon(19.dp, ai.antigem.ui.jarvis.Cyan.copy(alpha = if (isSelected) 1f else 0.85f))
                 } else Icon(
@@ -1670,6 +1671,7 @@ private fun ChatHistoryItemRow(
                         isClaudeChat -> ai.antigem.ui.components.ClaudeAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isOpenCodeChat -> ai.antigem.ui.components.OpenCodeAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isCodexChat -> ai.antigem.ui.components.CodexAccent.copy(alpha = if (isSelected) 1f else 0.85f)
+                        isLocalChat -> ai.antigem.ui.components.LocalAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isSelected -> ClaudeTerracotta
                         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     },
@@ -2110,8 +2112,7 @@ fun SearchChatsDialog(
         val list = mutableListOf("All")
         conversations.forEach { conv ->
             if (conv.workspaceUri.isNotBlank()) {
-                val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                val name = java.io.File(clean).name.ifBlank { L.common.workspace }
+                val name = ai.antigem.data.remote.HostFileUri.name(conv.workspaceUri).ifBlank { L.common.workspace }
                 if (!list.contains(name)) list.add(name)
             }
         }
@@ -2131,8 +2132,7 @@ fun SearchChatsDialog(
             val matchesWorkspace = when (selectedWorkspaceFilter) {
                 "All" -> true
                 else -> {
-                    val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                    val name = java.io.File(clean).name.ifBlank { L.common.workspace }
+                    val name = ai.antigem.data.remote.HostFileUri.name(conv.workspaceUri).ifBlank { L.common.workspace }
                     name.equals(selectedWorkspaceFilter, ignoreCase = true)
                 }
             }
@@ -2501,8 +2501,7 @@ fun SearchChatsDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (conv.workspaceUri.isNotBlank()) {
-                                            val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                                            val name = java.io.File(clean).name.ifBlank { L.common.workspace }
+                                            val name = ai.antigem.data.remote.HostFileUri.name(conv.workspaceUri).ifBlank { L.common.workspace }
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
                                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
