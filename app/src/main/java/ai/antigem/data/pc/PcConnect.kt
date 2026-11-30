@@ -350,7 +350,10 @@ object PcConnect {
 
     // ------------------------------------------------------------------------------------------------ pairing
 
-    class PairingException(message: String) : Exception(message)
+    open class PairingException(message: String) : Exception(message)
+
+    /** Pairing saved the PC, but the SSH login check failed; [pc] is what was stored. */
+    class PairedSshFailedException(message: String, val pc: PairedPc) : PairingException(message)
 
     /** What pairing reports along the way ("Checking the code…"). */
     fun interface Progress { fun step(text: String) }
@@ -426,7 +429,7 @@ object PcConnect {
 
         progress.step("Testing the connection…")
         testConnection(pc)?.let { problem ->
-            throw PairingException("Paired, but the SSH login to the PC failed: $problem")
+            throw PairedSshFailedException("Paired, but the SSH login to the PC failed: $problem", pc)
         }
         pc
     }
