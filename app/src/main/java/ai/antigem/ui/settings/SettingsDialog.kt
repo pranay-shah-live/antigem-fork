@@ -219,6 +219,14 @@ private fun chrootRunsPhone(): Boolean =
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
+private fun pcServersInUse(): Boolean {
+    val pcs by ai.antigem.data.pc.PcConnect.pcs.collectAsState()
+    val activeId by ai.antigem.data.pc.PcConnect.activeId.collectAsState()
+    val enabled by ai.antigem.data.pc.PcConnect.enabled.collectAsState()
+    return pcs.firstOrNull { it.id == activeId } != null && enabled
+}
+
+@Composable
 fun SettingsDialog(
     userEmail: String?,
     projectId: String,
@@ -690,7 +698,7 @@ fun SettingsDialog(
                     )
 
                     // a PC in use (Connect to PC): the form would show the PC's values, so it waits for the switch back
-                    SettingsSection.SERVERS -> if (ai.antigem.data.pc.PcConnect.active() != null) {
+                    SettingsSection.SERVERS -> if (pcServersInUse()) {
                         ai.antigem.ui.pc.PcServersNotice(cardBg, cardBorder, onOpenConnectPc = { currentSection = SettingsSection.CONNECT_PC })
                     } else ServersSubScreen(
                         currentHubUrl = agyHubUrl,
