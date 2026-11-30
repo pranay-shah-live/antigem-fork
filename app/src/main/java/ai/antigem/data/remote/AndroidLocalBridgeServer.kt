@@ -49,7 +49,6 @@ class AndroidLocalBridgeServer private constructor() {
         const val LANGUAGE_MCP_NAME = "language_mcp"
         const val MINI_APP_DEVELOPER_MCP_NAME = "mini_app_developer_mcp"
         const val JEV_MCP_NAME = "jev_mcp"
-        /** network_mcp lives in the Network Interceptor engine (Go); /network forwards to it (NetcapManager). */
         const val NETWORK_MCP_NAME = "network_mcp"
         fun isDeveloperMcpName(name: String) = name == DEVELOPER_MCP_NAME || name == LEGACY_DEVELOPER_MCP_NAME
         private const val TAG = "AndroidBridgeServer"
@@ -325,9 +324,7 @@ class AndroidLocalBridgeServer private constructor() {
                         handleMcpHttp(McpEndpoint.JEV, method, body, out)
                     }
                     path == "/network" -> {
-                        val (code, type, text) = ai.antigem.data.netcap.NetcapManager.proxyMcp(ctx, method, body)
-                        if (code == 202 && text.isEmpty()) sendResponse(out, 202, "application/json", "")
-                        else sendResponse(out, code, type, text)
+                        sendResponse(out, 404, "application/json", "{\"error\":\"network_mcp not available\"}")
                     }
                     path == "/api/health" -> {
                         val res = JSONObject().apply {

@@ -1,5 +1,6 @@
 package ai.antigem.ui.pc
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,12 +31,13 @@ import ai.antigem.data.pc.PcConnect.PairedPc
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 
-/** The pairing port VS Code uses when the user types the address by hand (it is shown next to the code there). */
+/** The pairing port VS Code uses for the existing PC-agent-on-phone flow. */
 private const val DEFAULT_PAIR_PORT = 1250
 
 private val PcAccent: Color get() = ai.antigem.theme.AppColors.accentTeal
@@ -82,7 +84,7 @@ private fun SwitchConfirm(target: PairedPc?, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         icon = { Icon(if (target != null) osIcon(target.os) else Icons.Outlined.PhoneAndroid, null, tint = PcAccent) },
-        title = { Text(if (target != null) "Use ${target.name}?" else "$back?", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+        title = { Text(if (target != null) L.pc.connectPc.useNameQuestion(target.name) else "$back?", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
         text = {
             Text(
                 if (target != null) L.pc.connectPc.antigemReopensAndConnectsToName(target.name)
@@ -118,6 +120,9 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
     var confirmOff by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PairedPc?>(null) }
     var removing by remember { mutableStateOf<PairedPc?>(null) }
+    var showPhonePair by remember { mutableStateOf(false) }
+    val phoneHostInfo = remember(context) { ai.antigem.data.remote.PhoneHostManager.getHostInfo(context) }
+    val localServerStatus by ai.antigem.data.local.LocalServerManager.status.collectAsState()
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
@@ -149,7 +154,7 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
         if (enabled) {
             // what the app uses now
             Card(cardBg, cardBorder) {
-                Text("NOW USING", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                Text(L.pc.connectPc.nowUsingHeader, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).background(if (active != null) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), CircleShape))
@@ -164,7 +169,7 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
 
             // paired PCs
             Card(cardBg, cardBorder) {
-                Text("PAIRED PCS", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                Text(L.pc.connectPc.pairedPcs, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 if (pcs.isEmpty()) Hint(L.pc.connectPc.noPcYetTapAddA)
                 pcs.forEach { pc ->
@@ -184,7 +189,7 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
 
             // how to get the PC ready
             Card(cardBg, cardBorder) {
-                Text("ON THE PC (ONCE)", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                Text(L.pc.connectPc.usePcAgentsOnPhone, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 Step(1, L.pc.connectPc.installAntigemInVsCodeAnd)
                 Step(2, L.pc.connectPc.turnOnThePcsSshServer)
@@ -192,10 +197,38 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
                 Step(4, L.pc.connectPc.hereAddAPcPickIt)
                 Hint(L.pc.connectPc.thePhoneGetsItsOwnKey)
             }
+
+            // Expose Phone Agents to PC
+            Card(cardBg, cardBorder) {
+                Text(L.pc.connectPc.exposePhoneAgentsToPc, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                Text(L.pc.connectPc.runAgentsOnPhone, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Spacer(Modifier.height(6.dp))
+                val lanEnabled = ai.antigem.data.preferences.AuthPreferences(context).isLanRemoteAccessEnabledSync()
+                val bridgeRunning = localServerStatus is ai.antigem.data.local.LocalServerStatus.Running
+                Text(L.pc.connectPc.phoneValue(phoneHostInfo.addresses.firstOrNull { it != "127.0.0.1" } ?: L.pc.connectPc.noLanAddress), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(L.pc.connectPc.bridgeHubPorts(phoneHostInfo.bridgePort, phoneHostInfo.hubPort), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Text(
+                    when {
+                        !lanEnabled -> L.pc.connectPc.lanAccessOff
+                        !bridgeRunning -> L.pc.connectPc.phoneBridgeNotRunning
+                        else -> L.pc.connectPc.phoneBridgeReady
+                    },
+                    fontSize = 12.sp,
+                    color = if (lanEnabled && bridgeRunning) QuotaGreen else MaterialTheme.colorScheme.error
+                )
+                Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = { showPhonePair = true },
+                    enabled = lanEnabled && bridgeRunning && phoneHostInfo.addresses.any { it != "127.0.0.1" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(L.pc.connectPc.findPcAndPair) }
+            }
         }
     }
 
     if (showAdd) AddPcDialog(onDismiss = { showAdd = false }, onConnect = { pc -> showAdd = false; switchTarget = pc })
+    if (showPhonePair) PhoneAgentPairDialog(onDismiss = { showPhonePair = false })
     switchTarget?.let { SwitchConfirm(it) { switchTarget = null } }
     if (switchBack) SwitchConfirm(null) { switchBack = false }
     if (confirmOff) {
@@ -228,7 +261,7 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
         AlertDialog(
             onDismissRequest = { removing = null },
             icon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Remove ${pc.name}?", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+            title = { Text(L.pc.connectPc.removeNameQuestion(pc.name), fontWeight = FontWeight.Bold, fontSize = 17.sp) },
             text = {
                 Text(
                     L.pc.connectPc.valueThisPhoneForgetsThePc((if (inUse) L.pc.connectPc.youAreUsingItNowSwitch else "")),
@@ -245,6 +278,64 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text(L.common.cancel) } }
         )
     }
+}
+
+@Composable
+private fun PhoneAgentPairDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hosts by remember { mutableStateOf<List<PcConnect.NearbyPhoneHost>>(emptyList()) }
+    var selected by remember { mutableStateOf<PcConnect.NearbyPhoneHost?>(null) }
+    var code by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf(L.pc.connectPc.searchingThisWifiForVsCode) }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        runCatching { PcConnect.discoverPhoneAgentHosts(context).collect { hosts = it } }
+            .onFailure { error = it.message ?: L.pc.connectPc.couldNotSearchThisWifi }
+    }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(L.pc.connectPc.pairPhoneAgentsWithVsCode, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (done) {
+                    Text(L.pc.connectPc.pairedVsCodeConnecting, fontSize = 13.sp, color = QuotaGreen)
+                } else {
+                    Text(L.pc.connectPc.pairPhoneAgentsInstructions, fontSize = 13.sp)
+                    if (hosts.isEmpty()) Text(progress, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    hosts.forEach { host ->
+                        OutlinedButton(onClick = { selected = host; error = null }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${if (selected?.id == host.id) "✓ " else ""}${host.name}  ·  ${host.host}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    selected?.let { host ->
+                        OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); error = null }, label = { Text(L.pc.connectPc.sixDigitCode) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                        if (busy) Text(progress, fontSize = 12.sp)
+                    }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                }
+            }
+        },
+        confirmButton = {
+            if (done) {
+                Button(onClick = onDismiss) { Text(L.common.close) }
+            } else {
+                Button(enabled = !busy && selected != null && code.length == 6, onClick = {
+                    val host = selected ?: return@Button
+                    busy = true
+                    scope.launch {
+                        runCatching { PcConnect.pairPhoneAgents(context, host.host, host.port, code) { progress = it } }
+                            .onSuccess { done = true }
+                            .onFailure { error = it.message ?: L.pc.connectPc.pairingFailed }
+                        busy = false
+                    }
+                }) { Text(if (busy) L.pc.connectPc.pairing else L.pc.connectPc.pairPhone) }
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy && !done, onClick = onDismiss) { Text(L.common.cancel) } }
+    )
 }
 
 @Composable
@@ -321,10 +412,11 @@ fun AddPcDialog(onDismiss: () -> Unit, onConnect: (PairedPc) -> Unit) {
                         scope.launch {
                             step = try {
                                 AddStep.Done(PcConnect.pair(s.host, s.port, code) { text -> step = AddStep.Working(s.name, text) })
-                            } catch (e: PcConnect.PairingException) {
+                            } catch (e: PcConnect.PairedSshFailedException) {
                                 // paired but the SSH test failed: the PC is saved, say what is wrong
-                                val saved = PcConnect.list().lastOrNull()?.takeIf { e.message?.startsWith("Paired") == true }
-                                AddStep.Failed(s.name, s.host, s.port, e.message ?: L.pc.connectPc.pairingFailed, saved)
+                                AddStep.Failed(s.name, s.host, s.port, e.message ?: L.pc.connectPc.pairingFailed, e.pc)
+                            } catch (e: PcConnect.PairingException) {
+                                AddStep.Failed(s.name, s.host, s.port, e.message ?: L.pc.connectPc.pairingFailed)
                             } catch (e: Exception) {
                                 AddStep.Failed(s.name, s.host, s.port, e.message ?: e.javaClass.simpleName)
                             }
@@ -407,12 +499,12 @@ private fun PickPc(onPick: (name: String, host: String, port: Int) -> Unit) {
     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     if (!manual) {
         TextButton(onClick = { manual = true }) { Text(L.pc.connectPc.notListedEnterTheAddressShown) }
-        Hint("Some routers hide devices from each other (guest Wi-Fi, \"client isolation\"); then typing the address works too.")
+        Hint(L.pc.connectPc.routersHideDevicesHint)
     } else {
         val parsed = parseAddress(address)
         OutlinedTextField(
             value = address, onValueChange = { address = it.trim().take(60) }, singleLine = true,
-            label = { Text(L.pc.connectPc.addressShownOnThePc) }, placeholder = { Text("192.168.1.10:$DEFAULT_PAIR_PORT") },
+            label = { Text(L.pc.connectPc.addressShownOnThePc) }, placeholder = { Text(L.pc.connectPc.addressPlaceholder(DEFAULT_PAIR_PORT)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth()
         )
         Button(enabled = parsed != null, onClick = { parsed?.let { (h, p) -> onPick(h, h, p) } }, modifier = Modifier.fillMaxWidth()) { Text(L.pc.connectPc.next) }
@@ -467,8 +559,9 @@ private fun CodeEntry(name: String, host: String, port: Int, onBack: () -> Unit,
 fun PcDrawerButton(onClick: () -> Unit) {
     val pcs by PcConnect.pcs.collectAsState()
     val activeId by PcConnect.activeId.collectAsState()
+    val enabled by PcConnect.enabled.collectAsState()
     val ssh by ai.antigem.data.remote.RemoteServerManager.sshState.collectAsState()
-    val inUse = pcs.any { it.id == activeId } && PcConnect.active() != null
+    val inUse = pcs.any { it.id == activeId } && enabled
     val color = when {
         !inUse -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
         ssh.connected -> QuotaGreen
@@ -562,7 +655,8 @@ fun PcQuickSheet(onDismiss: () -> Unit, onManage: () -> Unit) {
     LaunchedEffect(Unit) { PcConnect.init(context) }
     val pcs by PcConnect.pcs.collectAsState()
     val activeId by PcConnect.activeId.collectAsState()
-    val active = pcs.firstOrNull { it.id == activeId }
+    val enabled by PcConnect.enabled.collectAsState()
+    val active = pcs.firstOrNull { it.id == activeId }?.takeIf { enabled }
     val reach = rememberReachability(pcs)
     val sshState by ai.antigem.data.remote.RemoteServerManager.sshState.collectAsState()
     var showAdd by remember { mutableStateOf(false) }
@@ -604,7 +698,7 @@ fun PcQuickSheet(onDismiss: () -> Unit, onManage: () -> Unit) {
                             inUse -> L.pc.connectPc.inUseNotReachable to ai.antigem.theme.AppColors.warning
                             reach[pc.id] == true -> L.pc.connectPc.reachable to QuotaGreen
                             reach[pc.id] == false -> L.pc.connectPc.notReachable to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                            else -> "…" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                            else -> L.pc.connectPc.unknownState to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                         }
                         Box(Modifier.size(7.dp).background(color, CircleShape))
                         Spacer(Modifier.width(6.dp))
@@ -635,7 +729,10 @@ fun PcQuickSheet(onDismiss: () -> Unit, onManage: () -> Unit) {
 /** Settings › Servers while a PC is in use: its form would show the PC's values, so it waits until the switch back. */
 @Composable
 fun PcServersNotice(cardBg: Color, cardBorder: BorderStroke, onOpenConnectPc: () -> Unit) {
-    val active = PcConnect.active()
+    val pcs by PcConnect.pcs.collectAsState()
+    val activeId by PcConnect.activeId.collectAsState()
+    val enabled by PcConnect.enabled.collectAsState()
+    val active = pcs.firstOrNull { it.id == activeId }?.takeIf { enabled }
     var switchBack by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(cardBg, cardBorder) {

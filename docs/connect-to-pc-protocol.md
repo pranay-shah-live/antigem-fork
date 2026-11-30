@@ -4,7 +4,7 @@ This describes how the AntiGem app (phone) pairs with AntiGem in VS Code (PC). A
 agents of the bridge VS Code runs on the PC, through an SSH tunnel.
 
 - Phone side, already built: `app/.../data/pc/PcConnect.kt` and `PcPairingCrypto.kt`.
-- PC side: the VS Code extension, still to be built. It must match this document byte for byte.
+- PC side: the external AntiGem VS Code extension. It must match this document byte for byte. It is not part of this repo; `docs/connect-to-pc-mock-server.mjs` is a test stand-in.
 - Test implementation of the PC side, used to test the phone: `docs/connect-to-pc-mock-server.mjs`.
 
 ## Overview

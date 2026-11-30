@@ -193,6 +193,7 @@ internal fun ServersSubScreen(
 
     val initSecurityToken = remember { authPrefs.getSecurityTokenSync() }
     var securityToken by remember { mutableStateOf(initSecurityToken) }
+    var lanRemoteAccess by remember { mutableStateOf(authPrefs.isLanRemoteAccessEnabledSync()) }
 
     var remote by remember { mutableStateOf(AuthPreferences.currentRemoteMode) }
     // only with remote: reach the server's bridge/hub through the SSH connection instead of a domain or open ports
@@ -674,6 +675,52 @@ internal fun ServersSubScreen(
             }
         }
 
+        if (!remote) {
+            val phoneHost = remember(lanRemoteAccess, securityToken) { ai.antigem.data.remote.PhoneHostManager.getHostInfo(context) }
+            val phoneAddresses = phoneHost.addresses.filter { it != "127.0.0.1" }
+            val pairingPayload = phoneHost.toJson()
+            Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(L.settings.serversSettings.connectVsCodeToThisPhone, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(L.settings.serversSettings.bothDevicesMustBeOnSameLan, fontSize = 11.5.sp, color = subtle)
+                        }
+                        Switch(
+                            checked = lanRemoteAccess,
+                            onCheckedChange = { enabled ->
+                                lanRemoteAccess = enabled
+                                authPrefs.saveLanRemoteAccessEnabledSync(enabled)
+                                LocalServerManager.startServer(context, forceRestart = true)
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = QuotaGreen)
+                        )
+                    }
+                    Text(
+                        if (phoneAddresses.isEmpty()) L.settings.serversSettings.noLanIpv4AddressFound
+                        else if (phoneAddresses.size == 1) L.settings.serversSettings.phoneAddressValue(phoneAddresses.joinToString())
+                        else L.settings.serversSettings.phoneAddressesValue(phoneAddresses.joinToString()),
+                        fontSize = 11.5.sp,
+                        color = if (phoneAddresses.isEmpty()) MaterialTheme.colorScheme.error else subtle
+                    )
+                    Text(L.settings.serversSettings.bridgeHubPorts(phoneHost.bridgePort, phoneHost.hubPort), fontSize = 11.5.sp, color = subtle)
+                    OutlinedButton(
+                        onClick = {
+                            ai.antigem.data.clipboard.SafeClipboard.copy(context, L.settings.serversSettings.antigemPhonePairing, pairingPayload, sensitive = true)
+                            Toast.makeText(context, L.settings.serversSettings.pairingPayloadCopied, Toast.LENGTH_LONG).show()
+                        },
+                        enabled = lanRemoteAccess && phoneAddresses.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(L.settings.serversSettings.copyPairingPayload)
+                    }
+                }
+            }
+        }
+
         // ----- the chosen runtime of this phone -----
         if (!remote) {
             if (phoneChroot) {
@@ -844,7 +891,7 @@ internal fun ServersSubScreen(
                             onClick = {
                                 val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
                                 val snippet = L.settings.serversSettings.mapNginxvarAntigemKeyOkDefault(nginxVar, edgeValue.trim())
-                                ai.antigem.data.security.SecretClipboard.copy(context, "nginx rule", snippet)
+                                ai.antigem.data.security.SecretClipboard.copy(context, L.settings.serversSettings.nginxRule, snippet)
                                 Toast.makeText(context, L.settings.serversSettings.nginxRuleCopied, Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)
@@ -1192,7 +1239,7 @@ internal fun ServersSubScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            ai.antigem.data.security.SecretClipboard.copy(context, "Framed Security Header", framedHeader)
+                            ai.antigem.data.security.SecretClipboard.copy(context, L.settings.serversSettings.framedSecurityHeader, framedHeader)
                             Toast.makeText(context, L.settings.serversSettings.copiedFramedheaderToClipboard(framedHeader), Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)
@@ -1432,7 +1479,7 @@ private fun PortForwardsCard(cardBg: Color, cardBorder: BorderStroke, subtle: Co
                         Text("server :${f.serverPort} → http://127.0.0.1:${f.localPort} · $state", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = subtle)
                     }
                     androidx.compose.material3.IconButton(onClick = {
-                        if (SafeClipboard.copy(context, "Forwarded address", "http://127.0.0.1:${f.localPort}")) Toast.makeText(context, "Copied http://127.0.0.1:${f.localPort}", Toast.LENGTH_SHORT).show()
+                        if (SafeClipboard.copy(context, L.settings.serversSettings.forwardedAddress, "http://127.0.0.1:${f.localPort}")) Toast.makeText(context, L.settings.serversSettings.copiedAddress("http://127.0.0.1:${f.localPort}"), Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Outlined.ContentCopy, L.settings.serversSettings.copyAddress, modifier = Modifier.size(17.dp)) }
                     Switch(
                         checked = f.enabled,
