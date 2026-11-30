@@ -54,6 +54,7 @@ object PcConnect {
 
     private const val TAG = "PcConnect"
     const val SERVICE_TYPE = "_antigem-pc._tcp"
+    const val PHONE_AGENT_SERVICE_TYPE = "_antigem-phone._tcp"
 
     // kept in AuthPreferences' own file: its init reads the PC in use before anything connects
     private const val PREFS = "anti_gem_sync_prefs"
@@ -308,6 +309,35 @@ object PcConnect {
         awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
     }
 
+    data class NearbyPhoneHost(val id: String, val name: String, val os: String, val host: String, val port: Int)
+
+    /** VS Code instances accepting a short-lived phone-agent pairing code on this LAN. */
+    fun discoverPhoneAgentHosts(context: Context): Flow<List<NearbyPhoneHost>> = callbackFlow {
+        val nsd = context.getSystemService(NsdManager::class.java)
+        if (nsd == null) { trySend(emptyList()); close(); return@callbackFlow }
+        val found = linkedMapOf<String, NearbyPhoneHost>()
+        val resolving = Mutex()
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onServiceFound(info: NsdServiceInfo) {
+                launch {
+                    val r = resolving.withLock { resolve(nsd, info) } ?: return@launch
+                    val host = r.host?.hostAddress?.substringBefore('%') ?: return@launch
+                    val attrs = r.attributes.orEmpty()
+                    fun attr(k: String) = attrs[k]?.toString(Charsets.UTF_8).orEmpty()
+                    val foundHost = NearbyPhoneHost(attr("id").ifBlank { r.serviceName }, attr("name").ifBlank { r.serviceName }, attr("os"), host, r.port)
+                    synchronized(found) { found[info.serviceName] = foundHost; trySend(found.values.toList()) }
+                }
+            }
+            override fun onServiceLost(info: NsdServiceInfo) { synchronized(found) { found.remove(info.serviceName); trySend(found.values.toList()) } }
+            override fun onDiscoveryStarted(serviceType: String) { trySend(emptyList()) }
+            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { close(IllegalStateException("Searching this Wi-Fi failed ($errorCode)")) }
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+        }
+        nsd.discoverServices(PHONE_AGENT_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        awaitClose { runCatching { nsd.stopServiceDiscovery(listener) } }
+    }
+
     @Suppress("DEPRECATION")
     private suspend fun resolve(nsd: NsdManager, info: NsdServiceInfo): NsdServiceInfo? = withTimeoutOrNull(5_000) {
         suspendCancellableCoroutine { cont ->
@@ -382,8 +412,8 @@ object PcConnect {
             lastAddress = address,
             sshPort = info.optInt("sshPort", 22),
             user = info.optString("user").ifBlank { throw PairingException("The PC did not say which user to log in as.") },
-            bridgePort = info.optInt("bridgePort", 1244),
-            hubPort = info.optInt("hubPort", 1245),
+            bridgePort = info.optInt("bridgePort", 1238),
+            hubPort = info.optInt("hubPort", 1239),
             hostKeyType = chosen.type,
             hostKey = chosen.key,
             token = info.optString("token"),
@@ -399,6 +429,33 @@ object PcConnect {
             throw PairingException("Paired, but the SSH login to the PC failed: $problem")
         }
         pc
+    }
+
+    /** Sends this phone's LAN bridge details only after SPAKE2 proves the short-lived code shown in VS Code. */
+    suspend fun pairPhoneAgents(context: Context, address: String, port: Int, code: String, progress: Progress = Progress {}) = withContext(Dispatchers.IO) {
+        val digits = code.filter(Char::isDigit)
+        if (digits.length != 6) throw PairingException("Enter the 6-digit code shown in VS Code.")
+        val base = "http://${if (address.contains(':')) "[$address]" else address}:$port"
+        val host = ai.antigem.data.remote.PhoneHostManager.getHostInfo(context)
+        progress.step("Checking the code…")
+        val side = PcPairingCrypto.PhoneSide(digits, phoneId())
+        val start = postJson("$base/antigem/phone-host/start", JSONObject()
+            .put("v", 1).put("phoneId", phoneId()).put("phoneName", phoneName()).put("x", side.xHex))
+        val session = start.optString("session").ifBlank { throw PairingException("The PC answered something unexpected. Update AntiGem in VS Code.") }
+        val keys = runCatching { side.finish(start.getString("y")) }
+            .getOrElse { throw PairingException("The PC answered something unexpected. Update AntiGem in VS Code.") }
+        val pcConfirm = runCatching { PcPairingCrypto.fromHex(start.getString("confirm")) }.getOrNull()
+        if (pcConfirm == null || !PcPairingCrypto.same(pcConfirm, keys.pcConfirm)) throw PairingException("Wrong code. Check the six digits shown in VS Code.")
+        progress.step("Confirming this phone with VS Code…")
+        val phoneInfo = JSONObject().put("phoneId", phoneId()).put("phoneName", phoneName())
+            .put("addresses", JSONArray(host.addresses)).put("bridgePort", host.bridgePort)
+            .put("hubPort", host.hubPort).put("token", host.token)
+        val box = PcPairingCrypto.seal(keys.phoneToPc, phoneInfo.toString().toByteArray(Charsets.UTF_8))
+        val done = postJson("$base/antigem/phone-host/finish", JSONObject()
+            .put("v", 1).put("session", session).put("confirm", PcPairingCrypto.toHex(keys.phoneConfirm)).put("box", box))
+        runCatching { PcPairingCrypto.open(keys.pcToPhone, done.getString("box")) }
+            .getOrElse { throw PairingException("VS Code's confirmation could not be verified. Try again.") }
+        host.deviceName
     }
 
     /** Logs in with this phone's key and reads the bridge token. Null when it works, else the reason. */

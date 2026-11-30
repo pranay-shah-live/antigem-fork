@@ -265,8 +265,7 @@ kotlin {
 }
 
 dependencies {
-  // QR pairing between the Android app and AntiGem's VS Code extension
-  implementation("com.google.zxing:core:3.5.3")
+  // Pairing uses the existing LAN discovery and encrypted code handshake.
 
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)

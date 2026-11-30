@@ -1,10 +1,10 @@
 {
-  "version_code": 2060006,
-  "version_name": "F2.0.6-update6",
+  "version_code": 2060007,
+  "version_name": "F2.0.6-update7",
   "min_supported_version_code": 2,
   "changelog": [
-    "Pair Android and VS Code by scanning a QR code over a shared Wi-Fi or LAN",
-    "Use the running phone bridge ports and saved security token in the pairing QR",
+    "Pair the phone to VS Code over LAN using discovered PCs and a short-lived six-digit code",
+    "Send the active phone bridge ports and token only inside the encrypted pairing handshake",
     "Allow LAN access to the phone bridge by default, with a live setting to disable or restore it",
     "Fix remote attachment so VS Code reconnects to the phone without stopping the phone's bridge",
     "Refresh Antigravity, Claude, Codex, OpenCode, conversations, models, and phone projects after pairing",

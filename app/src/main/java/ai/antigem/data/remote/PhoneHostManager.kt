@@ -59,7 +59,7 @@ object PhoneHostManager {
         return ips
     }
 
-    /** Generates the HostInfo payload using the same token and ports as the running local bridge. */
+    /** Reads the active bridge address, ports and token for the encrypted phone-agent pairing handshake. */
     fun getHostInfo(context: Context): HostInfo {
         val ips = getLocalIpAddresses()
         val authPrefs = ai.antigem.data.preferences.AuthPreferences(context)

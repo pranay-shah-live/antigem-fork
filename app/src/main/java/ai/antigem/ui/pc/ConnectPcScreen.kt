@@ -2,7 +2,6 @@ package ai.antigem.ui.pc
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,7 +17,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -26,12 +24,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.graphics.Bitmap
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import java.util.EnumMap
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.pc.PcConnect
@@ -39,12 +31,13 @@ import ai.antigem.data.pc.PcConnect.PairedPc
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 
-/** The pairing port VS Code uses when the user types the address by hand (it is shown next to the code there). */
+/** The pairing port VS Code uses for the existing PC-agent-on-phone flow. */
 private const val DEFAULT_PAIR_PORT = 1250
 
 private val PcAccent: Color get() = ai.antigem.theme.AppColors.accentTeal
@@ -127,7 +120,7 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
     var confirmOff by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PairedPc?>(null) }
     var removing by remember { mutableStateOf<PairedPc?>(null) }
-    var showPhoneQr by remember { mutableStateOf(false) }
+    var showPhonePair by remember { mutableStateOf(false) }
     val phoneHostInfo = remember(context) { ai.antigem.data.remote.PhoneHostManager.getHostInfo(context) }
     val localServerStatus by ai.antigem.data.local.LocalServerManager.status.collectAsState()
 
@@ -219,39 +212,23 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
                     when {
                         !lanEnabled -> "LAN access is off. Enable it in Servers settings."
                         !bridgeRunning -> "Phone bridge is not running. Start the local server first."
-                        else -> "Phone bridge is ready · show the pairing QR only to a trusted PC."
+                        else -> "Phone bridge is ready · find your PC and enter its short-lived code."
                     },
                     fontSize = 12.sp,
                     color = if (lanEnabled && bridgeRunning) QuotaGreen else MaterialTheme.colorScheme.error
                 )
                 Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = { showPhoneQr = !showPhoneQr },
+                Button(
+                    onClick = { showPhonePair = true },
                     enabled = lanEnabled && bridgeRunning && phoneHostInfo.addresses.any { it != "127.0.0.1" },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (showPhoneQr) "Hide pairing QR code" else "Show pairing QR code for VS Code") }
-                if (showPhoneQr) {
-                    val qr = remember(phoneHostInfo) { createPhonePairingQr(phoneHostInfo.toJson()) }
-                    qr?.let {
-                        Image(it.asImageBitmap(), contentDescription = "Phone pairing QR code", modifier = Modifier.size(220.dp).align(Alignment.CenterHorizontally))
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val clip = android.content.ClipData.newPlainText("AntiGem Device Payload", phoneHostInfo.toJson())
-                        clipboard.setPrimaryClip(clip)
-                    },
-                    enabled = lanEnabled && bridgeRunning && phoneHostInfo.addresses.any { it != "127.0.0.1" },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Copy pairing payload (fallback)")
-                }
+                ) { Text("Find PC and pair") }
             }
         }
     }
 
     if (showAdd) AddPcDialog(onDismiss = { showAdd = false }, onConnect = { pc -> showAdd = false; switchTarget = pc })
+    if (showPhonePair) PhoneAgentPairDialog(onDismiss = { showPhonePair = false })
     switchTarget?.let { SwitchConfirm(it) { switchTarget = null } }
     if (switchBack) SwitchConfirm(null) { switchBack = false }
     if (confirmOff) {
@@ -303,18 +280,54 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
     }
 }
 
-private fun createPhonePairingQr(payload: String): Bitmap? = runCatching {
-    val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {
-        put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M)
-        put(EncodeHintType.MARGIN, 2)
+@Composable
+private fun PhoneAgentPairDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var hosts by remember { mutableStateOf<List<PcConnect.NearbyPhoneHost>>(emptyList()) }
+    var selected by remember { mutableStateOf<PcConnect.NearbyPhoneHost?>(null) }
+    var code by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf("Searching this Wi-Fi for AntiGem on your PC…") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        runCatching { PcConnect.discoverPhoneAgentHosts(context).collect { hosts = it } }
+            .onFailure { error = it.message ?: "Could not search this Wi-Fi." }
     }
-    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 640, 640, hints)
-    Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).also { bitmap ->
-        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
-            bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
-        }
-    }
-}.getOrNull()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Pair phone agents with VS Code", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Select this PC, then enter the six-digit code shown in AntiGem’s Connect to remote device page.", fontSize = 13.sp)
+                if (hosts.isEmpty()) Text(progress, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                hosts.forEach { host ->
+                    OutlinedButton(onClick = { selected = host; error = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${if (selected?.id == host.id) "✓ " else ""}${host.name}  ·  ${host.host}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                selected?.let { host ->
+                    OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6); error = null }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    if (busy) Text(progress, fontSize = 12.sp)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy && selected != null && code.length == 6, onClick = {
+                val host = selected ?: return@Button
+                busy = true
+                scope.launch {
+                    runCatching { PcConnect.pairPhoneAgents(context, host.host, host.port, code) { progress = it } }
+                        .onSuccess { progress = "Paired with $it. VS Code is connecting to this phone."; onDismiss() }
+                        .onFailure { error = it.message ?: "Pairing failed." }
+                    busy = false
+                }
+            }) { Text(if (busy) "Pairing…" else "Pair phone") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } }
+    )
+}
 
 @Composable
 private fun PcRow(pc: PairedPc, inUse: Boolean, reachable: Boolean?, onConnect: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
