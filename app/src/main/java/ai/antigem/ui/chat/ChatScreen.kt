@@ -2873,16 +2873,6 @@ fun ChatScreen(
                         messages
                     )
                 }
-                if (talkBackOn) {
-                    ChatTalkBackAnnouncer(
-                        chatKey = currentConv?.id,
-                        running = isActivelyRunning,
-                        compacting = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting),
-                        needsApproval = approvalItems.isNotEmpty(),
-                        hasQuestion = pendingQuestion != null,
-                        error = conversationError
-                    )
-                }
                 AnimatedVisibility(
                     visible = pendingQuestion != null && approvalItems.isEmpty(),
                     enter = expandVertically() + fadeIn(),
@@ -4348,9 +4338,6 @@ private fun ChatTopBar(
             ) {
                 // long-press the title: this chat on the home screen (an icon, or a widget)
                 var titleMenuOpen by remember { mutableStateOf(false) }
-                // same rule as the long-press below: TalkBack offers it as its long-press action
-                val titleConv = currentConv
-                val canPinTitle = titleConv != null && isChatStarted && !titleConv.readOnly && !isInFloatingWindow
                 Box(Modifier.weight(1f)) {
                     // the real title fades in when the chat gets one (instead of jumping from "New Chat")
                     Crossfade(
@@ -4362,9 +4349,6 @@ private fun ChatTopBar(
                                 val conv = currentConv
                                 if (conv != null && isChatStarted && !conv.readOnly && !isInFloatingWindow) titleMenuOpen = true
                             })
-                        }.semantics(mergeDescendants = true) {
-                            heading()
-                            if (canPinTitle) onLongClick(label = L.common.addToHomeScreen) { titleMenuOpen = true; true }
                         }
                     ) { chatTitle ->
                         Text(
@@ -4395,16 +4379,10 @@ private fun ChatTopBar(
                             .widthIn(max = 150.dp)
                             .clip(RoundedCornerShape(50))
                             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                            // nothing to open (chat started, no status dot): plain text for TalkBack, not a "disabled" button
-                            .then(
-                                if (!isChatStarted || showStatusDot) Modifier.clickable(
-                                    role = Role.Button,
-                                    onClickLabel = if (!isChatStarted) L.chat.screen.chooseProject else L.components.a11y.agentsStatus
-                                ) {
-                                    if (!isChatStarted) onShowProjectPicker()
-                                    else statusMenuOpen = true
-                                } else Modifier
-                            )
+                            .clickable {
+                                if (!isChatStarted) onShowProjectPicker()
+                                else if (showStatusDot) statusMenuOpen = true
+                            }
                             .padding(start = if (showStatusDot) 4.dp else 10.dp, end = if (isChatStarted) 10.dp else 4.dp, top = 3.dp, bottom = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -4416,12 +4394,7 @@ private fun ChatTopBar(
                                 modifier = Modifier
                                     .size(20.dp)
                                     .clip(CircleShape)
-                                    .clickable(role = Role.Button) { statusMenuOpen = true }
-                                    .semantics {
-                                        contentDescription = L.components.a11y.agentStatusValue(
-                                            agentEntries.joinToString { "${it.agent.label()}: ${it.label}" }
-                                        )
-                                    },
+                                    .clickable { statusMenuOpen = true },
                                 contentAlignment = Alignment.Center
                             ) {
                                 ai.antigem.ui.agents.AgentStatusDot(
@@ -4541,7 +4514,7 @@ private fun ChatTopBar(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .clickable(role = Role.Button) {
+                            .clickable {
                                 when (id) {
                                     "newchat" -> onNewChat()
                                     "ide" -> onNavigateToIde()
@@ -4569,7 +4542,7 @@ private fun ChatTopBar(
                         // a command running: a ring around the Run icon
                         if (id == "run" && anyRunGoing) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(30.dp).clearAndSetSemantics { },
+                                modifier = Modifier.size(30.dp),
                                 strokeWidth = 2.dp,
                                 color = ClaudeTerracotta
                             )

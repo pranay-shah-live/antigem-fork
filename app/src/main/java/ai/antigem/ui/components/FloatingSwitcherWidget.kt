@@ -377,7 +377,6 @@ fun FloatingSwitcherWidget(
                     "files" -> L.common.files
                     "run" -> L.common.run
                     "private" -> L.privateSpace.title
-                    "network" -> L.netcap.ui.title
                     else -> itemId
                 }
                 FloatingSwitcherItemButton(

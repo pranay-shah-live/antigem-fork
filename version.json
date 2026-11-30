@@ -1,14 +1,17 @@
 {
-  "version_code": 2060003,
-  "version_name": "F2.0.6-update3",
+  "version_code": 2060004,
+  "version_name": "F2.0.6-update4",
   "min_supported_version_code": 2,
   "changelog": [
-    "Fix VerifyError crash on opening ChatScreen by extracting ChatTopBar out of the main scaffold composition",
+    "Clean removal of Network Interceptor (netcap) engine and VPN background service",
+    "Streamline UI semantics and remove TalkBack announcer overhead",
+    "Optimized build speed: multi-threaded XZ compression (-T0) and Go CI caching",
+    "Fix VerifyError crash on opening ChatScreen by extracting ChatTopBar",
     "Connect to remote device: bidirectional pairing with split UI for PC host vs Phone host",
     "Expose phone agents to PC: monitor phone agents, chats and live events in VS Code with structured connection logging",
-    "Merged upstream through 2.0.6-beta.2: App Text Size, IDE zoom persistence, Network Interceptor (netcap), home-screen scripts & Device controls, terminal extra keys, backup of chats for all agents, and stability fixes",
+    "Merged upstream through 2.0.6-beta.2: App Text Size, IDE zoom persistence, home-screen scripts & Device controls, terminal extra keys, backup of chats for all agents, and stability fixes",
     "Recognize custom Shizuku forks (e.g. OmniShizuku) via permission detection and dynamic package resolution",
-    "Kept fork features: jev_mcp, 1-shot assistant tools, quote selected text, voice Type input, floating overlay controls, clickable file paths, crash diagnostics, native package installer, and fork release versioning"
+    "Kept fork features: Android automation (screen reading, gestures, screenshots), jev_mcp, 1-shot assistant tools, quote selected text, voice Type input, floating overlay controls, clickable file paths, crash diagnostics, native package installer, and fork release versioning"
   ],
   "is_critical": false,
   "beta": {
