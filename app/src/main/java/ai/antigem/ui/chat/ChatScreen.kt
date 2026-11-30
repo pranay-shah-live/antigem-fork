@@ -89,6 +89,7 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
@@ -4254,8 +4255,8 @@ internal fun resolveChatFileLink(path: String, workspaceUri: String?): String {
 private fun ChatTopBar(
     listState: androidx.compose.foundation.lazy.LazyListState,
     messagesNotEmpty: Boolean,
-    currentConv: ai.antigem.data.model.Conversation?,
-    conversations: List<ai.antigem.data.model.Conversation>,
+    currentConv: Conversation?,
+    conversations: List<Conversation>,
     cloudProjects: Any?,
     isLocalToolsInstalled: Boolean,
     isLocalToolsEnabled: Boolean,
