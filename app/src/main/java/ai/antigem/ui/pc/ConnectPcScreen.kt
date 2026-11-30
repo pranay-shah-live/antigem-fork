@@ -2,6 +2,7 @@ package ai.antigem.ui.pc
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -24,6 +26,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.Bitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.util.EnumMap
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.pc.PcConnect
@@ -119,6 +127,9 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
     var confirmOff by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PairedPc?>(null) }
     var removing by remember { mutableStateOf<PairedPc?>(null) }
+    var showPhoneQr by remember { mutableStateOf(false) }
+    val phoneHostInfo = remember(context) { ai.antigem.data.remote.PhoneHostManager.getHostInfo(context) }
+    val localServerStatus by ai.antigem.data.local.LocalServerManager.status.collectAsState()
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
@@ -200,19 +211,41 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 Text("Run agents on this phone and monitor them live in VS Code on your PC.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 Spacer(Modifier.height(6.dp))
-                val hostInfo = remember { ai.antigem.data.remote.PhoneHostManager.getHostInfo(context) }
-                Text("Bridge Listening: ${hostInfo.addresses.firstOrNull() ?: "127.0.0.1"}:${hostInfo.bridgePort}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text("Token: ${if (hostInfo.token.isNotBlank()) hostInfo.token else "Default (Local)"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                val lanEnabled = ai.antigem.data.preferences.AuthPreferences(context).isLanRemoteAccessEnabledSync()
+                val bridgeRunning = localServerStatus is ai.antigem.data.local.LocalServerStatus.Running
+                Text("Phone: ${phoneHostInfo.addresses.firstOrNull { it != "127.0.0.1" } ?: "No LAN address"}", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Bridge ${phoneHostInfo.bridgePort}  ·  Hub ${phoneHostInfo.hubPort}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Text(
+                    when {
+                        !lanEnabled -> "LAN access is off. Enable it in Servers settings."
+                        !bridgeRunning -> "Phone bridge is not running. Start the local server first."
+                        else -> "Phone bridge is ready · show the pairing QR only to a trusted PC."
+                    },
+                    fontSize = 12.sp,
+                    color = if (lanEnabled && bridgeRunning) QuotaGreen else MaterialTheme.colorScheme.error
+                )
                 Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = { showPhoneQr = !showPhoneQr },
+                    enabled = lanEnabled && bridgeRunning && phoneHostInfo.addresses.any { it != "127.0.0.1" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (showPhoneQr) "Hide pairing QR code" else "Show pairing QR code for VS Code") }
+                if (showPhoneQr) {
+                    val qr = remember(phoneHostInfo) { createPhonePairingQr(phoneHostInfo.toJson()) }
+                    qr?.let {
+                        Image(it.asImageBitmap(), contentDescription = "Phone pairing QR code", modifier = Modifier.size(220.dp).align(Alignment.CenterHorizontally))
+                    }
+                }
                 OutlinedButton(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        val clip = android.content.ClipData.newPlainText("AntiGem Device Payload", hostInfo.toJson())
+                        val clip = android.content.ClipData.newPlainText("AntiGem Device Payload", phoneHostInfo.toJson())
                         clipboard.setPrimaryClip(clip)
                     },
+                    enabled = lanEnabled && bridgeRunning && phoneHostInfo.addresses.any { it != "127.0.0.1" },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Copy Device Pairing Payload for VS Code")
+                    Text("Copy pairing payload (fallback)")
                 }
             }
         }
@@ -269,6 +302,19 @@ fun ConnectPcScreen(cardBg: Color, cardBorder: BorderStroke) {
         )
     }
 }
+
+private fun createPhonePairingQr(payload: String): Bitmap? = runCatching {
+    val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {
+        put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M)
+        put(EncodeHintType.MARGIN, 2)
+    }
+    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 640, 640, hints)
+    Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+    }
+}.getOrNull()
 
 @Composable
 private fun PcRow(pc: PairedPc, inUse: Boolean, reachable: Boolean?, onConnect: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
