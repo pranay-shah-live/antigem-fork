@@ -137,6 +137,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.ssh.SshSessionFactory.init(this)
         // Connect to PC: the paired PCs and the one in use (AuthPreferences reads the latter on its own too)
         ai.antigem.data.pc.PcConnect.init(this)
+        ai.antigem.data.remote.RemoteLogger.init(this)
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         ai.antigem.data.agent.agy.AgyCloud.init(this)
         // Analytics is off in this fork. It used to start from debug builds (the shipped variant) in test mode with

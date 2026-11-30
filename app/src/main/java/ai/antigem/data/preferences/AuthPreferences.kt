@@ -233,6 +233,10 @@ class AuthPreferences(private val context: Context) {
             get() = pcOverride?.bridgeUrl ?: storedBridgeHttpUrl
             set(value) { storedBridgeHttpUrl = value }
 
+        /** This phone's own local bridge/hub, ignoring a connected-PC override (used for phone-host pairing). */
+        val localBridgeHttpUrl: String get() = storedBridgeHttpUrl
+        val localHubUrl: String get() = storedHubUrl
+
         val currentBridgeWsUrl: String
             get() = toWsUrl(currentBridgeHttpUrl)
 
@@ -343,7 +347,7 @@ class AuthPreferences(private val context: Context) {
 
         fun isLoopbackHost(host: String): Boolean {
             val h = host.lowercase()
-            return h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "0.0.0.0"
+            return h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "[::1]"
         }
 
         fun toWsUrl(httpUrl: String): String = when {

@@ -2,6 +2,7 @@ package ai.antigem.data.remote
 
 import android.content.Context
 import android.os.Build
+import ai.antigem.data.pc.PcConnect
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.Inet4Address
@@ -67,10 +68,11 @@ object PhoneHostManager {
         fun port(url: String, fallback: Int): Int = runCatching {
             java.net.URI(url).port.takeIf { it in 1..65535 } ?: fallback
         }.getOrDefault(fallback)
-        val bridgePort = port(ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl, ai.antigem.BuildConfig.BRIDGE_PORT)
-        val hubPort = port(ai.antigem.data.preferences.AuthPreferences.currentHubUrl, ai.antigem.BuildConfig.HUB_PORT)
-        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        val deviceId = "antigem-phone-${Build.SERIAL.takeIf { it != "unknown" } ?: Build.MODEL.hashCode().toString()}"
+        // This phone's own local bridge, ignoring a connected-PC override (phone-host pairing is separate).
+        val bridgePort = port(authPrefs.localBridgeHttpUrl, ai.antigem.BuildConfig.BRIDGE_PORT)
+        val hubPort = port(authPrefs.localHubUrl, ai.antigem.BuildConfig.HUB_PORT)
+        val deviceName = PcConnect.phoneName().ifBlank { "${Build.MANUFACTURER} ${Build.MODEL}".trim() }
+        val deviceId = runCatching { PcConnect.phoneId() }.getOrNull()?.takeIf { it.isNotBlank() } ?: "antigem-phone"
 
         RemoteLogger.info(TAG, "Generated HostInfo", "port=$bridgePort, ips=$ips, hasToken=${token.isNotBlank()}")
 
