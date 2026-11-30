@@ -1,8 +1,12 @@
 {
-  "version_code": 2060004,
-  "version_name": "F2.0.6-update4",
+  "version_code": 2060005,
+  "version_name": "F2.0.6-update5",
   "min_supported_version_code": 2,
   "changelog": [
+    "Connect the Android app and VS Code over a shared Wi-Fi or LAN using a ready-to-paste pairing payload",
+    "Allow LAN access to the phone bridge by default, with a live setting to disable or restore it",
+    "Fix remote attachment so VS Code reconnects to the phone without stopping the phone's bridge",
+    "Refresh Antigravity, Claude, Codex, OpenCode, conversations, models, and phone projects after pairing",
     "Clean removal of Network Interceptor (netcap) engine and VPN background service",
     "Streamline UI semantics and remove TalkBack announcer overhead",
     "Optimized build speed: multi-threaded XZ compression (-T0) and Go CI caching",

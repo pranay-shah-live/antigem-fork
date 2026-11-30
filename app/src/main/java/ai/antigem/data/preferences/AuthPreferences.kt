@@ -903,6 +903,13 @@ class AuthPreferences(private val context: Context) {
     }
 
     /** Ports/bind the bridge LISTENS on at the server (blank = derived from the URLs). */
+    /** Lets a paired VS Code extension reach the phone's bridge on the local network. */
+    fun isLanRemoteAccessEnabledSync(): Boolean = syncPrefs.getBoolean("lan_remote_access_enabled", true)
+
+    fun saveLanRemoteAccessEnabledSync(enabled: Boolean) {
+        syncPrefs.edit().putBoolean("lan_remote_access_enabled", enabled).apply()
+    }
+
     fun getRemoteListenSync(): Triple<String, String, String> = Triple(
         syncPrefs.getString("remote_listen_bridge_port", "") ?: "",
         syncPrefs.getString("remote_listen_hub_port", "") ?: "",

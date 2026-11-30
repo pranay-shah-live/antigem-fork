@@ -118,6 +118,20 @@ private fun describeNetworkError(e: Throwable): String = when (e) {
     }
 }
 
+private fun localLanIpv4Addresses(): List<String> = try {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.inetAddresses.toList() }
+        .filterIsInstance<java.net.Inet4Address>()
+        .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress && it.isSiteLocalAddress }
+        .map { it.hostAddress.orEmpty() }
+        .filter(String::isNotBlank)
+        .distinct()
+        .sortedWith(compareBy<String>({ !it.startsWith("192.168.") }, { it }))
+} catch (_: Exception) {
+    emptyList()
+}
+
 /** HTTP reachability of the hub address (any answer below 500 means something answers; 502-504 is a proxy that cannot reach the hub). */
 private suspend fun probeHub(url: String, edge: Pair<String, String>? = null): Pair<Boolean, String> = withContext(Dispatchers.IO) {
     try {
@@ -193,6 +207,7 @@ internal fun ServersSubScreen(
 
     val initSecurityToken = remember { authPrefs.getSecurityTokenSync() }
     var securityToken by remember { mutableStateOf(initSecurityToken) }
+    var lanRemoteAccess by remember { mutableStateOf(authPrefs.isLanRemoteAccessEnabledSync()) }
 
     var remote by remember { mutableStateOf(AuthPreferences.currentRemoteMode) }
     // only with remote: reach the server's bridge/hub through the SSH connection instead of a domain or open ports
@@ -671,6 +686,62 @@ internal fun ServersSubScreen(
                     }
                 }
                 Text(L.settings.serversSettings.pickingAProfileSwitchesToIts, fontSize = 10.5.sp, color = subtle, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+
+        if (!remote) {
+            val phoneAddresses = remember { localLanIpv4Addresses() }
+            val pairingPayload = remember(phoneAddresses, securityToken) {
+                JSONObject().apply {
+                    put("v", 1)
+                    put("id", "antigem-phone")
+                    put("name", android.os.Build.MODEL.ifBlank { "AntiGem Phone" })
+                    put("addresses", org.json.JSONArray(phoneAddresses))
+                    put("address", phoneAddresses.firstOrNull().orEmpty())
+                    put("bridgePort", BuildConfig.BRIDGE_PORT)
+                    put("hubPort", BuildConfig.HUB_PORT)
+                    put("token", securityToken)
+                }.toString()
+            }
+            Card(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Connect VS Code to this phone", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("Both devices must be on the same Wi-Fi or LAN.", fontSize = 11.5.sp, color = subtle)
+                        }
+                        Switch(
+                            checked = lanRemoteAccess,
+                            onCheckedChange = { enabled ->
+                                lanRemoteAccess = enabled
+                                authPrefs.saveLanRemoteAccessEnabledSync(enabled)
+                                LocalServerManager.startServer(context, forceRestart = true)
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = QuotaGreen)
+                        )
+                    }
+                    Text(
+                        if (phoneAddresses.isEmpty()) "No LAN IPv4 address found. Connect to Wi-Fi, then reopen this page."
+                        else "Phone address${if (phoneAddresses.size == 1) "" else "es"}: ${phoneAddresses.joinToString()}",
+                        fontSize = 11.5.sp,
+                        color = if (phoneAddresses.isEmpty()) MaterialTheme.colorScheme.error else subtle
+                    )
+                    Text("Bridge ${BuildConfig.BRIDGE_PORT}  ·  Hub ${BuildConfig.HUB_PORT}", fontSize = 11.5.sp, color = subtle)
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("AntiGem phone pairing", pairingPayload))
+                            Toast.makeText(context, "Pairing payload copied. Paste it in VS Code → Connect to remote device.", Toast.LENGTH_LONG).show()
+                        },
+                        enabled = lanRemoteAccess && phoneAddresses.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Copy pairing payload")
+                    }
+                }
             }
         }
 
