@@ -369,6 +369,7 @@ object PcConnect {
      * PC (or updates it, when paired before) and returns it. Throws [PairingException] with a message for the user.
      */
     suspend fun pair(address: String, port: Int, code: String, progress: Progress = Progress {}): PairedPc = withContext(Dispatchers.IO) {
+    try {
         val digits = code.filter { it.isDigit() }
         if (digits.length != 6) {
             RemoteLogger.warn(TAG, "pair.wrongCode", "stage=enter")
@@ -446,10 +447,15 @@ object PcConnect {
         }
         RemoteLogger.info(TAG, "pair.ok", "pcId=${pc.id} name=${pc.name}")
         pc
+    } catch (e: PairingException) {
+        RemoteLogger.error(TAG, "pair.failed", e.message ?: e.javaClass.simpleName)
+        throw e
+    }
     }
 
     /** Sends this phone's LAN bridge details only after SPAKE2 proves the short-lived code shown in VS Code. */
     suspend fun pairPhoneAgents(context: Context, address: String, port: Int, code: String, progress: Progress = Progress {}) = withContext(Dispatchers.IO) {
+    try {
         val digits = code.filter(Char::isDigit)
         if (digits.length != 6) {
             RemoteLogger.warn(TAG, "phonePair.wrongCode", "stage=enter")
@@ -481,6 +487,10 @@ object PcConnect {
             .getOrElse { throw PairingException(L.pc.connectPc.pairingMsg.confirmationUnverified) }
         RemoteLogger.info(TAG, "phonePair.ok", "name=${host.deviceName}")
         host.deviceName
+    } catch (e: PairingException) {
+        RemoteLogger.error(TAG, "phonePair.failed", e.message ?: e.javaClass.simpleName)
+        throw e
+    }
     }
 
     /** Logs in with this phone's key and reads the bridge token. Null when it works, else the reason. */

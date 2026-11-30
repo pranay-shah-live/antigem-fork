@@ -29,16 +29,31 @@ object RemoteLogger {
         }
     }
 
+    // defense-in-depth: never emit secrets even if a caller accidentally passes one
+    private val secretPatterns = listOf(
+        Regex("(?i)\\b(token|x-device-id|authorization|secret|password|confirm|box)\\b\\s*[=:]\\s*\\S+"),
+        Regex("(?i)\\bBearer\\s+\\S+"),
+    )
+
+    /** Redacts `key=value`/`key: value` for sensitive keys and `Bearer <x>`. `hasToken=` is not a secret and is kept. */
+    fun scrub(text: String): String {
+        // Bearer first so `Authorization: Bearer <x>` can't leak <x>
+        var out = secretPatterns[1].replace(text, "Bearer ***")
+        out = secretPatterns[0].replace(out, "$1=***")
+        return out
+    }
+
     @Synchronized
     fun log(level: String, tag: String, message: String, meta: String? = null) {
         val now = dateFormat.format(Date())
-        val metaStr = if (!meta.isNullOrBlank()) " | $meta" else ""
-        val line = "[$now] [$level] [$tag] $message$metaStr\n"
+        val safeMessage = scrub(message)
+        val metaStr = if (!meta.isNullOrBlank()) " | ${scrub(meta)}" else ""
+        val line = "[$now] [$level] [$tag] $safeMessage$metaStr\n"
 
         when (level) {
-            "ERROR" -> Log.e("AntiGemRemote", "[$tag] $message$metaStr")
-            "WARN" -> Log.w("AntiGemRemote", "[$tag] $message$metaStr")
-            else -> Log.i("AntiGemRemote", "[$tag] $message$metaStr")
+            "ERROR" -> Log.e("AntiGemRemote", "[$tag] $safeMessage$metaStr")
+            "WARN" -> Log.w("AntiGemRemote", "[$tag] $safeMessage$metaStr")
+            else -> Log.i("AntiGemRemote", "[$tag] $safeMessage$metaStr")
         }
 
         val file = logFile ?: return
