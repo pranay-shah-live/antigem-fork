@@ -706,7 +706,7 @@ internal fun ServersSubScreen(
                     Text(L.settings.serversSettings.bridgeHubPorts(phoneHost.bridgePort, phoneHost.hubPort), fontSize = 11.5.sp, color = subtle)
                     OutlinedButton(
                         onClick = {
-                            ai.antigem.data.clipboard.SafeClipboard.copy(context, "AntiGem phone pairing", pairingPayload, sensitive = true)
+                            ai.antigem.data.clipboard.SafeClipboard.copy(context, L.settings.serversSettings.antigemPhonePairing, pairingPayload, sensitive = true)
                             Toast.makeText(context, L.settings.serversSettings.pairingPayloadCopied, Toast.LENGTH_LONG).show()
                         },
                         enabled = lanRemoteAccess && phoneAddresses.isNotEmpty(),
@@ -891,7 +891,7 @@ internal fun ServersSubScreen(
                             onClick = {
                                 val nginxVar = "http_" + edgeName.trim().lowercase().replace('-', '_')
                                 val snippet = L.settings.serversSettings.mapNginxvarAntigemKeyOkDefault(nginxVar, edgeValue.trim())
-                                ai.antigem.data.security.SecretClipboard.copy(context, "nginx rule", snippet)
+                                ai.antigem.data.security.SecretClipboard.copy(context, L.settings.serversSettings.nginxRule, snippet)
                                 Toast.makeText(context, L.settings.serversSettings.nginxRuleCopied, Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)
@@ -1239,7 +1239,7 @@ internal fun ServersSubScreen(
                     }
                     OutlinedButton(
                         onClick = {
-                            ai.antigem.data.security.SecretClipboard.copy(context, "Framed Security Header", framedHeader)
+                            ai.antigem.data.security.SecretClipboard.copy(context, L.settings.serversSettings.framedSecurityHeader, framedHeader)
                             Toast.makeText(context, L.settings.serversSettings.copiedFramedheaderToClipboard(framedHeader), Toast.LENGTH_SHORT).show()
                         },
                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)
@@ -1479,7 +1479,7 @@ private fun PortForwardsCard(cardBg: Color, cardBorder: BorderStroke, subtle: Co
                         Text("server :${f.serverPort} → http://127.0.0.1:${f.localPort} · $state", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = subtle)
                     }
                     androidx.compose.material3.IconButton(onClick = {
-                        if (SafeClipboard.copy(context, "Forwarded address", "http://127.0.0.1:${f.localPort}")) Toast.makeText(context, "Copied http://127.0.0.1:${f.localPort}", Toast.LENGTH_SHORT).show()
+                        if (SafeClipboard.copy(context, L.settings.serversSettings.forwardedAddress, "http://127.0.0.1:${f.localPort}")) Toast.makeText(context, L.settings.serversSettings.copiedAddress("http://127.0.0.1:${f.localPort}"), Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Outlined.ContentCopy, L.settings.serversSettings.copyAddress, modifier = Modifier.size(17.dp)) }
                     Switch(
                         checked = f.enabled,
