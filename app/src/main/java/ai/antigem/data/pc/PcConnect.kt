@@ -54,6 +54,10 @@ import ai.antigem.data.remote.RemoteLogger
 object PcConnect {
 
     private const val TAG = "PcConnect"
+
+    /** linked-device role; both directions are symmetric pairings (group 1) */
+    const val ROLE_PC_HOST = "pc-host"
+    const val ROLE_PHONE_HOST = "phone-host"
     const val SERVICE_TYPE = "_antigem-pc._tcp"
     const val PHONE_AGENT_SERVICE_TYPE = "_antigem-phone._tcp"
 
@@ -88,6 +92,8 @@ object PcConnect {
         val lastUsedAt: Long,
         /** At the last connect the PC let this phone open a shell ("Allow terminal from phone" in VS Code). */
         val shellAllowed: Boolean = false,
+        /** Linked-device role. This list holds [ROLE_PC_HOST] entries (a PC this phone links to); reserved for [ROLE_PHONE_HOST]. */
+        val role: String = ROLE_PC_HOST,
     ) {
         fun orderedAddresses(): List<String> = (listOf(lastAddress) + addresses).filter { it.isNotBlank() }.distinct()
 
@@ -97,7 +103,7 @@ object PcConnect {
             .put("sshPort", sshPort).put("user", user)
             .put("bridgePort", bridgePort).put("hubPort", hubPort)
             .put("hostKeyType", hostKeyType).put("hostKey", hostKey)
-            .put("token", token).put("pairedAt", pairedAt).put("lastUsedAt", lastUsedAt).put("shellAllowed", shellAllowed)
+            .put("token", token).put("pairedAt", pairedAt).put("lastUsedAt", lastUsedAt).put("shellAllowed", shellAllowed).put("role", role)
 
         companion object {
             fun fromJson(o: JSONObject): PairedPc? = runCatching {
@@ -118,6 +124,7 @@ object PcConnect {
                     pairedAt = o.optLong("pairedAt"),
                     lastUsedAt = o.optLong("lastUsedAt"),
                     shellAllowed = o.optBoolean("shellAllowed", false),
+                    role = o.optString("role", ROLE_PC_HOST).ifBlank { ROLE_PC_HOST },
                 )
             }.getOrNull()
         }
@@ -201,12 +208,22 @@ object PcConnect {
     }
 
     /** Forgets a PC on this phone (its key stays on the PC until removed there, in VS Code → Connect phone). */
-    fun remove(id: String) {
+    fun remove(id: String) { revoke(id) }
+
+    /**
+     * Revoke / unlink a linked device [id]: drop the persisted record, forget pinned SSH host keys, clear active
+     * reference, and log. **Local** revocation only — server-side key removal on the PC still happens in
+     * VS Code → Connect phone (`docs/connect-to-pc-protocol.md`); no cross-process revoke protocol yet (group 1).
+     */
+    fun revoke(id: String) {
         val pc = get(id) ?: return
         pc.orderedAddresses().forEach { SshSessionFactory.forgetHostKey(it, pc.sshPort) }
         writePcs(_pcs.value.filterNot { it.id == id })
-        // local unlink + forget pinned host keys; key removal on the PC side still has to happen there
-        RemoteLogger.info(TAG, "unlink", "pcId=${pc.id} name=${pc.name} forgotHostKey=true")
+        if (_activeId.value == id) {
+            _activeId.value = null
+            prefs()?.edit()?.putString(KEY_ACTIVE, "")?.commit()
+        }
+        RemoteLogger.info(TAG, "revoke", "pcId=${pc.id} name=${pc.name} role=${pc.role} forgotHostKey=true localOnly=true")
     }
 
     /** The address that answered, the token and whether a shell is allowed, from the last connect (kept for next time). */
