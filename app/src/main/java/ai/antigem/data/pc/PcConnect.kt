@@ -35,6 +35,7 @@ import java.net.InetSocketAddress
 import java.net.URL
 import kotlin.coroutines.resume
 import ai.antigem.i18n.L
+import ai.antigem.data.remote.RemoteLogger
 
 /**
  * Connect to PC: the agents run on a PC (the AntiGem bridge VS Code started there) and this app is a second screen for
@@ -191,6 +192,7 @@ object PcConnect {
     fun setEnabled(on: Boolean) {
         prefs()?.edit()?.putBoolean(KEY_ENABLED, on)?.commit()
         _enabled.value = on
+        RemoteLogger.info(TAG, "setEnabled", "on=$on")
     }
 
     fun rename(id: String, name: String) {
@@ -203,12 +205,16 @@ object PcConnect {
         val pc = get(id) ?: return
         pc.orderedAddresses().forEach { SshSessionFactory.forgetHostKey(it, pc.sshPort) }
         writePcs(_pcs.value.filterNot { it.id == id })
+        // local unlink + forget pinned host keys; key removal on the PC side still has to happen there
+        RemoteLogger.info(TAG, "unlink", "pcId=${pc.id} name=${pc.name} forgotHostKey=true")
     }
 
     /** The address that answered, the token and whether a shell is allowed, from the last connect (kept for next time). */
     internal fun noteConnected(id: String, address: String, token: String?, shellAllowed: Boolean? = null) {
         val now = System.currentTimeMillis()
         val goodToken = token?.takeIf { t -> t.length == AuthPreferences.TOKEN_LENGTH }
+        // never log the token itself; only whether a well-formed one was seen
+        RemoteLogger.info(TAG, "connect.ok", "pcId=$id address=$address hasToken=${goodToken != null} shellAllowed=${shellAllowed ?: get(id)?.shellAllowed ?: false}")
         writePcs(_pcs.value.map {
             if (it.id != id) it else it.copy(
                 lastAddress = address,
@@ -364,7 +370,11 @@ object PcConnect {
      */
     suspend fun pair(address: String, port: Int, code: String, progress: Progress = Progress {}): PairedPc = withContext(Dispatchers.IO) {
         val digits = code.filter { it.isDigit() }
-        if (digits.length != 6) throw PairingException(L.pc.connectPc.pairingMsg.enterCodePc)
+        if (digits.length != 6) {
+            RemoteLogger.warn(TAG, "pair.wrongCode", "stage=enter")
+            throw PairingException(L.pc.connectPc.pairingMsg.enterCodePc)
+        }
+        RemoteLogger.info(TAG, "pair.start", "host=$address port=$port")
         val base = "http://${if (address.contains(':')) "[$address]" else address}:$port"
         progress.step(L.pc.connectPc.pairingMsg.preparingKey)
         val (_, publicKey) = clientKey()
@@ -383,6 +393,7 @@ object PcConnect {
         }
         val pcConfirm = runCatching { PcPairingCrypto.fromHex(start.getString("confirm")) }.getOrNull()
         if (pcConfirm == null || !PcPairingCrypto.same(pcConfirm, keys.pcConfirm)) {
+            RemoteLogger.warn(TAG, "pair.wrongCode", "stage=confirm")
             throw PairingException(L.pc.connectPc.pairingMsg.wrongCodePc)
         }
 
@@ -426,18 +437,25 @@ object PcConnect {
         // trust exactly this host key for every address of the PC (replaces anything pinned there before)
         pc.orderedAddresses().forEach { SshSessionFactory.pinHostKey(it, pc.sshPort, pc.hostKey) }
         writePcs(_pcs.value.filterNot { it.id == pc.id } + pc)
+        RemoteLogger.info(TAG, "pair.saved", "pcId=${pc.id} name=${pc.name} sshPort=${pc.sshPort}")
 
         progress.step(L.pc.connectPc.pairingMsg.testingConnection)
         testConnection(pc)?.let { problem ->
+            RemoteLogger.error(TAG, "pair.pairedSshFailed", problem)
             throw PairedSshFailedException(L.pc.connectPc.pairingMsg.pairedSshFailed(problem), pc)
         }
+        RemoteLogger.info(TAG, "pair.ok", "pcId=${pc.id} name=${pc.name}")
         pc
     }
 
     /** Sends this phone's LAN bridge details only after SPAKE2 proves the short-lived code shown in VS Code. */
     suspend fun pairPhoneAgents(context: Context, address: String, port: Int, code: String, progress: Progress = Progress {}) = withContext(Dispatchers.IO) {
         val digits = code.filter(Char::isDigit)
-        if (digits.length != 6) throw PairingException(L.pc.connectPc.pairingMsg.enterCodeVsCode)
+        if (digits.length != 6) {
+            RemoteLogger.warn(TAG, "phonePair.wrongCode", "stage=enter")
+            throw PairingException(L.pc.connectPc.pairingMsg.enterCodeVsCode)
+        }
+        RemoteLogger.info(TAG, "phonePair.start", "host=$address port=$port")
         val base = "http://${if (address.contains(':')) "[$address]" else address}:$port"
         val host = ai.antigem.data.remote.PhoneHostManager.getHostInfo(context)
         progress.step(L.pc.connectPc.pairingMsg.checkingCode)
@@ -448,7 +466,10 @@ object PcConnect {
         val keys = runCatching { side.finish(start.getString("y")) }
             .getOrElse { throw PairingException(L.pc.connectPc.pairingMsg.pcUnexpected) }
         val pcConfirm = runCatching { PcPairingCrypto.fromHex(start.getString("confirm")) }.getOrNull()
-        if (pcConfirm == null || !PcPairingCrypto.same(pcConfirm, keys.pcConfirm)) throw PairingException(L.pc.connectPc.pairingMsg.wrongCodeVsCode)
+        if (pcConfirm == null || !PcPairingCrypto.same(pcConfirm, keys.pcConfirm)) {
+            RemoteLogger.warn(TAG, "phonePair.wrongCode", "stage=confirm")
+            throw PairingException(L.pc.connectPc.pairingMsg.wrongCodeVsCode)
+        }
         progress.step(L.pc.connectPc.pairingMsg.confirmingPhone)
         val phoneInfo = JSONObject().put("phoneId", phoneId()).put("phoneName", phoneName())
             .put("addresses", JSONArray(host.addresses)).put("bridgePort", host.bridgePort)
@@ -458,6 +479,7 @@ object PcConnect {
             .put("v", 1).put("session", session).put("confirm", PcPairingCrypto.toHex(keys.phoneConfirm)).put("box", box))
         runCatching { PcPairingCrypto.open(keys.pcToPhone, done.getString("box")) }
             .getOrElse { throw PairingException(L.pc.connectPc.pairingMsg.confirmationUnverified) }
+        RemoteLogger.info(TAG, "phonePair.ok", "name=${host.deviceName}")
         host.deviceName
     }
 
@@ -625,6 +647,7 @@ object PcConnect {
     suspend fun switchTo(context: Context, pcId: String?) {
         val app = context.applicationContext
         if (pcId != null && get(pcId) == null) return
+        RemoteLogger.info(TAG, "switch", "pcId=${pcId ?: "self"}")
         val wasLocal = !AuthPreferences.currentRemoteMode
         if (wasLocal) {
             runCatching { ai.antigem.data.local.LocalServerManager.stopServerCompletely() }
