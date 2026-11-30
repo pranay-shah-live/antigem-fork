@@ -743,7 +743,6 @@ class MainActivity : ComponentActivity() {
                                         "files" -> AppViewMode.FILES
                                         "run" -> AppViewMode.RUN
                                         "private" -> AppViewMode.PRIVATE_SPACE
-                                        "network" -> AppViewMode.NETWORK
                                         else -> null
                                     }
                                     when {

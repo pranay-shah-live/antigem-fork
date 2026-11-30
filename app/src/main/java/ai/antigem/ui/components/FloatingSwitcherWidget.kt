@@ -120,7 +120,6 @@ fun FloatingSwitcherWidget(
     onNavigateToFiles: () -> Unit = {},
     onNavigateToRun: () -> Unit = {},
     onNavigateToPrivateSpace: () -> Unit = {},
-    onNavigateToNetwork: () -> Unit = {},
     onNavigateBack: () -> Unit = {},
     onPositionSaved: (Float, Float) -> Unit,
     onOrientationChange: (String) -> Unit = {},
@@ -187,7 +186,6 @@ fun FloatingSwitcherWidget(
             "files" -> onNavigateToFiles()
             "run" -> onNavigateToRun()
             "private" -> onNavigateToPrivateSpace()
-            "network" -> onNavigateToNetwork()
         }
     }
     // The gesture handler lives in a long-running pointerInput(Unit); always call the latest callback.
@@ -353,7 +351,6 @@ fun FloatingSwitcherWidget(
                     "files" -> currentViewMode == AppViewMode.FILES
                     "run" -> currentViewMode == AppViewMode.RUN
                     "private" -> currentViewMode == AppViewMode.PRIVATE_SPACE
-                    "network" -> currentViewMode == AppViewMode.NETWORK
                     else -> false
                 }
                 val iconVector: ImageVector = when (id) {
@@ -365,7 +362,6 @@ fun FloatingSwitcherWidget(
                     "files" -> Icons.Outlined.FolderOpen
                     "run" -> Icons.Outlined.PlayCircle
                     "private" -> Icons.Outlined.Shield
-                    "network" -> Icons.Outlined.SwapVert
                     else -> Icons.Outlined.ChatBubbleOutline
                 }
                 val contentDesc = when (id) {
