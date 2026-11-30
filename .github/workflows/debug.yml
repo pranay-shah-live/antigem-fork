@@ -3,6 +3,11 @@ name: Debug APK
 # Debug build of this branch; the persistent keystore lets future ai.antidev builds update in place.
 on:
   workflow_dispatch:
+    inputs:
+      force_publish:
+        description: 'Overwrite an existing release even though version_code did not change (installed apps will not be offered it)'
+        type: boolean
+        default: false
   push:
     branches:
       - standalone
@@ -73,23 +78,43 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Publish or Update GitHub Release for In-App Updating
+      - name: Publish GitHub Release for In-App Updating
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_PUBLISH: ${{ inputs.force_publish }}
         run: |
           VERSION_NAME=$(python3 scripts/release_version.py name)
+          VERSION_CODE=$(python3 scripts/release_version.py code)
           TAG="v${VERSION_NAME}"
           APK_FILE=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           mkdir -p output
           RELEASE_ASSET="output/AntiGem-Fork-${TAG}.apk"
           cp "$APK_FILE" "$RELEASE_ASSET"
-          
+
           CHANGELOG=$(python3 scripts/release_version.py changelog)
-          
-          echo "Publishing release $TAG with asset $RELEASE_ASSET..."
+
+          # An installed app updates only when version_code goes up (AppUpdateManager.kt: remoteVersionCode >
+          # BuildConfig.VERSION_CODE). Overwriting the asset of a version that is already published therefore looks
+          # like an update on the Releases page while reaching nobody: the phones keep saying "up to date".
+          # So a release is published once per version; shipping a later commit means bumping version.json.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_ASSET" --clobber
+            if [ "${FORCE_PUBLISH:-false}" = "true" ]; then
+              echo "::warning::Force-publishing $TAG over an existing release; installed apps will NOT be offered this build (version_code $VERSION_CODE is not higher than theirs)."
+              gh release upload "$TAG" "$RELEASE_ASSET" --clobber
+            else
+              echo "::warning::$TAG (version_code $VERSION_CODE) is already published - asset left untouched. Installed apps only update when version_code increases, so replacing it would reach nobody. Bump version.json to ship this commit."
+              {
+                echo "### Release not published"
+                echo ""
+                echo "Release \`$TAG\` with version_code \`$VERSION_CODE\` already exists, so its APK was **not** replaced."
+                echo "This build is still attached to the run as the \`antigem-debug\` artifact."
+                echo ""
+                echo "Installed apps update only when \`version_code\` increases. To ship this commit, bump \`version.json\`;"
+                echo "to overwrite anyway, re-run the workflow by hand with \`force_publish\` set."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
+            echo "Publishing release $TAG (version_code $VERSION_CODE) with asset $RELEASE_ASSET..."
             gh release create "$TAG" "$RELEASE_ASSET" \
               --title "AntiGem Fork $TAG" \
               --notes "$CHANGELOG"

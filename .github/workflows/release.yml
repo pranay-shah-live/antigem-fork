@@ -1,11 +1,14 @@
 name: Build & Publish Release
 
+# DEAD WORKFLOW: manual only, not part of the release path.
+#
+# This fork ships debug-variant builds only, published by debug.yml (see .github/BUILD_AND_SIGNING.md). Release builds
+# were dropped deliberately, so nothing here should run on a push. Do NOT restore the push trigger: the job has no
+# release keystore (no app/release.jks in the repo, no RELEASE_KEYSTORE_BASE64 secret), so it fails at
+# "Restore Keystore from Secret" after ~30 seconds and leaves the commit with a red run for no reason.
+#
+# Kept only as the starting point for the day a real release key exists. Until then it never runs automatically.
 on:
-  push:
-    branches:
-      - standalone
-    paths:
-      - 'version.json'
   workflow_dispatch:
 
 permissions:
