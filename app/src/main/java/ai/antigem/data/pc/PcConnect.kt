@@ -361,6 +361,32 @@ object PcConnect {
     /** Pairing saved the PC, but the SSH login check failed; [pc] is what was stored. */
     class PairedSshFailedException(message: String, val pc: PairedPc) : PairingException(message)
 
+    // ---- typed subtypes (message still localized; callers can catch specifically, no string matching) ----
+    /** The entered code isn't 6 digits (phone→PC and phone-host variants share [kind]). */
+    class WrongCodeException(message: String, val stage: String = "confirm") : PairingException(message)
+    /** PC/VS Code answered with an unexpected shape. */
+    class PcUnexpectedException(message: String) : PairingException(message)
+    /** PC's answer could not be cryptographically verified. */
+    class AnswerUnverifiedException(message: String) : PairingException(message)
+    /** PC answer incomplete (e.g. no pcId / no user / no usable host key). */
+    class IncompleteAnswerException(message: String) : PairingException(message)
+    /** PC SSH server sent no host key this app can use. */
+    class NoUsableHostKeyException(message: String) : PairingException(message)
+    /** PC did not say which user to log in as. */
+    class NoUserException(message: String) : PairingException(message)
+    /** Not pairing right now (HTTP 404). */
+    class NotPairingException(message: String) : PairingException(message)
+    /** Code expired (HTTP 410). */
+    class CodeExpiredException(message: String) : PairingException(message)
+    /** Too many wrong codes (HTTP 423). */
+    class TooManyWrongCodesException(message: String) : PairingException(message)
+    /** PC refused pairing (other non-2xx HTTP). */
+    class PairingRefusedException(message: String, val httpCode: Int) : PairingException(message)
+    /** PC did not answer (timeout / no pairing PC). */
+    class PcNotAnsweringException(message: String) : PairingException(message)
+    /** Cannot reach the PC (network). */
+    class NotReachableException(message: String) : PairingException(message)
+
     /** What pairing reports along the way ("Checking the code…"). */
     fun interface Progress { fun step(text: String) }
 
@@ -373,7 +399,7 @@ object PcConnect {
         val digits = code.filter { it.isDigit() }
         if (digits.length != 6) {
             RemoteLogger.warn(TAG, "pair.wrongCode", "stage=enter")
-            throw PairingException(L.pc.connectPc.pairingMsg.enterCodePc)
+            throw WrongCodeException(L.pc.connectPc.pairingMsg.enterCodePc, "enter")
         }
         RemoteLogger.info(TAG, "pair.start", "host=$address port=$port")
         val base = "http://${if (address.contains(':')) "[$address]" else address}:$port"
@@ -386,16 +412,16 @@ object PcConnect {
         val side = PcPairingCrypto.PhoneSide(digits, phoneId)
         val start = postJson("$base/antigem/pair/start", JSONObject()
             .put("v", 1).put("phoneId", phoneId).put("phoneName", phoneName).put("x", side.xHex))
-        val session = start.optString("session").ifBlank { throw PairingException(L.pc.connectPc.pairingMsg.pcUnexpected) }
+        val session = start.optString("session").ifBlank { throw PcUnexpectedException(L.pc.connectPc.pairingMsg.pcUnexpected) }
         val keys = try {
             side.finish(start.getString("y"))
         } catch (e: Exception) {
-            throw PairingException(L.pc.connectPc.pairingMsg.pcUnexpected)
+            throw PcUnexpectedException(L.pc.connectPc.pairingMsg.pcUnexpected)
         }
         val pcConfirm = runCatching { PcPairingCrypto.fromHex(start.getString("confirm")) }.getOrNull()
         if (pcConfirm == null || !PcPairingCrypto.same(pcConfirm, keys.pcConfirm)) {
             RemoteLogger.warn(TAG, "pair.wrongCode", "stage=confirm")
-            throw PairingException(L.pc.connectPc.pairingMsg.wrongCodePc)
+            throw WrongCodeException(L.pc.connectPc.pairingMsg.wrongCodePc, "confirm")
         }
 
         progress.step(L.pc.connectPc.pairingMsg.exchangingKeys)
@@ -409,16 +435,16 @@ object PcConnect {
         val info = try {
             JSONObject(String(PcPairingCrypto.open(keys.pcToPhone, done.getString("box")), Charsets.UTF_8))
         } catch (e: Exception) {
-            throw PairingException(L.pc.connectPc.pairingMsg.answerUnverified)
+            throw AnswerUnverifiedException(L.pc.connectPc.pairingMsg.answerUnverified)
         }
 
         val hostKeys = info.optJSONArray("hostKeys")?.let { a ->
             (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { HostKeyEntry(it.optString("type"), it.optString("key")) } }
         }.orEmpty().filter { it.type.isNotBlank() && it.key.isNotBlank() }
-        val chosen = chooseHostKey(hostKeys) ?: throw PairingException(L.pc.connectPc.pairingMsg.noUsableHostKey)
+        val chosen = chooseHostKey(hostKeys) ?: throw NoUsableHostKeyException(L.pc.connectPc.pairingMsg.noUsableHostKey)
         val reported = info.optJSONArray("addresses")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         val now = System.currentTimeMillis()
-        val pcId = info.optString("pcId").ifBlank { throw PairingException(L.pc.connectPc.pairingMsg.incompleteAnswer) }
+        val pcId = info.optString("pcId").ifBlank { throw IncompleteAnswerException(L.pc.connectPc.pairingMsg.incompleteAnswer) }
         val pc = PairedPc(
             id = pcId,
             name = info.optString("pcName").ifBlank { "PC" },
@@ -426,7 +452,7 @@ object PcConnect {
             addresses = (listOf(address) + reported).distinct(),
             lastAddress = address,
             sshPort = info.optInt("sshPort", 22),
-            user = info.optString("user").ifBlank { throw PairingException(L.pc.connectPc.pairingMsg.noUser) },
+            user = info.optString("user").ifBlank { throw NoUserException(L.pc.connectPc.pairingMsg.noUser) },
             bridgePort = info.optInt("bridgePort", 1238),
             hubPort = info.optInt("hubPort", 1239),
             hostKeyType = chosen.type,
@@ -459,7 +485,7 @@ object PcConnect {
         val digits = code.filter(Char::isDigit)
         if (digits.length != 6) {
             RemoteLogger.warn(TAG, "phonePair.wrongCode", "stage=enter")
-            throw PairingException(L.pc.connectPc.pairingMsg.enterCodeVsCode)
+            throw WrongCodeException(L.pc.connectPc.pairingMsg.enterCodeVsCode, "enter")
         }
         RemoteLogger.info(TAG, "phonePair.start", "host=$address port=$port")
         val base = "http://${if (address.contains(':')) "[$address]" else address}:$port"
@@ -468,13 +494,13 @@ object PcConnect {
         val side = PcPairingCrypto.PhoneSide(digits, phoneId())
         val start = postJson("$base/antigem/phone-host/start", JSONObject()
             .put("v", 1).put("phoneId", phoneId()).put("phoneName", phoneName()).put("x", side.xHex))
-        val session = start.optString("session").ifBlank { throw PairingException(L.pc.connectPc.pairingMsg.pcUnexpected) }
+        val session = start.optString("session").ifBlank { throw PcUnexpectedException(L.pc.connectPc.pairingMsg.pcUnexpected) }
         val keys = runCatching { side.finish(start.getString("y")) }
-            .getOrElse { throw PairingException(L.pc.connectPc.pairingMsg.pcUnexpected) }
+            .getOrElse { throw PcUnexpectedException(L.pc.connectPc.pairingMsg.pcUnexpected) }
         val pcConfirm = runCatching { PcPairingCrypto.fromHex(start.getString("confirm")) }.getOrNull()
         if (pcConfirm == null || !PcPairingCrypto.same(pcConfirm, keys.pcConfirm)) {
             RemoteLogger.warn(TAG, "phonePair.wrongCode", "stage=confirm")
-            throw PairingException(L.pc.connectPc.pairingMsg.wrongCodeVsCode)
+            throw WrongCodeException(L.pc.connectPc.pairingMsg.wrongCodeVsCode, "confirm")
         }
         progress.step(L.pc.connectPc.pairingMsg.confirmingPhone)
         val phoneInfo = JSONObject().put("phoneId", phoneId()).put("phoneName", phoneName())
@@ -484,7 +510,7 @@ object PcConnect {
         val done = postJson("$base/antigem/phone-host/finish", JSONObject()
             .put("v", 1).put("session", session).put("confirm", PcPairingCrypto.toHex(keys.phoneConfirm)).put("box", box))
         runCatching { PcPairingCrypto.open(keys.pcToPhone, done.getString("box")) }
-            .getOrElse { throw PairingException(L.pc.connectPc.pairingMsg.confirmationUnverified) }
+            .getOrElse { throw AnswerUnverifiedException(L.pc.connectPc.pairingMsg.confirmationUnverified) }
         RemoteLogger.info(TAG, "phonePair.ok", "name=${host.deviceName}")
         host.deviceName
     } catch (e: PairingException) {
@@ -539,20 +565,22 @@ object PcConnect {
             val json = runCatching { JSONObject(text) }.getOrNull()
             if (code !in 200..299) {
                 val msg = json?.optString("error")?.takeIf { it.isNotBlank() }
-                throw PairingException(msg ?: when (code) {
-                    404 -> L.pc.connectPc.pairingMsg.notPairing
-                    410 -> L.pc.connectPc.pairingMsg.codeExpired
-                    423 -> L.pc.connectPc.pairingMsg.tooManyWrongCodes
-                    else -> L.pc.connectPc.pairingMsg.pairingRefused(code.toString())
-                })
+                // server-provided PC message wins; else typed localized fallback by HTTP status
+                if (msg != null) throw PairingException(msg)
+                throw when (code) {
+                    404 -> NotPairingException(L.pc.connectPc.pairingMsg.notPairing)
+                    410 -> CodeExpiredException(L.pc.connectPc.pairingMsg.codeExpired)
+                    423 -> TooManyWrongCodesException(L.pc.connectPc.pairingMsg.tooManyWrongCodes)
+                    else -> PairingRefusedException(L.pc.connectPc.pairingMsg.pairingRefused(code.toString()), code)
+                }
             }
-            return json ?: throw PairingException(L.pc.connectPc.pairingMsg.pcUnexpected)
+            return json ?: throw PcUnexpectedException(L.pc.connectPc.pairingMsg.pcUnexpected)
         } catch (e: PairingException) {
             throw e
         } catch (e: java.net.SocketTimeoutException) {
-            throw PairingException(L.pc.connectPc.pairingMsg.pcNotAnswering)
+            throw PcNotAnsweringException(L.pc.connectPc.pairingMsg.pcNotAnswering)
         } catch (e: java.io.IOException) {
-            throw PairingException(L.pc.connectPc.pairingMsg.cannotReachPc(e.message ?: "network error"))
+            throw NotReachableException(L.pc.connectPc.pairingMsg.cannotReachPc(e.message ?: "network error"))
         } finally {
             c.disconnect()
         }
