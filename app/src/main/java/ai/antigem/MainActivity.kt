@@ -867,10 +867,6 @@ class MainActivity : ComponentActivity() {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.PRIVATE_SPACE
                                     },
-                                    onNavigateToNetwork = {
-                                        previousViewMode = currentViewMode
-                                        currentViewMode = AppViewMode.NETWORK
-                                    },
                                     onNavigateBack = switcherNavigateBack,
                                     onPositionSaved = { x, y ->
                                         chatViewModel.saveFloatingSwitcherPosition(x, y)
