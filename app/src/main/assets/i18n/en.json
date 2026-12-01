@@ -8661,7 +8661,12 @@
     "local.models.stop": "Stop",
     "local.models.unload": "Unload",
     "local.models.inMemoryBackend": "In memory ({backend})",
-    "agent.localChatBackend.anotherOnDeviceChatIsStill": "Another on-device chat is still answering (the model does one at a time). Wait for it or stop it there."
+    "agent.localChatBackend.anotherOnDeviceChatIsStill": "Another on-device chat is still answering (the model does one at a time). Wait for it or stop it there.",
+    "settings.serversSettings.pairingPayloadCopied": "Pairing payload copied",
+    "settings.serversSettings.copyPairingPayload": "Copy pairing payload",
+    "settings.serversSettings.nginxRule": "nginx rule",
+    "settings.serversSettings.framedSecurityHeader": "framed security header",
+    "settings.serversSettings.copiedAddress": "copied address"
   },
   "notes": {
     "settings.language.aiOff": "Segmented button: the agent picks its reply language",
