@@ -464,8 +464,6 @@ val compressAgyIdeBridge = tasks.register<Exec>("compressAgyIdeBridge") {
   commandLine("sh", "-c", "xz -3 -T0 -c \"$1\" > \"$2\"", "sh", rawFile.absolutePath, File(binDir, "agy_ide_bridge.xz").absolutePath)
 }
 
-}
-
 val copyScriptsToAssets = tasks.register<Copy>("copyScriptsToAssets") {
   from(layout.projectDirectory.file("../scripts/backup_bootstrap.sh")) {
     rename { "backup_bootstrap" }
