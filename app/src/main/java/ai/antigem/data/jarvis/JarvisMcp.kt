@@ -391,7 +391,7 @@ object JarvisMcp {
         val caller = who.key
         val textChat = caller != JarvisManagers.VOICE
         // the voice chat only talks while the phone is locked (anyone holding it can talk to Jarvis)
-        if (!textChat && name !in TALK_ONLY && JarvisController.phoneLocked()) return error(LOCKED)
+        if (!textChat && name !in TALK_ONLY && JarvisController.phoneLocked() && !JarvisPreferences.allowAgentWhenLocked.value) return error(LOCKED)
         friendlyStatus(name, args)?.let { if (textChat) JarvisManagers.setStatus(caller, it) else JarvisController.postStatus(it, explicit = false) }
         return try {
             when (name) {

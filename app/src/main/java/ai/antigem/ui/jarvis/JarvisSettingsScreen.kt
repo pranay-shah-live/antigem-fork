@@ -690,6 +690,12 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                     Text(L.jarvis.settings.keepTheScreenOn, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     JChips(listOf("always" to L.jarvis.settings.whileJarvisIsOn, "active" to L.jarvis.settings.whileItsActive, "off" to L.common.never), screenOn) { P.keepScreenOn.set(it) }
                     JHint(L.jarvis.settings.whileItsActiveWhileJarvisListens)
+                    val allowLocked by P.allowAgentWhenLocked.state.collectAsState()
+                    JSwitch(
+                        L.jarvis.settings.allowAgentWhenLocked,
+                        L.jarvis.settings.agentsKeepWorkingWhenScreenLockedHint,
+                        allowLocked
+                    ) { P.allowAgentWhenLocked.set(it) }
                     val size by P.orbSize.state.collectAsState()
                     Text(L.jarvis.settings.orbWhileIdle, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     JChips(listOf("tiny" to L.jarvis.settings.tiny, "small" to L.jarvis.settings.small, "normal" to L.jarvis.settings.normal, "hidden" to L.jarvis.settings.hidden), size) { P.orbSize.set(it) }

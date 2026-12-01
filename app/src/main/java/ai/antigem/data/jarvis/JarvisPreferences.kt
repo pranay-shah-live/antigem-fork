@@ -222,6 +222,8 @@ object JarvisPreferences {
     val orbY = pref("orb_y", 0.78f)
     /** Keep the screen on: "off", "active" (while Jarvis listens, works, speaks or a task runs) or "always" (while Jarvis is on). */
     val keepScreenOn = pref("keep_screen_on", "always")
+    /** Let Jarvis agents keep acting while the phone is locked. Off = agent tool calls are rejected while locked. */
+    val allowAgentWhenLocked = pref("allow_agent_when_locked", false)
     val haptics = pref("haptics", true)
     val showTranscript = pref("show_transcript", true)
     /** A small card shows what Jarvis is doing while it works. */
