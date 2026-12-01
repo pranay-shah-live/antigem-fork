@@ -38,6 +38,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.ui.chat.PendingToolApproval
 import kotlinx.coroutines.CoroutineScope
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevOrchestrator
 
 /**
  * Antigravity (agy --hub) chat backend: conversation sync, live trajectory stream, prompts, approvals,
@@ -2808,6 +2809,28 @@ class AgyChatBackend(
         val stepIndex = toolCall.stepIndex ?: return
         val trajectoryId = toolCall.trajectoryId?.takeIf { it.isNotBlank() }
             ?: trajectoryEngine.trajectoryId
+
+        // Jev tools execute natively via JevOrchestrator — no hub round-trip needed
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch {
+                try {
+                    val args = toolCall.command.ifBlank { "{}" }.let {
+                        try { org.json.JSONObject(it) } catch (_: Exception) { org.json.JSONObject() }
+                    }
+                    val result = trajectoryEngine.executeJevTool(toolCall.name, args)
+                    updateEngineNow(conv.id) {
+                        trajectoryEngine.markStepResponded(stepIndex)
+                        trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.DONE, output = result.toString(2))
+                    }
+                } catch (e: Exception) {
+                    updateEngineNow(conv.id) {
+                        trajectoryEngine.markStepResponded(stepIndex)
+                        trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.ERROR, output = e.message ?: "Jev tool failed")
+                    }
+                }
+            }
+            return
+        }
 
         updateEngineNow(conv.id) {
             trajectoryEngine.markStepResponded(stepIndex)
