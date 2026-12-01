@@ -39,9 +39,7 @@ enum class AppViewMode {
     /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
     RUN,
     /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE,
-    /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
-    NETWORK
+    PRIVATE_SPACE
 } 
 
 class MainActivity : ComponentActivity() {
@@ -207,7 +205,6 @@ class MainActivity : ComponentActivity() {
                     "NOTES" -> AppViewMode.NOTES
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
-                    "NETWORK" -> AppViewMode.NETWORK
                     else -> AppViewMode.CHAT
                 }
             }
@@ -260,11 +257,6 @@ class MainActivity : ComponentActivity() {
                         "RUN" -> {
                             previousViewMode = currentViewMode
                             currentViewMode = AppViewMode.RUN
-                        }
-
-                        "NETWORK" -> {
-                            previousViewMode = currentViewMode
-                            currentViewMode = AppViewMode.NETWORK
                         }
                     }
                     chatViewModel.consumeRequestedViewMode()
@@ -794,7 +786,6 @@ class MainActivity : ComponentActivity() {
                                         "files" -> AppViewMode.FILES
                                         "run" -> AppViewMode.RUN
                                         "private" -> AppViewMode.PRIVATE_SPACE
-                                        "network" -> AppViewMode.NETWORK
                                         else -> null
                                     }
                                     when {
