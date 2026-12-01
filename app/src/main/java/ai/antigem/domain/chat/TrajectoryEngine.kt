@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevOrchestrator
+import ai.antigem.data.jev.JevMcp
 
 /**
  * Deterministic State Engine for AGY Hub Conversations.
@@ -154,6 +156,45 @@ class TrajectoryEngine {
     // checkpoints' full data by step: the live stream sends a checkpoint step without its summary and counts
     private val checkpointDetails = java.util.concurrent.ConcurrentHashMap<Int, exa.language_server_pb.CortexStepCheckpoint>()
     private val checkpointDetailsAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+    // JevOrchestrator - native Type 1 decision engine integration (no MCP overhead)
+    // Initialized by agent backends via JevOrchestrator.init(this, scope)
+    private var _jevOrchestrator: JevOrchestrator? = null
+    val jevOrchestrator: JevOrchestrator
+        get() = _jevOrchestrator ?: JevOrchestrator.get()
+
+    fun initJevOrchestrator(scope: kotlinx.coroutines.CoroutineScope) {
+        _jevOrchestrator = JevOrchestrator.init(this, scope)
+    }
+
+    /** Whether Jev auto-routing is enabled in the orchestrator. */
+    val jevAutoRouteEnabled: Boolean
+        get() = _jevOrchestrator?.autoRouteEnabled ?: false
+
+    fun setJevAutoRoute(enabled: Boolean) {
+        _jevOrchestrator?.autoRouteEnabled = enabled
+    }
+
+    /** Get Jev tool schemas for injection into agent backends. */
+    fun getJevToolSchemas(): org.json.JSONArray = _jevOrchestrator?.getToolSchemas() ?: org.json.JSONArray()
+
+    /** Check if a tool name belongs to Jev. */
+    fun isJevTool(toolName: String): Boolean = _jevOrchestrator?.isJevTool(toolName) ?: false
+
+    /**
+     * Execute a Jev tool call directly (no MCP overhead).
+     * Called by agent backends when the agent invokes a Jev tool.
+     */
+    suspend fun executeJevTool(toolName: String, args: org.json.JSONObject): org.json.JSONObject =
+        _jevOrchestrator?.executeJevTool(toolName, args)
+            ?: ai.antigem.data.jev.JevMcp.err("JevOrchestrator not initialized")
+
+    /**
+     * Auto-route a deterministic task to Jev without agent intervention.
+     * Returns JevAutoRouteResult if routed, null otherwise.
+     */
+    suspend fun autoRouteJev(userPrompt: String, context: String = ""): ai.antigem.data.agent.jev.JevAutoRouteResult? =
+        _jevOrchestrator?.autoRoute(userPrompt, context)
 
     /**
      * Steps the live stream sent without their detail: it asks for the hub's PROD_UI verbosity, which leaves out an

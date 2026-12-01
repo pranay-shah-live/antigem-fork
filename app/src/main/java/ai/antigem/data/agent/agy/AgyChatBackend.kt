@@ -111,6 +111,8 @@ class AgyChatBackend(
         }
         // an opened card whose step came without its detail reads that one step (see loadFullStep)
         ai.antigem.domain.model.ToolDetailRequests.handler = { loadFullStep(it) }
+        // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
+        trajectoryEngine.initJevOrchestrator(backendScope)
     }
 
     private val _enabledModelIds = MutableStateFlow<Set<String>?>(null)

@@ -192,6 +192,10 @@ fun ChatInputBar(
     isStreaming: Boolean,
     isBackgroundActive: Boolean = false,
     onSendMessage: (String) -> Unit,
+    /** The quoted reply text (set when the user quotes a message); prepended to the sent message. */
+    quotedText: String = "",
+    /** Clears the quoted reply after it has been sent or manually dismissed. */
+    onClearQuote: () -> Unit = {},
     onStopStreaming: () -> Unit,
     attachments: List<ChatAttachment> = emptyList(),
     isUploadingAttachment: Boolean = false,
@@ -1514,8 +1518,10 @@ fun ChatInputBar(
                                         if (isLiveDictating) {
                                             stopLiveDictation()
                                         }
-                                        onSendMessage(trimmed)
+                                        val body = if (quotedText.isNotBlank()) "$quotedText\n\n$trimmed" else trimmed
+                                        onSendMessage(body)
                                         textFieldState.clearText()
+                                        onClearQuote()
                                 },
                                 shape = CircleShape,
                                 color = sendBtnColor,

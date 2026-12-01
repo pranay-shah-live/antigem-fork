@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Refresh
@@ -88,6 +89,8 @@ fun MessageBubble(
     pendingQueuedUserMessage: String? = null,
     /** The token, cache and time stats under the reply (Settings → Appearance). */
     showStats: Boolean = true,
+    /** Quotes this message's content into the composer when tapped. */
+    onQuote: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -320,6 +323,21 @@ fun MessageBubble(
                                 Icon(
                                     imageVector = Icons.Outlined.ContentCopy,
                                     contentDescription = L.components.messageBubble.copyMessage,
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(4.dp))
+
+                            // Quote Reply
+                            IconButton(
+                                onClick = { onQuote(message) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FormatQuote,
+                                    contentDescription = L.components.messageBubble.quoteReply,
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -746,6 +764,8 @@ fun AssistantMessageFooter(
     canRetry: Boolean = true,
     /** The token, cache and time stats above the actions (Settings → Appearance). */
     showStats: Boolean = true,
+    /** Quotes this message's content into the composer when tapped. */
+    onQuote: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -780,6 +800,21 @@ fun AssistantMessageFooter(
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = L.components.messageBubble.copyMessage,
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Quote Reply
+            IconButton(
+                onClick = { onQuote(message) },
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FormatQuote,
+                    contentDescription = L.components.messageBubble.quoteReply,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                     modifier = Modifier.size(15.dp)
                 )
