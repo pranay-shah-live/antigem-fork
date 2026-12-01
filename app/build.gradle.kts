@@ -464,8 +464,6 @@ val compressAgyIdeBridge = tasks.register<Exec>("compressAgyIdeBridge") {
   commandLine("sh", "-c", "xz -3 -T0 -c \"$1\" > \"$2\"", "sh", rawFile.absolutePath, File(binDir, "agy_ide_bridge.xz").absolutePath)
 }
 
-val deleteLegacyNetcapAsset = tasks.register<Delete>("deleteLegacyNetcapAsset") {
-  delete(layout.projectDirectory.file("src/main/assets/bin/netcap.xz"))
 }
 
 val copyScriptsToAssets = tasks.register<Copy>("copyScriptsToAssets") {
@@ -491,7 +489,7 @@ val copyScriptsToAssets = tasks.register<Copy>("copyScriptsToAssets") {
 }
 
 tasks.named("preBuild") {
-  dependsOn(compressAgyIdeBridge, deleteLegacyNetcapAsset, deleteLegacyLinuxBridgeAsset, copyScriptsToAssets)
+  dependsOn(compressAgyIdeBridge,  deleteLegacyLinuxBridgeAsset, copyScriptsToAssets)
 }
 
 

@@ -972,9 +972,6 @@ fun SettingsDialog(
                         cardBorder = cardBorder,
                         onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }
                     )
-                        cardBg = cardBg,
-                        cardBorder = cardBorder
-                    )
                     SettingsSection.TERMUX_SUPPORT -> TermuxSupportMenu(
                         cardBg = cardBg,
                         onNavigate = { currentSection = it }
@@ -2343,7 +2340,6 @@ private fun AppearanceSubScreen(
                         "files" -> L.settings.dialog.filesFileExplorer
                         "run" -> L.settings.dialog.runBuildRunCommands
                         "private" -> L.privateSpace.settings.switcherLabel
-                        "network" -> L.common.serversSettings.switcherLabel
                         else -> itemId
                     }
                     val itemIcon = when (itemId) {
@@ -3169,8 +3165,6 @@ private fun McpSubScreen(
                 McpPreset(L.common.terminal, L.settings.dialog.runCommandsInTheTerminal, Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                 McpPreset(L.settings.dialog.android, L.settings.dialog.tapTypeReadThisPhone, Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,
                     localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                McpPreset(L.common.serversSettings.presetTitle, L.common.serversSettings.presetSubtitle, Icons.Outlined.NetworkCheck, ai.antigem.theme.AppColors.accentIndigo,
-                    localSpec(bridge.NETWORK_MCP_NAME, "/network")),
                 McpPreset(L.common.notesToDos, L.settings.dialog.readEditYourNotes, Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                 McpPreset(L.common.jarvis, L.settings.dialog.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
                 McpPreset(L.common.theme, L.settings.dialog.createSwitchAppThemes, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),

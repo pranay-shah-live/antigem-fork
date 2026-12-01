@@ -191,6 +191,7 @@ object ChatSearchCache {
                 AgentKind.CLAUDE -> viewModel.loadClaudeMessages(conv.id)
                 AgentKind.OPENCODE -> viewModel.loadOpenCodeMessages(conv.id)
                 AgentKind.CODEX -> viewModel.loadCodexMessages(conv.id)
+                AgentKind.LOCAL -> viewModel.loadLocalMessages(conv.id)
                 AgentKind.AGY -> {
                     val steps = hub.getCascadeTrajectorySteps(conv.id).getOrNull().orEmpty()
                     ai.antigem.domain.chat.TrajectoryEngine().ingestStepsDirect(steps, conv.id)
