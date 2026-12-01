@@ -7,6 +7,5 @@
     "Merged upstream through 2.0.6-beta.1: App Text Size, IDE zoom persistence, Network Interceptor (netcap), home-screen scripts & Device controls, terminal extra keys, and stability fixes",
     "Kept fork features: jev_mcp, 1-shot assistant tools, quote selected text, voice Type input, floating overlay controls, clickable file paths, crash diagnostics, native package installer, and fork release versioning"
   ],
-  "is_critical": false,
-  "is_beta": false
+  "is_critical": false
 }
