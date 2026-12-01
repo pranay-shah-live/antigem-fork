@@ -313,6 +313,11 @@ object JarvisController {
     fun phoneLocked(): Boolean =
         runCatching { app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked }.getOrDefault(true)
 
+    /** Whether Jarvis agents may keep acting while the phone is locked. */
+    fun setAllowAgentWhenLocked(on: Boolean) {
+        JarvisPreferences.allowAgentWhenLocked.set(on)
+    }
+
     /** Screen on and unlocked: someone is at the phone. Voice approvals need it (other audio can't answer for the user). */
     fun userPresent(): Boolean =
         !phoneLocked() && runCatching { app.getSystemService(android.os.PowerManager::class.java).isInteractive }.getOrDefault(false)
