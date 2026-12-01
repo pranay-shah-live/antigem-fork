@@ -61,7 +61,7 @@ object PluginRepositories {
      */
     private val DEFAULT_REPOS = listOf(
         "dipeshkrydv/antigem_plugins" to "default_repo_added",
-        "Santoshkurmi/antigem_plugins" to "default_repo_added_santoshkurmi"
+        "pranay-shah-live/antigem_plugins" to "default_repo_added_pranay"
     )
     private val NAME = "[A-Za-z0-9_.-]+"
 
