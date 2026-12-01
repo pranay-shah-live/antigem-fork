@@ -1518,7 +1518,8 @@ fun ChatInputBar(
                                         if (isLiveDictating) {
                                             stopLiveDictation()
                                         }
-                                        val body = if (quotedText.isNotBlank()) "$quotedText\n\n$trimmed" else trimmed
+                                        val quoted = quotedText.lines().joinToString("\n") { "> $it" }
+                                        val body = if (quotedText.isNotBlank()) "$quoted\n\n$trimmed" else trimmed
                                         onSendMessage(body)
                                         textFieldState.clearText()
                                         onClearQuote()

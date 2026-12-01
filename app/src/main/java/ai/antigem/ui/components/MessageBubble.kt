@@ -337,7 +337,7 @@ fun MessageBubble(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.FormatQuote,
-                                    contentDescription = L.components.messageBubble.quoteReply,
+                                    contentDescription = "Quote reply",
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -409,6 +409,8 @@ fun UserMessageBubble(
     checkpoint: ai.antigem.data.checkpoint.CheckpointSummary? = null,
     /** Opens "go back to before this message" (files and/or chat). */
     onRestoreCheckpoint: ((ChatMessage) -> Unit)? = null,
+    /** Quotes this message's content into the composer when tapped. */
+    onQuote: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -660,6 +662,21 @@ fun UserMessageBubble(
                     )
                 }
 
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Quote Reply
+                IconButton(
+                    onClick = { onQuote(message) },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FormatQuote,
+                        contentDescription = "Quote reply",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+
                 // The full prompt as sent, hidden parts included
                 Spacer(modifier = Modifier.width(4.dp))
                 IconButton(
@@ -814,7 +831,7 @@ fun AssistantMessageFooter(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.FormatQuote,
-                    contentDescription = L.components.messageBubble.quoteReply,
+                    contentDescription = "Quote reply",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                     modifier = Modifier.size(15.dp)
                 )
