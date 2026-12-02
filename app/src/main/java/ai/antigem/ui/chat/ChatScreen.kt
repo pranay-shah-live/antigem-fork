@@ -611,19 +611,6 @@ fun ChatScreen(
     var showStopConfirmDialog by remember { mutableStateOf(false) }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
 
-    // Quoted reply: the message being quoted, shown as a preview in the input bar
-    var quotedText by remember { mutableStateOf("") }
-    var showQuoteSheet by remember { mutableStateOf(false) }
-    var quoteMessage by remember { mutableStateOf<ChatMessage?>(null) }
-    var quotedSelectionText by remember { mutableStateOf("") }
-
-    LaunchedEffect(quotedSelectionText) {
-        if (quotedSelectionText.isNotBlank()) {
-            quotedText = quotedSelectionText
-            quotedSelectionText = ""
-        }
-    }
-
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(3500)
         isInitialGracePeriod = false
@@ -2828,12 +2815,6 @@ fun ChatScreen(
                                                 onRestoreCheckpoint = { msg ->
                                                     messageCheckpoints[msg.id]?.let { restoreSheetFor = msg to it }
                                                 },
-                                                onQuote = { msg ->
-                                                    quoteMessage = msg
-                                                    showQuoteSheet = true
-                                                },
-                                                onQuoteSelection = { quotedSelectionText = quoted }
-                                            )
                                             )
                                         }
                                         is ChatFeedItem.AssistantThinking -> {
@@ -2904,11 +2885,7 @@ fun ChatScreen(
                                                     showRawPayloadDialog = payloadJson
                                                 },
                                                 onShowArtifacts = { showArtifactsDrawer = true },
-                                                artifactsCount = artifacts.size,
-                                                onQuote = { msg ->
-                                                    quoteMessage = msg
-                                                    showQuoteSheet = true
-                                                }
+                                                artifactsCount = artifacts.size
                                             )
                                         }
                                         is ChatFeedItem.StreamingMessage -> {
@@ -2939,11 +2916,7 @@ fun ChatScreen(
                                                 summarizingModelName = summarizingModelName,
                                                 pendingQueuedUserMessage = pendingQueuedUserMessage,
                                                 onShowArtifacts = { showArtifactsDrawer = true },
-                                                artifactsCount = artifacts.size,
-                                                onQuote = { msg ->
-                                                    quoteMessage = msg
-                                                    showQuoteSheet = true
-                                                }
+                                                artifactsCount = artifacts.size
                                             )
                                         }
                                         }
@@ -3564,9 +3537,7 @@ fun ChatScreen(
                     onSendQueuedNow = { viewModel.sendQueuedNow(it) },
                     onDeleteQueued = { viewModel.deleteQueued(it) },
                     onStartVoiceCall = if (isAgyChat) onStartVoiceCall else null,
-                    voiceCallActive = voiceCall.active,
-                    quotedText = quotedText,
-                    onClearQuote = { quotedText = "" }
+                    voiceCallActive = voiceCall.active
                 )
             }
         }
@@ -4259,22 +4230,6 @@ fun ChatScreen(
         RawPayloadDialog(
             payloadJson = showRawPayloadDialog!!,
             onDismiss = { showRawPayloadDialog = null }
-        )
-    }
-
-    // Quote Text Sheet: lets the user select text from a message (or quote the whole message)
-    if (showQuoteSheet && quoteMessage != null) {
-        SelectTextSheet(
-            content = quoteMessage!!.content,
-            onQuote = {
-                quotedText = quoteMessage!!.content
-                showQuoteSheet = false
-                quoteMessage = null
-            },
-            onDismiss = {
-                showQuoteSheet = false
-                quoteMessage = null
-            }
         )
     }
 

@@ -306,7 +306,7 @@ class JevOrchestrator private constructor(
         for (marker in markers) {
             val idx = lower.indexOf(marker)
             if (idx >= 0) {
-                val end = prompt.indexOfAny(listOf('?', '.', '!'), idx + marker.length)
+                val end = prompt.indexOfAny(charArrayOf('?', '.', '!'), idx + marker.length)
                 return if (end > idx) prompt.substring(idx, end + 1) else prompt.substring(idx)
             }
         }

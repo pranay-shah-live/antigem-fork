@@ -42,7 +42,7 @@ object JevToolSchema {
             result.add(mapOf(
                 "name" to tool.optString("name", ""),
                 "description" to tool.optString("description", ""),
-                "inputSchema" to tool.optJSONObject("inputSchema") ?: JSONObject()
+                "inputSchema" to (tool.optJSONObject("inputSchema") ?: JSONObject())
             ))
         }
         return result

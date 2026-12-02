@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,8 +55,6 @@ fun SelectTextSheet(
     content: String,
     title: String = L.components.selectText.selectText,
     plainText: Boolean = false,
-    /** Called when the user taps "Quote": passes the (full) content to be quoted in the composer. */
-    onQuote: (() -> Unit)? = null,
     // last, so a trailing lambda (MessageBubble) still lands here
     onDismiss: () -> Unit
 ) {
@@ -77,16 +74,6 @@ fun SelectTextSheet(
                     IconButton(onClick = {
                         if (SafeClipboard.copy(context, if (plainText) title else "Copied Response", content)) Toast.makeText(context, if (plainText) L.common.copied else L.components.selectText.copiedResponse, Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Outlined.ContentCopy, L.components.selectText.copyAll) }
-                    onQuote?.let {
-                        IconButton(onClick = { it(); onDismiss() }) {
-                            Icon(
-                                imageVector = Icons.Outlined.FormatQuote,
-                                contentDescription = "Quote",
-                                tint = ClaudeTerracotta,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
                 }
                 if (!plainText) {
                     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

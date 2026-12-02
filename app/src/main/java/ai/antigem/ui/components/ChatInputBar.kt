@@ -192,10 +192,6 @@ fun ChatInputBar(
     isStreaming: Boolean,
     isBackgroundActive: Boolean = false,
     onSendMessage: (String) -> Unit,
-    /** The quoted reply text (set when the user quotes a message); prepended to the sent message. */
-    quotedText: String = "",
-    /** Clears the quoted reply after it has been sent or manually dismissed. */
-    onClearQuote: () -> Unit = {},
     onStopStreaming: () -> Unit,
     attachments: List<ChatAttachment> = emptyList(),
     isUploadingAttachment: Boolean = false,
@@ -673,89 +669,6 @@ fun ChatInputBar(
             )
 
 
-            if (!quotedText.isNullOrBlank()) {
-                var quoteExpanded by remember(quotedText) { mutableStateOf(false) }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp)
-                        .pointerInput(quotedText) {
-                            detectVerticalDragGestures { _, dragAmount ->
-                                if (dragAmount < -12f) quoteExpanded = true
-                                else if (dragAmount > 12f) quoteExpanded = false
-                            }
-                        },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ai.antigem.theme.AppColors.card,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                    )
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { quoteExpanded = !quoteExpanded }
-                                .padding(top = 6.dp, bottom = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(32.dp)
-                                    .height(3.5.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FormatQuote,
-                                contentDescription = "Quoted reply",
-                                tint = ClaudeTerracotta,
-                                modifier = Modifier.padding(top = 2.dp).size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .then(
-                                        if (quoteExpanded) {
-                                            Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                            ) {
-                                Text(
-                                    text = quotedText.trim(),
-                                    maxLines = if (quoteExpanded) Int.MAX_VALUE else 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                                )
-                            }
-                            IconButton(
-                                onClick = onClearQuote,
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Clear quote",
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            
             // Claude-style unified rounded input card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1518,11 +1431,8 @@ fun ChatInputBar(
                                         if (isLiveDictating) {
                                             stopLiveDictation()
                                         }
-                                        val quoted = quotedText.lines().joinToString("\n") { "> $it" }
-                                        val body = if (quotedText.isNotBlank()) "$quoted\n\n$trimmed" else trimmed
-                                        onSendMessage(body)
+                                        onSendMessage(trimmed)
                                         textFieldState.clearText()
-                                        onClearQuote()
                                 },
                                 shape = CircleShape,
                                 color = sendBtnColor,

@@ -16,16 +16,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.onTextLayout
-import androidx.compose.foundation.text.selection.TextSelection
-import androidx.compose.foundation.text.selection.MutableTextSelection
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Refresh
@@ -92,8 +88,6 @@ fun MessageBubble(
     pendingQueuedUserMessage: String? = null,
     /** The token, cache and time stats under the reply (Settings → Appearance). */
     showStats: Boolean = true,
-    /** Quotes this message's content into the composer when tapped. */
-    onQuote: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -333,21 +327,6 @@ fun MessageBubble(
 
                             Spacer(modifier = Modifier.width(4.dp))
 
-                            // Quote Reply
-                            IconButton(
-                                onClick = { onQuote(message) },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.FormatQuote,
-                                    contentDescription = "Quote reply",
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(4.dp))
-
                             IconButton(
                                 onClick = { onRetry(message) },
                                 modifier = Modifier.size(28.dp)
@@ -412,10 +391,6 @@ fun UserMessageBubble(
     checkpoint: ai.antigem.data.checkpoint.CheckpointSummary? = null,
     /** Opens "go back to before this message" (files and/or chat). */
     onRestoreCheckpoint: ((ChatMessage) -> Unit)? = null,
-    /** Quotes this message's content into the composer when tapped. */
-    onQuote: (ChatMessage) -> Unit = {},
-    /** Called when user quotes a selection from this message. Passes the quoted text (with > prefix). */
-    onQuoteSelection: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -570,12 +545,6 @@ fun UserMessageBubble(
                                 fontSize = 15.sp,
                                 lineHeight = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                onTextLayout = { layout ->
-                                    // Capture selected text when user selects via Android UI
-                                    if (layout.selection != null) {
-                                        selectedText = layout.text?.substring(layout.selection.startOffset, layout.selection.endOffset) ?: ""
-                                    }
-                                },
                             )
                         }
                         if (isTextExpanded || isTextOverflowing) {
@@ -672,42 +641,7 @@ fun UserMessageBubble(
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                // Quote Reply
-                IconButton(
-                    onClick = { onQuote(message) },
-                    modifier = Modifier.size(28.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.FormatQuote,
-                        contentDescription = "Quote reply",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Quote Selection
-                if (selectedText.isNotBlank()) {
-                    IconButton(
-                        onClick = {
-                            val quoted = "> ${selectedText.lines().joinToString("\n") { "> $it" }}"
-                            // This needs to communicate to the composer... we'll use a callback
-                            onQuoteSelection(quoted)
-                        },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FormatQuote,
-                            contentDescription = "Quote selection",
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-
                 // The full prompt as sent, hidden parts included
-                Spacer(modifier = Modifier.width(4.dp))
                 IconButton(
                     onClick = {
                         showFullPrompt = true
@@ -810,8 +744,6 @@ fun AssistantMessageFooter(
     canRetry: Boolean = true,
     /** The token, cache and time stats above the actions (Settings → Appearance). */
     showStats: Boolean = true,
-    /** Quotes this message's content into the composer when tapped. */
-    onQuote: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -846,21 +778,6 @@ fun AssistantMessageFooter(
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
                     contentDescription = L.components.messageBubble.copyMessage,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            // Quote Reply
-            IconButton(
-                onClick = { onQuote(message) },
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.FormatQuote,
-                    contentDescription = "Quote reply",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                     modifier = Modifier.size(15.dp)
                 )
