@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.onTextLayout
+import androidx.compose.foundation.text.selection.TextSelection
+import androidx.compose.foundation.text.selection.MutableTextSelection
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
@@ -411,6 +414,8 @@ fun UserMessageBubble(
     onRestoreCheckpoint: ((ChatMessage) -> Unit)? = null,
     /** Quotes this message's content into the composer when tapped. */
     onQuote: (ChatMessage) -> Unit = {},
+    /** Called when user quotes a selection from this message. Passes the quoted text (with > prefix). */
+    onQuoteSelection: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -565,9 +570,12 @@ fun UserMessageBubble(
                                 fontSize = 15.sp,
                                 lineHeight = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = if (isTextExpanded) Int.MAX_VALUE else 6,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { if (!isTextExpanded) isTextOverflowing = it.hasVisualOverflow }
+                                onTextLayout = { layout ->
+                                    // Capture selected text when user selects via Android UI
+                                    if (layout.selection != null) {
+                                        selectedText = layout.text?.substring(layout.selection.startOffset, layout.selection.endOffset) ?: ""
+                                    }
+                                },
                             )
                         }
                         if (isTextExpanded || isTextOverflowing) {
@@ -675,6 +683,27 @@ fun UserMessageBubble(
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.size(15.dp)
                     )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Quote Selection
+                if (selectedText.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            val quoted = "> ${selectedText.lines().joinToString("\n") { "> $it" }}"
+                            // This needs to communicate to the composer... we'll use a callback
+                            onQuoteSelection(quoted)
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FormatQuote,
+                            contentDescription = "Quote selection",
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
 
                 // The full prompt as sent, hidden parts included

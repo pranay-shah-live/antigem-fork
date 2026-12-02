@@ -43,6 +43,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevAutoRouteResult
+import org.json.JSONObject
 
 /** Whether Codex can be used, as the chat screen and the settings show it. */
 enum class CodexState(private val labelText: () -> String) {
@@ -182,6 +184,10 @@ class CodexChatBackend(
     /** Called after each finished turn of the chat on screen. */
     var onTurnFinished: () -> Unit = {}
 
+    private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+
+    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
+
     // ---- below: only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private var transcript = CodexTranscript()
@@ -231,6 +237,8 @@ class CodexChatBackend(
             refreshStatus()
             if (_state.value == CodexState.READY || _state.value == CodexState.SIGNED_OUT) refreshModels()
             if (_state.value == CodexState.READY) refreshSkills()
+            // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
+            trajectoryEngine.initJevOrchestrator(backendScope)
             while (isActive) {
                 refreshThreads()
                 delay(if (_state.value == CodexState.READY) 60_000 else 15_000)
@@ -711,92 +719,144 @@ class CodexChatBackend(
         }
         store.attachments.value = emptyList()
         val text = content.trim()
-        val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
-            val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { L.agent.codexChatBackend.attachment }).lines().firstOrNull { it.isNotBlank() } ?: L.agent.codexChatBackend.chat
-            first.take(40) + if (first.length > 40) "..." else ""
-        } else conv.title
-        val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
-        store.currentConversation.value = updated
-        _conversationError.value = null
-        val clientId = "agm_" + UUID.randomUUID()
-        backendScope.launch(worker) {
-            if (attachedId != conv.id) switchTo(conv.id)
-            val isNew = conv.id !in createdSnapshot()
-            val busy = !isNew && transcript.isTurnActive
-            val notes = mutableListOf<String>()
-            val inputs = mutableListOf<JsonObject>()
-            for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes)
-            val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "See the attached file." }
-            // "/skill-name …": the skill goes along as Codex's own skill input
-            val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
-            val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
-            val input = JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
-            if (busy) {
-                // Codex is working on this chat: the message waits in Codex's queue and runs after the current turn
-                // (its project checkpoint, when on, is marked mid-turn and never holds the reply up)
-                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CODEX, conv.id, updated.workspaceUri, clientId, text)
-                sentTo.add(conv.id)
-                client.rpc("thread/queue/add", buildJsonObject {
-                    put("threadId", conv.id); put("input", input); put("clientUserMessageId", clientId)
-                }).onSuccess {
-                    if (!transcript.isTurnActive) client.rpc("thread/queue/start", buildJsonObject { put("threadId", conv.id) })
-                    refreshQueue(conv.id)
-                }.onFailure { _toasts.tryEmit("Could not queue the message: ${it.message}") }
+        // Jev auto-route: deterministic tasks are handled natively (or Jev tools offered) without the LLM agent
+        backendScope.launch(Dispatchers.Main) {
+            val route = trajectoryEngine.autoRouteJev(text)
+            if (route != null && route.autoActed) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    "Jev: ${jevResultText(route.result)}", ai.antigem.ui.components.ChatToastType.INFO
+                )
                 return@launch
             }
-            // images show as previews, other files sent by the app by name; files by path come from the text's list
-            val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
-            transcript.addLocalPrompt(
-                clientId, text, atts.filter { !it.reference && it !in images }.map { it.name }, startsTurn = true, images = images
-            )
-            turnStartedAt = System.nanoTime()
-            _isStreaming.value = true
-            emitNow()
-            var threadId = conv.id
-            if (isNew) {
-                localConversations[conv.id] = updated
-                publishConversations()
-                val mode = prefs.permissionMode.value
-                val r = client.rpc("thread/start", buildJsonObject {
-                    workspacePath(updated)?.let { put("cwd", it) }
-                    _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-                    put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
-                    put("sandbox", CodexPreferences.sandboxMode(mode))
-                    put("serviceName", "AntiGem")
-                })
-                val tid = r.getOrNull().obj().o("thread").str("id")
-                if (tid == null) {
-                    fail(clientId, L.agent.codexChatBackend.couldNotStartTheCodexChat, r.exceptionOrNull())
+            val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
+                val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { L.agent.codexChatBackend.attachment }).lines().firstOrNull { it.isNotBlank() } ?: L.agent.codexChatBackend.chat
+                first.take(40) + if (first.length > 40) "..." else ""
+            } else conv.title
+            val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
+            store.currentConversation.value = updated
+            _conversationError.value = null
+            val clientId = "agm_" + UUID.randomUUID()
+            backendScope.launch(worker) {
+                if (attachedId != conv.id) switchTo(conv.id)
+                val isNew = conv.id !in createdSnapshot()
+                val busy = !isNew && transcript.isTurnActive
+                val notes = mutableListOf<String>()
+                val inputs = mutableListOf<JsonObject>()
+                for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes)
+                val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "See the attached file." }
+                // "/skill-name …": the skill goes along as Codex's own skill input
+                val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
+                val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
+                val input = JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
+                if (busy) {
+                    // Codex is working on this chat: the message waits in Codex's queue and runs after the current turn
+                    // (its project checkpoint, when on, is marked mid-turn and never holds the reply up)
+                    ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CODEX, conv.id, updated.workspaceUri, clientId, text)
+                    sentTo.add(conv.id)
+                    client.rpc("thread/queue/add", buildJsonObject {
+                        put("threadId", conv.id); put("input", input); put("clientUserMessageId", clientId)
+                    }).onSuccess {
+                        if (!transcript.isTurnActive) client.rpc("thread/queue/start", buildJsonObject { put("threadId", conv.id) })
+                        refreshQueue(conv.id)
+                    }.onFailure { _toasts.tryEmit("Could not queue the message: ${it.message}") }
                     return@launch
                 }
-                threadId = tid
-                remap(conv.id, tid)
+                // images show as previews, other files sent by the app by name; files by path come from the text's list
+                val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
+                transcript.addLocalPrompt(
+                    clientId, text, atts.filter { !it.reference && it !in images }.map { it.name }, startsTurn = true, images = images
+                )
+                turnStartedAt = System.nanoTime()
+                _isStreaming.value = true
+                emitNow()
+                var threadId = conv.id
+                if (isNew) {
+                    localConversations[conv.id] = updated
+                    publishConversations()
+                    val mode = prefs.permissionMode.value
+                    val r = client.rpc("thread/start", buildJsonObject {
+                        workspacePath(updated)?.let { put("cwd", it) }
+                        _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
+                        put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
+                        put("sandbox", CodexPreferences.sandboxMode(mode))
+                        put("serviceName", "AntiGem")
+                    })
+                    val tid = r.getOrNull().obj().o("thread").str("id")
+                    if (tid == null) {
+                        fail(clientId, L.agent.codexChatBackend.couldNotStartTheCodexChat, r.exceptionOrNull())
+                        return@launch
+                    }
+                    threadId = tid
+                    remap(conv.id, tid)
+                }
+                running.add(threadId)
+                sentTo.add(threadId)
+                publishConversations()
+                // the turn runs on the model picked now (its card and the "Switched to" divider show it)
+                _selectedModelId.value.takeIf { it.isNotBlank() }?.let { transcript.model = it }
+                // project checkpoint (when on): the files right before Codex gets the message
+                val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text)
+                val mode = prefs.permissionMode.value
+                val r = client.rpc("turn/start", buildJsonObject {
+                    put("threadId", threadId)
+                    put("input", input)
+                    put("clientUserMessageId", clientId)
+                    _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
+                    _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+                    // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
+                    put("summary", "detailed")
+                    put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
+                    put("sandboxPolicy", CodexPreferences.sandboxPolicy(mode))
+                    collaborationMode()?.let { put("collaborationMode", it) }
+                })
+                if (r.isFailure) fail(clientId, L.agent.codexChatBackend.codexDidNotTakeTheMessage, r.exceptionOrNull())
+                // the chat knows the message by its turn id once Codex has it
+                else if (checkpoint != null) r.getOrNull().obj().o("turn").str("id")?.let { turnId ->
+                    backendScope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.bind(updated.workspaceUri, checkpoint, turnId) }
+                }
             }
-            running.add(threadId)
-            sentTo.add(threadId)
-            publishConversations()
-            // the turn runs on the model picked now (its card and the "Switched to" divider show it)
-            _selectedModelId.value.takeIf { it.isNotBlank() }?.let { transcript.model = it }
-            // project checkpoint (when on): the files right before Codex gets the message
-            val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text)
-            val mode = prefs.permissionMode.value
-            val r = client.rpc("turn/start", buildJsonObject {
-                put("threadId", threadId)
-                put("input", input)
-                put("clientUserMessageId", clientId)
-                _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
-                _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
-                // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
-                put("summary", "detailed")
-                put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
-                put("sandboxPolicy", CodexPreferences.sandboxPolicy(mode))
-                collaborationMode()?.let { put("collaborationMode", it) }
-            })
-            if (r.isFailure) fail(clientId, L.agent.codexChatBackend.codexDidNotTakeTheMessage, r.exceptionOrNull())
-            // the chat knows the message by its turn id once Codex has it
-            else if (checkpoint != null) r.getOrNull().obj().o("turn").str("id")?.let { turnId ->
-                backendScope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.bind(updated.workspaceUri, checkpoint, turnId) }
+        }
+    }
+
+    /** Formats a Jev tool result into human-readable text for display. */
+    private fun jevResultText(result: org.json.JSONObject): String {
+        return try {
+            val tool = result.optString("tool", "")
+            val ok = result.optBoolean("ok", true)
+            val builder = StringBuilder()
+            if (!ok) {
+                builder.append("Jev error: ")
+                builder.append(result.optString("error", "unknown error"))
+            } else {
+                when (tool) {
+                    "jev_yes_no" -> {
+                        builder.append("Decision: ")
+                        builder.append(result.optString("answer", ""))
+                        val reason = result.optString("reason", "")
+                        if (reason.isNotBlank()) builder.append(" (").append(reason).append(")")
+                    }
+                    "jev_choice" -> {
+                        builder.append("Choice: ")
+                        builder.append(result.optString("choice", ""))
+                    }
+                    "jev_rate" -> {
+                        builder.append("Rating: ")
+                        builder.append(result.optInt("score", 0))
+                        builder.append("/")
+                        builder.append(result.optInt("maxScore", 10))
+                    }
+                    "jev_batch" -> {
+                        builder.append("Batch complete: ")
+                        builder.append(result.optInt("done", 0))
+                        builder.append(" / ")
+                        builder.append(result.optInt("total", 0))
+                    }
+                    else -> builder.append(result.toString(2))
+                }
             }
+            builder.toString()
+        } catch (e: Exception) {
+            result.toString()
         }
     }
 
@@ -1300,8 +1360,31 @@ class CodexChatBackend(
         return r.isSuccess
     }
 
-    fun approveTool(toolCall: ToolCall) = pendingForTool(toolCall.id) { approve(it) }
-    fun rejectTool(toolCall: ToolCall, reason: String?) = pendingForTool(toolCall.id) { deny(it, reason) }
+    fun approveTool(toolCall: ToolCall) = pendingForTool(toolCall.id) {
+        // Jev tools execute natively — no bridge round-trip
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch(worker) {
+                try {
+                    val args = org.json.JSONObject(toolCall.command.ifBlank { "{}" })
+                    val result = trajectoryEngine.executeJevTool(toolCall.name, args)
+                    _toasts.tryEmit("Jev ${toolCall.name}: ${jevResultText(result)}")
+                } catch (e: Exception) {
+                    _toasts.tryEmit("Jev tool ${toolCall.name} failed: ${e.message}")
+                }
+            }
+        } else {
+            approve(it)
+        }
+    }
+    fun rejectTool(toolCall: ToolCall, reason: String?) = pendingForTool(toolCall.id) {
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch(worker) {
+                _toasts.tryEmit("Jev tool ${toolCall.name} rejected: ${reason ?: "user rejected"}")
+            }
+        } else {
+            deny(it, reason)
+        }
+    }
 
     private fun pendingForTool(toolCallId: String, action: (String) -> Unit) {
         backendScope.launch(worker) {

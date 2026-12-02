@@ -615,6 +615,14 @@ fun ChatScreen(
     var quotedText by remember { mutableStateOf("") }
     var showQuoteSheet by remember { mutableStateOf(false) }
     var quoteMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var quotedSelectionText by remember { mutableStateOf("") }
+
+    LaunchedEffect(quotedSelectionText) {
+        if (quotedSelectionText.isNotBlank()) {
+            quotedText = quotedSelectionText
+            quotedSelectionText = ""
+        }
+    }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(3500)
@@ -2823,7 +2831,9 @@ fun ChatScreen(
                                                 onQuote = { msg ->
                                                     quoteMessage = msg
                                                     showQuoteSheet = true
-                                                }
+                                                },
+                                                onQuoteSelection = { quotedSelectionText = quoted }
+                                            )
                                             )
                                         }
                                         is ChatFeedItem.AssistantThinking -> {

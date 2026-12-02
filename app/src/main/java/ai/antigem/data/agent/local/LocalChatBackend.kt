@@ -28,6 +28,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevAutoRouteResult
+import org.json.JSONObject
 
 /** Where the Local agent stands. */
 enum class LocalState(private val labelText: () -> String) {
@@ -61,6 +63,9 @@ class LocalChatBackend(
 
     private val chats = LocalChatStore(application)
     private val bridge = LocalLlmBridgeClient()
+    private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+
+    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
@@ -117,6 +122,8 @@ class LocalChatBackend(
     fun start() {
         reloadList()
         refreshModels()
+        // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
+        trajectoryEngine.initJevOrchestrator(backendScope)
     }
 
     fun stop() {
@@ -316,32 +323,98 @@ class LocalChatBackend(
                 else L.agent.localChatBackend.anotherOnDeviceChatIsStill
             return
         }
-        // what the model can take: text, and images when it sees them; audio and other files never (the attachments
-        // stay in the box, so nothing is lost)
-        val model = selectedModel()
-        val images = attachments.filter { it.isImage }
-        val problem = when {
-            attachments.any { it.isAudio } -> L.agent.localChatBackend.onDeviceChatsCantTakeAudio
-            attachments.any { !it.isImage } -> L.agent.localChatBackend.onDeviceChatsReadTextAnd
-            images.isNotEmpty() && model != null && !model.images -> L.agent.localChatBackend.nameCantSeeImagesPickA(model.name)
-            else -> null
+        // Jev auto-route: deterministic tasks are handled natively (or Jev tools offered) without the LLM agent
+        backendScope.launch(Dispatchers.Main) {
+            val route = trajectoryEngine.autoRouteJev(text)
+            if (route != null && route.autoActed) {
+                val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.LOCAL } ?: return@launch
+                store.attachments.value = emptyList()
+                val base = chat ?: LocalChat(
+                    id = if (conv.id.startsWith(NEW_PREFIX)) CHAT_PREFIX + conv.id.removePrefix(NEW_PREFIX) else conv.id,
+                    title = text.lineSequence().firstOrNull()?.take(48)?.takeIf { it.isNotBlank() } ?: L.agent.localChatBackend.image,
+                    modelId = _selectedModelId.value
+                )
+                val jevText = jevResultText(route.result)
+                val withJev = base.copy(
+                    messages = base.messages + LocalMessage(id = UUID.randomUUID().toString(), role = "user", content = text)
+                        + LocalMessage(id = UUID.randomUUID().toString(), role = "assistant", content = jevText, modelId = _selectedModelId.value),
+                    updatedAt = now(), modelId = _selectedModelId.value
+                )
+                chat = withJev
+                store.currentConversation.value = withJev.toConversation()
+                backendScope.launch(Dispatchers.IO) { chats.save(withJev); reloadList() }
+                emit()
+                return@launch
+            }
+            // what the model can take: text, and images when it sees them; audio and other files never (the attachments
+            // stay in the box, so nothing is lost)
+            val model = selectedModel()
+            val images = attachments.filter { it.isImage }
+            val problem = when {
+                attachments.any { it.isAudio } -> L.agent.localChatBackend.onDeviceChatsCantTakeAudio
+                attachments.any { !it.isImage } -> L.agent.localChatBackend.onDeviceChatsReadTextAnd
+                images.isNotEmpty() && model != null && !model.images -> L.agent.localChatBackend.nameCantSeeImagesPickA(model.name)
+                else -> null
+            }
+            if (problem != null) {
+                _conversationError.value = problem
+                return@launch
+            }
+            val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.LOCAL } ?: return@launch
+            store.attachments.value = emptyList()
+            val base = chat ?: LocalChat(
+                id = if (conv.id.startsWith(NEW_PREFIX)) CHAT_PREFIX + conv.id.removePrefix(NEW_PREFIX) else conv.id,
+                title = text.lineSequence().firstOrNull()?.take(48)?.takeIf { it.isNotBlank() } ?: L.agent.localChatBackend.image,
+                modelId = _selectedModelId.value
+            )
+            val withUser = base.copy(
+                messages = base.messages + LocalMessage(id = UUID.randomUUID().toString(), role = "user", content = text),
+                updatedAt = now(), modelId = _selectedModelId.value
+            )
+            runTurn(withUser, images)
         }
-        if (problem != null) {
-            _conversationError.value = problem
-            return
+    }
+
+    /** Formats a Jev tool result into human-readable text for display. */
+    private fun jevResultText(result: JSONObject): String {
+        return try {
+            val tool = result.optString("tool", "")
+            val ok = result.optBoolean("ok", true)
+            val builder = StringBuilder()
+            if (!ok) {
+                builder.append("Jev error: ")
+                builder.append(result.optString("error", "unknown error"))
+            } else {
+                when (tool) {
+                    "jev_yes_no" -> {
+                        builder.append("Decision: ")
+                        builder.append(result.optString("answer", ""))
+                        val reason = result.optString("reason", "")
+                        if (reason.isNotBlank()) builder.append(" (").append(reason).append(")")
+                    }
+                    "jev_choice" -> {
+                        builder.append("Choice: ")
+                        builder.append(result.optString("choice", ""))
+                    }
+                    "jev_rate" -> {
+                        builder.append("Rating: ")
+                        builder.append(result.optInt("score", 0))
+                        builder.append("/")
+                        builder.append(result.optInt("maxScore", 10))
+                    }
+                    "jev_batch" -> {
+                        builder.append("Batch complete: ")
+                        builder.append(result.optInt("done", 0))
+                        builder.append(" / ")
+                        builder.append(result.optInt("total", 0))
+                    }
+                    else -> builder.append(result.toString(2))
+                }
+            }
+            builder.toString()
+        } catch (e: Exception) {
+            result.toString()
         }
-        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.LOCAL } ?: return
-        store.attachments.value = emptyList()
-        val base = chat ?: LocalChat(
-            id = if (conv.id.startsWith(NEW_PREFIX)) CHAT_PREFIX + conv.id.removePrefix(NEW_PREFIX) else conv.id,
-            title = text.lineSequence().firstOrNull()?.take(48)?.takeIf { it.isNotBlank() } ?: L.agent.localChatBackend.image,
-            modelId = _selectedModelId.value
-        )
-        val withUser = base.copy(
-            messages = base.messages + LocalMessage(id = UUID.randomUUID().toString(), role = "user", content = text),
-            updatedAt = now(), modelId = _selectedModelId.value
-        )
-        runTurn(withUser, images)
     }
 
     /** The bytes of an attached image: its shrunk copy, the file, or the picked content. */

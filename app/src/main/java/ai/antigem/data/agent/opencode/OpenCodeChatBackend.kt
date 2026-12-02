@@ -34,6 +34,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.security.SecureRandom
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevAutoRouteResult
+import org.json.JSONObject
 
 /** Whether OpenCode can be used, as the chat screen and the settings show it. */
 enum class OpenCodeState(private val labelText: () -> String) {
@@ -153,6 +155,10 @@ class OpenCodeChatBackend(
     /** Called after each finished turn. */
     var onTurnFinished: () -> Unit = {}
 
+    private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+
+    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
+
     // ---- below: only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val transcript = OpenCodeTranscript()
@@ -236,6 +242,8 @@ class OpenCodeChatBackend(
             refreshModels()
             refreshAgents()
             refreshSlashCommands()
+            // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
+            trajectoryEngine.initJevOrchestrator(backendScope)
             while (isActive) {
                 refreshSessions()
                 delay(if (_state.value == OpenCodeState.READY) 60_000 else 15_000)
@@ -706,82 +714,134 @@ class OpenCodeChatBackend(
         }
         store.attachments.value = emptyList()
         val text = content.trim()
-        val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
-            val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { L.agent.openCodeChatBackend.attachment }).lines().firstOrNull { it.isNotBlank() } ?: L.agent.openCodeChatBackend.chat
-            first.take(40) + if (first.length > 40) "..." else ""
-        } else conv.title
-        val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
-        store.currentConversation.value = updated
-        _isStreaming.value = true
-        _conversationError.value = null
-        val msgId = newId("msg", descending = false)
-        backendScope.launch(worker) {
-            if (attachedId != conv.id) {
-                attachedId = conv.id
-                transcript.reset(conv.id)
-            }
-            // OpenCode was still replying in this chat: the message waits in its queue (its checkpoint is mid-turn)
-            val busy = transcript.isTurnActive
-            // images show as previews, other files sent by the app by name; files by path come from the text's list
-            val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
-            transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in images }.map { it.name }, images)
-            turnStartedAt = System.nanoTime()
-            lastActivityAt = System.currentTimeMillis()
-            startWatchdog()
-            emitNow()
-            if (conv.id !in createdSnapshot()) {
-                localConversations[conv.id] = updated
-                running.add(conv.id)
-                publishConversations()
-                val body = buildJsonObject {
-                    put("id", conv.id)
-                    workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
-                    modelRefJson(_selectedModelId.value, _variant.value)?.let { put("model", it) }
-                    if (_agent.value.isNotBlank() && _agent.value != "build") put("agent", _agent.value)
-                    sessionRules(prefs.permissionMode.value, _agent.value)?.let { put("permissions", it) }
-                }
-                val r = client.post("/session", body)
-                if (r.isFailure) {
-                    fail(msgId, L.agent.openCodeChatBackend.couldNotStartTheOpencodeChat, r.exceptionOrNull())
-                    return@launch
-                }
-                synchronized(created) { created.add(conv.id) }
-            } else {
-                running.add(conv.id)
-                publishConversations()
-            }
-            // project checkpoint (when on): the files right before OpenCode gets the message
-            if (busy) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
-            else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
-            val files = mutableListOf<JsonObject>()
-            val notes = mutableListOf<String>()
-            for (a in atts) attachmentPart(a, files, notes)
-            val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n")
-            // "/name …" picked from the "/" menu: one of OpenCode's commands runs through its command call (OpenCode
-            // stores the command's own prompt as the message, so the typed one is dropped); a skill is attached
-            val typed = ai.antigem.data.remote.PromptExpansion.collapse(text).trim()
-            val slashName = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(typed)?.groupValues?.get(1)
-            if (slashName != null && slashName in commandNames) {
-                val args = typed.removePrefix("/$slashName").trim()
-                val r = client.post("/session/${conv.id}/command", buildJsonObject {
-                    put("name", slashName)
-                    put("text", (listOf(args) + notes).filter { it.isNotBlank() }.joinToString("\n\n"))
-                    if (files.isNotEmpty()) put("files", JsonArray(files))
-                })
-                if (r.isFailure) fail(msgId, L.agent.openCodeChatBackend.opencodeDidNotRunSlashname(slashName), r.exceptionOrNull())
-                else {
-                    transcript.dropLocal(msgId)
-                    emitNow()
-                }
+        // Jev auto-route: deterministic tasks are handled natively (or Jev tools offered) without the LLM agent
+        backendScope.launch(Dispatchers.Main) {
+            val route = trajectoryEngine.autoRouteJev(text)
+            if (route != null && route.autoActed) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    "Jev: ${jevResultText(route.result)}", ai.antigem.ui.components.ChatToastType.INFO
+                )
                 return@launch
             }
-            val r = client.post("/session/${conv.id}/prompt", buildJsonObject {
-                put("id", msgId)
-                put("text", promptText.ifBlank { "See the attached file." })
-                if (files.isNotEmpty()) put("files", JsonArray(files))
-                if (slashName != null && slashName in skillIds) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
-            })
-            if (r.isFailure) fail(msgId, L.agent.openCodeChatBackend.opencodeDidNotTakeTheMessage, r.exceptionOrNull())
+            val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
+                val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { L.agent.openCodeChatBackend.attachment }).lines().firstOrNull { it.isNotBlank() } ?: L.agent.openCodeChatBackend.chat
+                first.take(40) + if (first.length > 40) "..." else ""
+            } else conv.title
+            val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
+            store.currentConversation.value = updated
+            _isStreaming.value = true
+            _conversationError.value = null
+            val msgId = newId("msg", descending = false)
+            backendScope.launch(worker) {
+                if (attachedId != conv.id) {
+                    attachedId = conv.id
+                    transcript.reset(conv.id)
+                }
+                // OpenCode was still replying in this chat: the message waits in its queue (its checkpoint is mid-turn)
+                val busy = transcript.isTurnActive
+                // images show as previews, other files sent by the app by name; files by path come from the text's list
+                val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
+                transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in images }.map { it.name }, images)
+                turnStartedAt = System.nanoTime()
+                lastActivityAt = System.currentTimeMillis()
+                startWatchdog()
+                emitNow()
+                if (conv.id !in createdSnapshot()) {
+                    localConversations[conv.id] = updated
+                    running.add(conv.id)
+                    publishConversations()
+                    val body = buildJsonObject {
+                        put("id", conv.id)
+                        workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
+                        modelRefJson(_selectedModelId.value, _variant.value)?.let { put("model", it) }
+                        if (_agent.value.isNotBlank() && _agent.value != "build") put("agent", _agent.value)
+                        sessionRules(prefs.permissionMode.value, _agent.value)?.let { put("permissions", it) }
+                    }
+                    val r = client.post("/session", body)
+                    if (r.isFailure) {
+                        fail(msgId, L.agent.openCodeChatBackend.couldNotStartTheOpencodeChat, r.exceptionOrNull())
+                        return@launch
+                    }
+                    synchronized(created) { created.add(conv.id) }
+                } else {
+                    running.add(conv.id)
+                    publishConversations()
+                }
+                // project checkpoint (when on): the files right before OpenCode gets the message
+                if (busy) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
+                else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
+                val files = mutableListOf<JsonObject>()
+                val notes = mutableListOf<String>()
+                for (a in atts) attachmentPart(a, files, notes)
+                val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n")
+                // "/name …" picked from the "/" menu: one of OpenCode's commands runs through its command call (OpenCode
+                // stores the command's own prompt as the message, so the typed one is dropped); a skill is attached
+                val typed = ai.antigem.data.remote.PromptExpansion.collapse(text).trim()
+                val slashName = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(typed)?.groupValues?.get(1)
+                if (slashName != null && slashName in commandNames) {
+                    val args = typed.removePrefix("/$slashName").trim()
+                    val r = client.post("/session/${conv.id}/command", buildJsonObject {
+                        put("name", slashName)
+                        put("text", (listOf(args) + notes).filter { it.isNotBlank() }.joinToString("\n\n"))
+                        if (files.isNotEmpty()) put("files", JsonArray(files))
+                    })
+                    if (r.isFailure) fail(msgId, L.agent.openCodeChatBackend.opencodeDidNotRunSlashname(slashName), r.exceptionOrNull())
+                    else {
+                        transcript.dropLocal(msgId)
+                        emitNow()
+                    }
+                    return@launch
+                }
+                val r = client.post("/session/${conv.id}/prompt", buildJsonObject {
+                    put("id", msgId)
+                    put("text", promptText.ifBlank { "See the attached file." })
+                    if (files.isNotEmpty()) put("files", JsonArray(files))
+                    if (slashName != null && slashName in skillIds) put("skills", buildJsonArray { add(buildJsonObject { put("id", slashName) }) })
+                })
+                if (r.isFailure) fail(msgId, L.agent.openCodeChatBackend.opencodeDidNotTakeTheMessage, r.exceptionOrNull())
+            }
+        }
+    }
+
+    /** Formats a Jev tool result into human-readable text for display. */
+    private fun jevResultText(result: org.json.JSONObject): String {
+        return try {
+            val tool = result.optString("tool", "")
+            val ok = result.optBoolean("ok", true)
+            val builder = StringBuilder()
+            if (!ok) {
+                builder.append("Jev error: ")
+                builder.append(result.optString("error", "unknown error"))
+            } else {
+                when (tool) {
+                    "jev_yes_no" -> {
+                        builder.append("Decision: ")
+                        builder.append(result.optString("answer", ""))
+                        val reason = result.optString("reason", "")
+                        if (reason.isNotBlank()) builder.append(" (").append(reason).append(")")
+                    }
+                    "jev_choice" -> {
+                        builder.append("Choice: ")
+                        builder.append(result.optString("choice", ""))
+                    }
+                    "jev_rate" -> {
+                        builder.append("Rating: ")
+                        builder.append(result.optInt("score", 0))
+                        builder.append("/")
+                        builder.append(result.optInt("maxScore", 10))
+                    }
+                    "jev_batch" -> {
+                        builder.append("Batch complete: ")
+                        builder.append(result.optInt("done", 0))
+                        builder.append(" / ")
+                        builder.append(result.optInt("total", 0))
+                    }
+                    else -> builder.append(result.toString(2))
+                }
+            }
+            builder.toString()
+        } catch (e: Exception) {
+            result.toString()
         }
     }
 
@@ -1033,8 +1093,33 @@ class OpenCodeChatBackend(
         }
     }
 
-    fun approveTool(toolCall: ToolCall) = permissionForTool(toolCall.id) { replyPermission(it, "once") }
-    fun rejectTool(toolCall: ToolCall, reason: String?) = permissionForTool(toolCall.id) { replyPermission(it, "reject", reason) }
+    fun approveTool(toolCall: ToolCall) = permissionForTool(toolCall.id) {
+        // Jev tools execute natively — no bridge round-trip
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch(worker) {
+                try {
+                    val args = org.json.JSONObject(toolCall.command.ifBlank { "{}" })
+                    val result = trajectoryEngine.executeJevTool(toolCall.name, args)
+                    transcript.addLocalAssistant(it, result.toString(2))
+                    emitNow()
+                } catch (e: Exception) {
+                    _toasts.tryEmit("Jev tool ${toolCall.name} failed: ${e.message}")
+                }
+            }
+        } else {
+            replyPermission(it, "once")
+        }
+    }
+    fun rejectTool(toolCall: ToolCall, reason: String?) = permissionForTool(toolCall.id) {
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch(worker) {
+                transcript.addLocalAssistant(it, "Jev tool ${toolCall.name} rejected: ${reason ?: "user rejected"}")
+                emitNow()
+            }
+        } else {
+            replyPermission(it, "reject", reason)
+        }
+    }
 
     private fun permissionForTool(toolCallId: String, action: (String) -> Unit) {
         backendScope.launch(worker) {

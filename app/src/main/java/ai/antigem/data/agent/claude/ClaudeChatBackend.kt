@@ -37,6 +37,8 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevAutoRouteResult
+import org.json.JSONObject
 
 /**
  * Claude Code chat backend. The bridge runs one `claude` process per conversation; this class attaches to the
@@ -188,6 +190,10 @@ class ClaudeChatBackend(
     /** Called after a turn so plan usage can refresh. */
     var onTurnFinished: () -> Unit = {}
 
+    private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+
+    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
+
     // ---- everything below is only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val transcript = ClaudeTranscript().also { it.isCustomProvider = { providerOf(_selectedModelId.value).isNotEmpty() } }
@@ -234,6 +240,8 @@ class ClaudeChatBackend(
             refreshInfo(force = false)
             refreshProviders()
             loadChatDefaults()
+            // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
+            trajectoryEngine.initJevOrchestrator(backendScope)
             while (isActive) {
                 refreshSessions()
                 // poll faster while a Claude chat is working so the sidebar's running state stays current
@@ -304,7 +312,18 @@ class ClaudeChatBackend(
         if (conv.agent != AgentKind.CLAUDE) return
         if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit(L.agent.claudeChatBackend.aSubagentChatCanOnlyBe); return }
         store.attachments.value = emptyList()
-        sendPrompt(conv, content.trim(), atts)
+        val text = content.trim()
+        // Jev auto-route: deterministic tasks are handled natively (or Jev tools offered) without the LLM agent
+        backendScope.launch(Dispatchers.Main) {
+            val route = trajectoryEngine.autoRouteJev(text)
+            if (route != null && route.autoActed) {
+                ai.antigem.ui.components.AppToastHelper.showToast(
+                    "Jev: ${jevResultText(route.result)}", ai.antigem.ui.components.ChatToastType.INFO
+                )
+                return@launch
+            }
+            sendPrompt(conv, text, atts)
+        }
     }
 
     private fun sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>) {
@@ -489,7 +508,21 @@ class ClaudeChatBackend(
     // ------------------------------------------------------------------ approvals, plans & questions
 
     fun approveTool(toolCall: ToolCall) = respondTool(toolCall.id) { p ->
-        ClaudePermissionResult(behavior = "allow", updatedInput = p.input, toolUseID = p.toolUseId) to "RUNNING"
+        // Jev tools execute natively — no bridge round-trip
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch(worker) {
+                try {
+                    val args = org.json.JSONObject(toolCall.command.ifBlank { "{}" })
+                    val result = trajectoryEngine.executeJevTool(toolCall.name, args)
+                    _controlMessages.tryEmit("Jev ${toolCall.name}: ${jevResultText(result)}")
+                } catch (e: Exception) {
+                    _controlMessages.tryEmit("Jev tool ${toolCall.name} failed: ${e.message}")
+                }
+            }
+            ClaudePermissionResult(behavior = "allow", updatedInput = p.input, toolUseID = p.toolUseId) to "RUNNING"
+        } else {
+            ClaudePermissionResult(behavior = "allow", updatedInput = p.input, toolUseID = p.toolUseId) to "RUNNING"
+        }
     }
 
     /** Allow and remember: applies the CLI's [suggestionIndex]-th permission suggestion (a rule, a directory, a mode). */
@@ -1781,6 +1814,48 @@ class ClaudeChatBackend(
             "auto" to L.agent.claudeChatBackend.auto,
             "dontAsk" to L.agent.claudeChatBackend.dontAsk
         )
+
+        /** Formats a Jev tool result into human-readable text for display. */
+        private fun jevResultText(result: org.json.JSONObject): String {
+            return try {
+                val tool = result.optString("tool", "")
+                val ok = result.optBoolean("ok", true)
+                val builder = StringBuilder()
+                if (!ok) {
+                    builder.append("Jev error: ")
+                    builder.append(result.optString("error", "unknown error"))
+                } else {
+                    when (tool) {
+                        "jev_yes_no" -> {
+                            builder.append("Decision: ")
+                            builder.append(result.optString("answer", ""))
+                            val reason = result.optString("reason", "")
+                            if (reason.isNotBlank()) builder.append(" (").append(reason).append(")")
+                        }
+                        "jev_choice" -> {
+                            builder.append("Choice: ")
+                            builder.append(result.optString("choice", ""))
+                        }
+                        "jev_rate" -> {
+                            builder.append("Rating: ")
+                            builder.append(result.optInt("score", 0))
+                            builder.append("/")
+                            builder.append(result.optInt("maxScore", 10))
+                        }
+                        "jev_batch" -> {
+                            builder.append("Batch complete: ")
+                            builder.append(result.optInt("done", 0))
+                            builder.append(" / ")
+                            builder.append(result.optInt("total", 0))
+                        }
+                        else -> builder.append(result.toString(2))
+                    }
+                }
+                builder.toString()
+            } catch (e: Exception) {
+                result.toString()
+            }
+        }
     }
 }
 
