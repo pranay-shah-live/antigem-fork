@@ -321,27 +321,15 @@ object AndroidAutomation {
                  "android_type_text" -> withAccessibility(context) { svc -> typeText(svc, args) }
                  "android_scroll" -> withAccessibility(context) { svc -> scroll(context, svc, args) }
                  "android_swipe" -> withAccessibility(context) { svc ->
-        return runCatching {
-            when (name) {
-                "android_get_status" -> status(context)
-                "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-                "android_get_ui_tree" -> withAccessibility(context) { svc ->
-                    text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000)))
-                }
-                "android_screenshot" -> screenshot(context, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
-                "android_tap" -> withAccessibility(context) { svc -> tap(svc, args) }
-                "android_type_text" -> withAccessibility(context) { svc -> typeText(svc, args) }
-                "android_scroll" -> withAccessibility(context) { svc -> scroll(context, svc, args) }
-                "android_swipe" -> withAccessibility(context) { svc ->
-                    val path = Path().apply {
-                        moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
-                        lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
-                    }
-                    if (!svc.gesture(path, args.optLong("duration_ms", 300))) return@withAccessibility error("The swipe was cancelled (the screen may be off or locked).")
-                    svc.awaitIdle()
-                    text("Swiped. ${foreground(svc)}")
-                }
-                "android_global_action" -> withAccessibility(context) { svc -> globalAction(svc, args.getString("action")) }
+                     val path = Path().apply {
+                         moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
+                         lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
+                     }
+                     if (!svc.gesture(path, args.optLong("duration_ms", 300))) return@withAccessibility error("The swipe was cancelled (the screen may be off or locked).")
+                     svc.awaitIdle()
+                     text("Swiped. ${foreground(svc)}")
+                 }
+                 "android_global_action" -> withAccessibility(context) { svc -> globalAction(svc, args.getString("action")) }
                 "android_list_apps" -> listApps(context, args.optString("filter"))
                 "android_launch_app" -> launchApp(context, args)
                 "android_open_intent" -> openIntent(context, args)
