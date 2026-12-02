@@ -126,7 +126,7 @@ class JevOrchestrator private constructor(
         val hasRatingSignal = ratingSignals.any { combined.contains(it) }
 
         // Count potential list items (comma-separated, numbered, bullet points)
-        val potentialItems = userPrompt.split(Regex("[,;•\-]|\n")).filter { it.trim().isNotEmpty() }.size
+        val potentialItems = userPrompt.split(Regex("[,;•-]|\n")).filter { it.trim().isNotEmpty() }.size
         val isLikelyBatch = potentialItems >= minBatchItems || hasBatchSignal
 
         return when {
@@ -186,11 +186,11 @@ class JevOrchestrator private constructor(
             "jev_choice" -> {
                 val state = args.opt("state") ?: JSONObject()
                 val question = args.optString("question", "")
-                val options = args.optJSONArray("options")?.let {
-                    (0 until it.length()).map { it.optString(i) }
+                val options = args.optJSONArray("options")?.let { arr ->
+                    (0 until arr.length()).map { arr.optString(it) }
                 } ?: emptyList()
-                val descriptions = args.optJSONObject("descriptions")?.let {
-                    it.keys().asSequence().map { it to it.optString(it) }.toMap()
+                val descriptions = args.optJSONObject("descriptions")?.let { obj ->
+                    obj.keys().asSequence().map { key -> key to obj.optString(key) }.toMap()
                 } ?: null
                 val model = args.optString("model", null)
                 JevEngine.choice(state, question, options, descriptions, model)
@@ -198,27 +198,27 @@ class JevOrchestrator private constructor(
             "jev_rate" -> {
                 val state = args.opt("state") ?: JSONObject()
                 val question = args.optString("question", "")
-                val levels = args.optJSONArray("levels")?.let {
-                    (0 until it.length()).map { it.optString(i) }
+                val levels = args.optJSONArray("levels")?.let { arr ->
+                    (0 until arr.length()).map { arr.optString(it) }
                 } ?: emptyList()
                 val model = args.optString("model", null)
                 JevEngine.rate(state, question, levels, model)
             }
             "jev_ask" -> {
                 val state = args.opt("state") ?: JSONObject()
-                val questions = args.optJSONObject("questions")?.let {
-                    it.keys().asSequence().map { it to it.optJSONObject(it) }.toMap()
+                val questions = args.optJSONObject("questions")?.let { obj ->
+                    obj.keys().asSequence().map { key -> key to obj.optJSONObject(key) }.toMap()
                 } ?: emptyMap()
                 val compact = args.optBoolean("compact", false)
                 val model = args.optString("model", null)
                 JevEngine.ask(state, questions, compact, model)
             }
             "jev_batch" -> {
-                val items = args.optJSONArray("items")?.let {
-                    (0 until it.length()).map { it.optJSONObject(i) ?: JSONObject() }
+                val items = args.optJSONArray("items")?.let { arr ->
+                    (0 until arr.length()).map { arr.optJSONObject(it) ?: JSONObject() }
                 } ?: emptyList()
-                val questions = args.optJSONObject("questions")?.let {
-                    it.keys().asSequence().map { it to it.optJSONObject(it) }.toMap()
+                val questions = args.optJSONObject("questions")?.let { obj ->
+                    obj.keys().asSequence().map { key -> key to obj.optJSONObject(key) }.toMap()
                 } ?: emptyMap()
                 val includeProbabilities = args.optBoolean("include_probabilities", false)
                 val model = args.optString("model", null)

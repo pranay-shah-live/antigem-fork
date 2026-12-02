@@ -1875,7 +1875,7 @@ class AgyChatBackend(
         val keptEdit = keptEditAttachments
         keptEditAttachments = null
 
-        val conv = _currentConversation.value ?: return
+        val conv = _currentConversation.value ?: return@launch
         val userMsg = ChatMessage(
             conversationId = conv.id,
             role = MessageRole.USER,
