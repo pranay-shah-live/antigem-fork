@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.jev
 
 import ai.antigem.domain.chat.TrajectoryEngine
+import ai.antigem.data.jev.JevMcp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -325,7 +326,7 @@ class JevOrchestrator private constructor(
                 if (itemText.isNotEmpty()) {
                     items.add(JSONObject().put("id", "item_$i").put("state", itemText))
                 }
-            } else if (trimmed.matches(Regex("\\d+[\\.\)]"))) {
+            } else if (trimmed.matches(Regex("\\d+[.]"))) {
                 val itemText = trimmed.dropWhile { it.isDigit() || it == '.' || it == ')' || it == ' ' }.trim()
                 if (itemText.isNotEmpty()) {
                     items.add(JSONObject().put("id", "item_$i").put("state", itemText))

@@ -2,6 +2,7 @@ package ai.antigem.data.agent.jev
 
 import org.json.JSONArray
 import org.json.JSONObject
+import ai.antigem.data.jev.JevMcp
 
 /**
  * JevToolSchema provides Jev tool definitions in a format that agent backends
