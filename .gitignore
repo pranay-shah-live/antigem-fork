@@ -75,6 +75,8 @@ scripts/netcap_release/out/
 agy_ide_bridge/pkg/buildinfo/version.json
 # Security audit / fix plan (unfixed vulnerability details, keep out of git)
 security_assesment.md
+# Build secrets (never commit)
+.env
 # Chat RAM study and fix notes (local working notes)
 chat_issue.md
 # Separate projects with their own git repos (no longer submodules of this repo)

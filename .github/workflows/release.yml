@@ -41,6 +41,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache: true
 
       # The release is the newer of version.json's stable release and its beta (scripts/release_version.py, the same
       # rule as the Gradle build, which also checks the file). A beta is published as a pre-release that is not
