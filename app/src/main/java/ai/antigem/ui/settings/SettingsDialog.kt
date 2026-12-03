@@ -1159,7 +1159,8 @@ private fun MainSettingsMenu(
                         ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.common.ubuntuChroot
                         else -> "AntiGem"
                     } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
-                pcRow
+                pcRow,
+                webSyncRow
             ),
             listOfNotNull(
                 row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {
