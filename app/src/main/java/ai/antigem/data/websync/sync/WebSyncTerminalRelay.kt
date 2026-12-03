@@ -119,7 +119,7 @@ class WebSyncTerminalRelay(private val context: Context) : WebSyncServer.Termina
                     "resize" -> {
                         val cols = msg.optInt("cols", 120).coerceIn(20, 400)
                         val rows = msg.optInt("rows", 36).coerceIn(5, 200)
-                        activeSession?.terminalSession?.updateSize(cols, rows, 0, 0)
+                        activeSession?.terminalSession?.updateSize(cols, rows)
                     }
                     "select" -> {
                         val targetId = msg.optString("sessionId")

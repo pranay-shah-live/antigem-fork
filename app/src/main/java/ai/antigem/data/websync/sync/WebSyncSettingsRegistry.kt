@@ -39,7 +39,7 @@ class WebSyncSettingsRegistry(context: Context) {
             description = "Follow system or force Dark / Light theme",
             type = SettingType.ENUM,
             options = listOf("SYSTEM", "DARK", "LIGHT"),
-            read = { it.appThemeMode.first() },
+            read = { it.themeMode.first() },
             write = { prefs, v ->
                 val s = v.toString().uppercase()
                 if (s in listOf("SYSTEM", "DARK", "LIGHT")) { prefs.saveThemeMode(s); true } else false

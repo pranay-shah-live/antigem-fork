@@ -167,7 +167,7 @@ class WebSyncStateCoordinator(
             put("conversationError", vm.conversationError.value ?: JSONObject.NULL)
             put("availableModels", JSONArray(json.encodeToString(vm.availableModels.value)))
             put("selectedModelId", vm.selectedModelId.value)
-            put("thinkingPreference", vm.thinkingPreference.value.name)
+            put("thinkingPreference", vm.thinkingPreference.value.level.name)
             put("attachments", JSONArray(json.encodeToString(vm.attachments.value)))
             put("pendingApprovals", JSONArray().apply {
                 vm.pendingApprovals.value.forEach { item ->

@@ -6,6 +6,7 @@ import ai.antigem.data.notes.NotesRepository
 import ai.antigem.data.preferences.PinnedChats
 import ai.antigem.data.websync.server.WebSyncServer
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ThinkingLevel
 import ai.antigem.domain.model.ThinkingPreference
 import ai.antigem.ui.chat.ChatViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -102,9 +103,9 @@ class WebSyncCommandRouter(
                 }
                 "set_thinking_preference" -> {
                     val prefStr = payload.optString("preference")
-                    val pref = runCatching { ThinkingPreference.valueOf(prefStr.uppercase()) }.getOrNull()
+                    val level = runCatching { ThinkingLevel.valueOf(prefStr.uppercase()) }.getOrNull()
                         ?: return WebSyncServer.CommandResult(false, "Invalid thinking preference")
-                    scope.launch { viewModelProvider().setThinkingPreference(pref) }
+                    scope.launch { viewModelProvider().setThinkingPreference(ThinkingPreference(level = level)) }
                     WebSyncServer.CommandResult(true)
                 }
                 "clear_attachments" -> {
