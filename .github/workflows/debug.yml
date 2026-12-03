@@ -28,14 +28,9 @@ jobs:
           java-version: '21'
 
       - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: agy_ide_bridge/go.mod
-
-      - name: Set up Go
         uses: actions/setup-go@v6
         with:
-          go-version: '1.22'
+          go-version-file: agy_ide_bridge/go.mod
           cache: true
           cache-dependency-path: agy_ide_bridge/go.sum
 
