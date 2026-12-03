@@ -386,7 +386,7 @@ func (h *Handler) AgyAccountsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		applySwitch := func() error {
-			if err := writeFileAtomic(h.agyLiveTokenPath(), data); err != nil {
+			if err := writeAccountFileAtomic(h.agyLiveTokenPath(), data); err != nil {
 				return err
 			}
 			target.UsedAt = time.Now().UnixMilli()
