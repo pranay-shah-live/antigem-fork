@@ -161,7 +161,8 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text("${req.browser} on ${req.os} · ${req.ip}", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
-                                Text("6-digit code: ${req.code}", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("Approve here to pair now, or enter this code on the PC:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                                Text(req.code, fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(
                                         onClick = { server.pairingManager.approveFromPhone(req.pairSessionId) },

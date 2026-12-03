@@ -4,12 +4,15 @@ import type { AgentKind, AiModel, ChatMessage, Conversation } from '@shared/mode
 import type {
   AgentStatus,
   ApprovalView,
+  ControlChipView,
+  NoteView,
   HostToView,
   SettingsPage,
   SettingItem,
   UiPrefs,
   ViewToHost,
   WorkspaceFolder,
+  QuestionView,
 } from '@shared/protocol';
 
 type Listener = (msg: HostToView) => void;
@@ -63,6 +66,12 @@ function mapApproval(item: any, agent: AgentKind): ApprovalView {
   };
 }
 
+function mapQuestion(item: any, agent: AgentKind): QuestionView | null {
+  const tc = item?.toolCall;
+  if (tc?.toolType !== 'ASK_CHOICE' || !tc.questionnaire) return null;
+  return { key: String(tc.id || item?.messageId || ''), agent, questionnaire: tc.questionnaire };
+}
+
 export class WebSyncBridge {
   private ws: WebSocket | null = null;
   private listeners = new Set<Listener>();
@@ -85,8 +94,11 @@ export class WebSyncBridge {
   private selectedModelId = '';
   private thinkingPreference = 'DEFAULT';
   private pendingApprovals: ApprovalView[] = [];
+  private pendingQuestion: QuestionView | null = null;
+  private queued: any[] = [];
   private workspaceFolders: WorkspaceFolder[] = [];
-  private settingsMap: Record<string, any> = {};
+  private settingDescriptors: any[] = [];
+  private emittedConversationId: string | null | undefined;
   private settingsOpen = false;
   private currentSettingsPage = 'root';
   private uiPrefs: UiPrefs = loadUiPrefs();
@@ -182,7 +194,7 @@ export class WebSyncBridge {
     if (typeof msg.seq === 'number') this.lastSeq = msg.seq;
 
     if (msg.type === 'snapshot') {
-      this.activeAgent = toAgentKind(msg.activeAgent || msg.newChatAgent);
+      this.activeAgent = toAgentKind(msg.currentConversation?.agent || msg.activeAgent || msg.newChatAgent);
       this.enabledAgents = Array.isArray(msg.enabledAgents)
         ? msg.enabledAgents.map(toAgentKind)
         : ['AGY', 'CLAUDE', 'OPENCODE', 'CODEX'];
@@ -196,8 +208,9 @@ export class WebSyncBridge {
       this.selectedModelId = String(msg.selectedModelId || '');
       this.thinkingPreference = String(msg.thinkingPreference || 'DEFAULT');
       this.pendingApprovals = Array.isArray(msg.pendingApprovals)
-        ? msg.pendingApprovals.map((a: any) => mapApproval(a, this.activeAgent))
+        ? this.mapPending(msg.pendingApprovals)
         : [];
+      this.queued = Array.isArray(msg.queuedMessages) ? msg.queuedMessages : [];
       this.workspaceFolders = Array.isArray(msg.projects)
         ? msg.projects.map((p: any) => ({
             name: String(p.name || p.path || 'Project'),
@@ -205,9 +218,7 @@ export class WebSyncBridge {
             uri: p.path ? `file://${p.path}` : '',
           }))
         : [];
-      if (msg.settings && typeof msg.settings === 'object') {
-        this.settingsMap = msg.settings;
-      }
+      if (Array.isArray(msg.settings)) this.settingDescriptors = msg.settings;
 
       this.emit({ type: 'uiPrefs', prefs: this.uiPrefs });
       this.emit({
@@ -221,6 +232,7 @@ export class WebSyncBridge {
       this.emit({ type: 'conversations', conversations: this.conversations });
       this.emitModels();
       this.emitChat(true);
+      if (Array.isArray(msg.notes)) this.emit({ type: 'notes', notes: msg.notes as NoteView[] });
       if (this.settingsOpen) this.emitSettingsPage(this.currentSettingsPage);
       return;
     }
@@ -237,21 +249,35 @@ export class WebSyncBridge {
           if (this.currentConversation?.agent) {
             this.activeAgent = toAgentKind(this.currentConversation.agent);
           }
-          this.emitChat(true);
+          this.emitModels();
+          this.emitChat();
           break;
         case 'messages':
           this.messages = Array.isArray(p.messages) ? p.messages : [];
-          this.emitChat(true);
+          this.emitChat();
           break;
         case 'streaming':
           this.isStreaming = Boolean(p.isStreaming);
           this.emitChat(false);
           break;
+        case 'load_state':
+          this.isLoading = Boolean(p.isLoadingConversation);
+          this.conversationError = p.conversationError || null;
+          this.emitChat();
+          break;
+        case 'thinking':
+          this.thinkingPreference = String(p.thinkingPreference || 'MEDIUM');
+          this.emitChat();
+          break;
         case 'approvals':
           this.pendingApprovals = Array.isArray(p.pendingApprovals)
-            ? p.pendingApprovals.map((a: any) => mapApproval(a, this.activeAgent))
+            ? this.mapPending(p.pendingApprovals)
             : [];
           this.emitChat(false);
+          break;
+        case 'queued':
+          this.queued = Array.isArray(p.queuedMessages) ? p.queuedMessages : [];
+          this.emitChat();
           break;
         case 'projects':
           this.workspaceFolders = Array.isArray(p.projects)
@@ -262,11 +288,20 @@ export class WebSyncBridge {
               }))
             : [];
           break;
+        case 'model_state':
+          this.activeAgent = toAgentKind(p.agent);
+          this.availableModels = Array.isArray(p.models) ? p.models : [];
+          this.selectedModelId = String(p.selectedModelId || '');
+          this.emitModels();
+          break;
         case 'settings':
-          if (p.settings && typeof p.settings === 'object') {
-            this.settingsMap = p.settings;
+          if (Array.isArray(p.settings)) {
+            this.settingDescriptors = p.settings;
             if (this.settingsOpen) this.emitSettingsPage(this.currentSettingsPage);
           }
+          break;
+        case 'notes':
+          if (Array.isArray(p.notes)) this.emit({ type: 'notes', notes: p.notes as NoteView[] });
           break;
         case 'toast':
           if (p.message) {
@@ -277,8 +312,9 @@ export class WebSyncBridge {
       return;
     }
 
-    if (msg.type === 'ack' && msg.ok === false && msg.error) {
-      this.emit({ type: 'toast', level: 'error', message: String(msg.error) });
+    if (msg.type === 'ack') {
+      if (msg.ok === false && msg.error) this.emit({ type: 'toast', level: 'error', message: String(msg.error) });
+      if (Array.isArray(msg.data?.notes)) this.emit({ type: 'notes', notes: msg.data.notes as NoteView[] });
     }
   }
 
@@ -298,67 +334,89 @@ export class WebSyncBridge {
     this.emit({ type: 'agents', agents });
   }
 
+  private mapPending(items: any[]): ApprovalView[] {
+    this.pendingQuestion = items.map((item) => mapQuestion(item, this.activeAgent)).find((question) => question !== null) || null;
+    return items
+      .filter((item) => item?.toolCall?.toolType !== 'ASK_CHOICE')
+      .map((item) => mapApproval(item, this.activeAgent));
+  }
+
   private emitModels() {
     this.emit({
       type: 'models',
       state: {
         agent: this.activeAgent,
         models: this.availableModels,
-        selectedModelId: this.selectedModelId,
-        thinking: this.thinkingPreference,
+        selectedId: this.selectedModelId || null,
       } as any,
     });
   }
 
-  private emitChat(full: boolean) {
+  private emitChat(forceReset = false) {
     const convId = this.currentConversation?.id || null;
+    const reset = forceReset || this.emittedConversationId !== convId;
+    this.emittedConversationId = convId;
+    const controls: ControlChipView[] = [{
+      id: 'thinking',
+      label: `Thinking · ${this.thinkingPreference}`,
+      title: 'Thinking level',
+      kind: 'select',
+      value: this.thinkingPreference,
+      icon: 'psychology',
+      options: ['OFF', 'LOW', 'MEDIUM', 'HIGH', 'CUSTOM'].map((value) => ({ value, label: value[0] + value.slice(1).toLowerCase() })),
+    }];
     this.emit({
       type: 'chat',
       conversationId: convId,
       patch: {
-        full,
+        ...(reset ? { reset: true } : {}),
         agent: this.activeAgent,
         conversation: this.currentConversation,
-        messages: this.messages,
+        order: this.messages.map((message) => message.id),
+        upserts: this.messages,
         isStreaming: this.isStreaming,
         isLoading: this.isLoading,
         error: this.conversationError,
         approvals: this.pendingApprovals,
+        question: this.pendingQuestion,
+        queued: this.queued,
+        controls,
         modelId: this.selectedModelId || null,
       } as any,
     });
   }
 
   private emitSettingsPage(pageId: string) {
-    const entries = Object.entries(this.settingsMap);
-    const items: SettingItem[] = entries.map(([key, val]) => {
-      const label = key.replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-      if (typeof val === 'boolean') {
-        return {
-          kind: 'toggle',
-          id: key,
-          label,
-          value: val,
-        } as unknown as SettingItem;
+    const byCategory = new Map<string, SettingItem[]>();
+    for (const descriptor of this.settingDescriptors) {
+      const id = String(descriptor?.key || '');
+      if (!id) continue;
+      const label = String(descriptor.title || id);
+      const description = String(descriptor.description || '');
+      const value = descriptor.value;
+      let item: SettingItem;
+      if (descriptor.type === 'boolean') {
+        item = { kind: 'toggle', id, label, description, value: Boolean(value) };
+      } else if (descriptor.type === 'enum') {
+        const options = Array.isArray(descriptor.options) ? descriptor.options.map((option: unknown) => ({ value: String(option), label: String(option) })) : [];
+        item = { kind: 'select', id, label, description, value: String(value ?? ''), options };
+      } else {
+        item = { kind: 'text', id, label, description, value: String(value ?? '') };
       }
-      return {
-        kind: 'info',
-        id: key,
-        label,
-        value: String(val ?? ''),
-      } as unknown as SettingItem;
-    });
+      const category = String(descriptor.category || 'Phone Settings');
+      const list = byCategory.get(category) || [];
+      list.push(item);
+      byCategory.set(category, list);
+    }
 
     const page: SettingsPage = {
       id: pageId,
       title: pageId === 'root' ? 'Settings & Preferences' : pageId,
-      sections: [
-        {
-          id: 'phone-settings',
-          title: 'Phone Settings',
-          items,
-        } as any,
-      ],
+      sections: Array.from(byCategory, ([category, items]) => ({
+        id: category.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        title: category,
+        items,
+      })),
     };
     this.emit({ type: 'settings', page });
   }
@@ -385,11 +443,23 @@ export class WebSyncBridge {
       case 'stop':
         this.sendCmd('stop_streaming');
         break;
+      case 'queueAction':
+        this.sendCmd(msg.action === 'sendNow' ? 'send_queued_now' : 'delete_queued', { id: msg.id });
+        break;
+      case 'answer':
+        this.sendCmd('answer_question', {
+          toolId: msg.key,
+          answers: msg.answers,
+          custom: msg.custom || {},
+          skip: Boolean(msg.skip),
+          cancel: Boolean(msg.cancel),
+        });
+        break;
       case 'approval':
         if (msg.deny) {
-          this.sendCmd('reject_tool', { id: msg.key, feedback: msg.feedback || '' });
+          this.sendCmd('reject_tool', { toolId: msg.key, reason: msg.feedback || '' });
         } else {
-          this.sendCmd('approve_tool', { id: msg.key, choiceId: msg.choiceId || 'approve' });
+          this.sendCmd('approve_tool', { toolId: msg.key });
         }
         break;
       case 'selectModel':
@@ -402,7 +472,7 @@ export class WebSyncBridge {
         else if (msg.action === 'copyId') navigator.clipboard?.writeText(msg.id).catch(() => {});
         break;
       case 'setControl':
-        if (msg.id === 'thinking') this.sendCmd('set_thinking_preference', { level: msg.value });
+        if (msg.id === 'thinking') this.sendCmd('set_thinking_preference', { preference: msg.value });
         break;
       case 'requestSettings':
         this.settingsOpen = true;
@@ -426,9 +496,7 @@ export class WebSyncBridge {
         this.sendCmd('notes_list');
         break;
       case 'notesAction':
-        if (msg.action === 'delete' && msg.note?.id) {
-          this.sendCmd('notes_delete', { id: msg.note.id });
-        }
+        this.sendCmd('notes_action', { action: msg.action, note: msg.note });
         break;
       case 'copy':
         navigator.clipboard?.writeText(msg.text).catch(() => {});

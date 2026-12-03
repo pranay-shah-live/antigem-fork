@@ -2,6 +2,7 @@ package ai.antigem.data.websync.sync
 
 import android.app.Application
 import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.data.notes.NotesRepository
 import ai.antigem.data.pc.PcConnect
 import ai.antigem.data.preferences.PinnedChats
 import ai.antigem.data.websync.server.WebSyncServer
@@ -13,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -51,6 +53,7 @@ class WebSyncStateCoordinator(
     fun start() {
         if (observersJob != null) return
         PinnedChats.init(application)
+        NotesRepository.init(application)
         server.syncBridge = this
         server.terminalBridge = WebSyncTerminalRelay(application)
 
@@ -84,6 +87,16 @@ class WebSyncStateCoordinator(
                 }
             }
             launch {
+                combine(viewModel.isLoadingConversation, viewModel.conversationError) { loading, error ->
+                    JSONObject().put("isLoadingConversation", loading).put("conversationError", error ?: JSONObject.NULL)
+                }.collectLatest { state -> broadcastEvent("load_state", state) }
+            }
+            launch {
+                viewModel.thinkingPreference.collectLatest { preference ->
+                    broadcastEvent("thinking", JSONObject().put("thinkingPreference", preference.level.name))
+                }
+            }
+            launch {
                 viewModel.pendingApprovals.collectLatest { approvals ->
                     val arr = JSONArray().apply {
                         approvals.forEach { item ->
@@ -94,6 +107,27 @@ class WebSyncStateCoordinator(
                         }
                     }
                     broadcastEvent("approvals", JSONObject().put("pendingApprovals", arr))
+                }
+            }
+            launch {
+                viewModel.queuedMessages.collectLatest { queued ->
+                    broadcastEvent("queued", JSONObject().put("queuedMessages", JSONArray(json.encodeToString(queued))))
+                }
+            }
+            launch {
+                NotesRepository.notes.collectLatest { notes ->
+                    val arr = JSONArray().apply { notes.forEach { put(NotesRepository.toJson(it)) } }
+                    broadcastEvent("notes", JSONObject().put("notes", arr))
+                }
+            }
+            launch {
+                combine(viewModel.activeAgent, viewModel.availableModels, viewModel.selectedModelId) { agent, models, selectedId ->
+                    JSONObject()
+                        .put("agent", agent.name)
+                        .put("models", JSONArray(json.encodeToString(models)))
+                        .put("selectedModelId", selectedId)
+                }.collectLatest { modelState ->
+                    broadcastEvent("model_state", modelState)
                 }
             }
             launch {
@@ -177,6 +211,8 @@ class WebSyncStateCoordinator(
                     })
                 }
             })
+            put("queuedMessages", JSONArray(json.encodeToString(vm.queuedMessages.value)))
+            put("notes", JSONArray().apply { NotesRepository.notes.value.forEach { put(NotesRepository.toJson(it)) } })
             put("projects", JSONArray().apply {
                 IdeDaemonManager.projects.value.forEach { p ->
                     put(JSONObject().put("name", p.name).put("path", p.path))

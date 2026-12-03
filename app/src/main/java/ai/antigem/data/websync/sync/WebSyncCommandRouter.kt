@@ -62,6 +62,18 @@ class WebSyncCommandRouter(
                     scope.launch { viewModelProvider().stopStreaming() }
                     WebSyncServer.CommandResult(true)
                 }
+                "send_queued_now" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing queued message id")
+                    scope.launch { viewModelProvider().sendQueuedNow(id) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "delete_queued" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing queued message id")
+                    scope.launch { viewModelProvider().deleteQueued(id) }
+                    WebSyncServer.CommandResult(true)
+                }
                 "delete_conversation" -> {
                     val id = payload.optString("id")
                     if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
@@ -145,6 +157,53 @@ class WebSyncCommandRouter(
                     scope.launch { vm.rejectAllPendingTools(list, reason) }
                     WebSyncServer.CommandResult(true)
                 }
+                "answer_question" -> {
+                    val toolId = payload.optString("toolId")
+                    val vm = viewModelProvider()
+                    val match = vm.pendingApprovals.value.firstOrNull { it.toolCall.id == toolId }
+                        ?: return WebSyncServer.CommandResult(false, "Pending question not found")
+                    val questionnaire = match.toolCall.questionnaire
+                        ?: return WebSyncServer.CommandResult(false, "Questionnaire not found")
+                    val skip = payload.optBoolean("skip", false)
+                    val cancel = payload.optBoolean("cancel", false)
+                    val answerObj = payload.optJSONObject("answers") ?: JSONObject()
+                    val customObj = payload.optJSONObject("custom") ?: JSONObject()
+                    val responses = questionnaire.questions.map { question ->
+                        val selected = answerObj.optJSONArray(question.id)?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }
+                        }.orEmpty()
+                        val options = question.options.map { option ->
+                            ai.antigem.data.remote.dto.AskQuestionOptionDto(
+                                id = option.id,
+                                text = option.label,
+                                label = option.label,
+                                description = option.description.orEmpty()
+                            )
+                        }
+                        ai.antigem.data.remote.dto.AskQuestionResponseItemDto(
+                            question = question.prompt,
+                            options = options,
+                            selectedOptionIds = selected,
+                            isMultiSelect = question.isMultiSelect,
+                            writeInResponse = customObj.optString(question.id).takeIf { it.isNotBlank() },
+                            skipped = skip
+                        )
+                    }
+                    val summary = if (skip) "Skipped question" else questionnaire.questions.joinToString("\n") { question ->
+                        val selected = responses.first { it.question == question.prompt }.selectedOptionIds.orEmpty()
+                        val labels = question.options.filter { it.id in selected }.map { it.label }
+                        val writeIn = customObj.optString(question.id).takeIf { it.isNotBlank() }
+                        "${question.prompt}: ${(labels + listOfNotNull(writeIn)).joinToString(", ")}"
+                    }
+                    scope.launch {
+                        when {
+                            cancel -> vm.cancelUserChoices(match.toolCall, match.messageId)
+                            skip -> vm.skipUserChoices(match.toolCall, match.messageId, responses)
+                            else -> vm.submitUserChoices(match.toolCall, match.messageId, responses, summary)
+                        }
+                    }
+                    WebSyncServer.CommandResult(true)
+                }
 
                 // ---- Projects & IDE Tabs ----
                 "switch_project" -> {
@@ -195,6 +254,51 @@ class WebSyncCommandRouter(
                         NotesRepository.notes.value.forEach { put(NotesRepository.toJson(it)) }
                     }
                     WebSyncServer.CommandResult(true, data = JSONObject().put("notes", arr))
+                }
+                "notes_action" -> {
+                    NotesRepository.init(application)
+                    val action = payload.optString("action")
+                    val noteJson = payload.optJSONObject("note") ?: JSONObject()
+                    val id = noteJson.optString("id")
+                    val kind = ai.antigem.data.notes.NoteKind.from(noteJson.optString("kind"))
+                        ?: ai.antigem.data.notes.NoteKind.NOTE
+                    val items = noteJson.optJSONArray("items")?.let { arr ->
+                        (0 until arr.length()).map { i ->
+                            val item = arr.optJSONObject(i) ?: JSONObject()
+                            ai.antigem.data.notes.TodoItem(
+                                id = item.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                                text = item.optString("text"),
+                                done = item.optBoolean("done")
+                            )
+                        }
+                    }.orEmpty()
+                    val note = ai.antigem.data.notes.Note(
+                        id = id.ifBlank { java.util.UUID.randomUUID().toString() },
+                        kind = kind,
+                        title = noteJson.optString("title"),
+                        text = noteJson.optString("text"),
+                        items = items,
+                        pinned = noteJson.optBoolean("pinned"),
+                        createdAt = noteJson.optLong("createdAt", System.currentTimeMillis()),
+                        updatedAt = noteJson.optLong("updatedAt", System.currentTimeMillis())
+                    )
+                    val success = when (action) {
+                        "create" -> {
+                            NotesRepository.create(kind, note.title, note.text, items.map { it.text }, note.pinned)
+                            true
+                        }
+                        "update" -> id.isNotBlank() && NotesRepository.update(id) { current ->
+                            current.copy(kind = kind, title = note.title, text = note.text, items = items, pinned = note.pinned)
+                        } != null
+                        "delete" -> id.isNotBlank() && NotesRepository.delete(id) != null
+                        "restore" -> {
+                            NotesRepository.restore(note)
+                            true
+                        }
+                        else -> false
+                    }
+                    if (!success) WebSyncServer.CommandResult(false, "Note action failed")
+                    else WebSyncServer.CommandResult(true)
                 }
                 "notes_delete" -> {
                     NotesRepository.init(application)

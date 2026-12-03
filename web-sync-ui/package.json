@@ -9,11 +9,15 @@
   "devDependencies": {
     "@material-design-icons/svg": "^0.14.15",
     "@types/node": "^22.0.0",
+    "@types/qrcode": "^1.5.6",
     "katex": "^0.16.22",
     "mermaid": "^11.4.1",
     "solid-js": "^1.9.5",
     "typescript": "^5.7.2",
     "vite": "^6.2.0",
     "vite-plugin-solid": "^2.11.2"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
   }
 }

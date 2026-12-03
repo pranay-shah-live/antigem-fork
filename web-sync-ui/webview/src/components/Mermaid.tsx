@@ -56,8 +56,9 @@ function config(dark: boolean): MermaidConfig {
     suppressErrorRendering: true,
     fontFamily: appFont(),
     logLevel: 'fatal',
-    flowchart: { wrappingWidth: 200, minNodeWidth: 0 },
-    state: { minNodeWidth: 0 },
+    // Mermaid 11 removed minNodeWidth from both diagram configs. Labels retain
+    // their natural width, while flowchart wrapping stays at the app's 200px limit.
+    flowchart: { wrappingWidth: 200 },
   };
 }
 

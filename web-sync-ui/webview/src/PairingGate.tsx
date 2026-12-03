@@ -69,7 +69,7 @@ export function PairingGate() {
       setPairSessionId(data.pairSessionId);
       const payload = JSON.stringify({ v: 1, id: data.pairSessionId, challenge: data.challenge });
       setQrPayload(payload);
-      setQrSvg(renderQrSvg(payload, 180));
+      setQrSvg(await renderQrSvg(payload, 180));
 
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       pairWs = new WebSocket(`${proto}//${location.host}/ws/web-sync-pair?id=${encodeURIComponent(data.pairSessionId)}`);
