@@ -21,6 +21,11 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.content.ReceiveContentListener
+import androidx.compose.foundation.content.TransferableContent
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -43,9 +48,11 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -164,6 +171,21 @@ fun LiveAudioWaveform(
  * - Single rounded container enclosing text field, attachments, [+] button, model selector pill, and voice recorder / send button.
  * - Dynamic microphone icon with native MediaRecorder audio recording, stop & attach, or direct send.
  */
+/**
+ * Lets the keyboard insert images into the box (Gboard asks the box which content it takes; without this it says
+ * "AntiGem doesn't support image insertion here") and lets Paste take a copied image. The files go to [onUris]; any text
+ * is left for the box to insert as usual.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.pastedFilesReceiver(onUris: (List<Uri>) -> Unit): Modifier = contentReceiver(object : ReceiveContentListener {
+    override fun onReceive(transferableContent: TransferableContent): TransferableContent? {
+        val uris = mutableListOf<Uri>()
+        val rest = transferableContent.consume { item -> item.uri?.also { uris += it } != null }
+        if (uris.isNotEmpty()) onUris(uris)
+        return rest
+    }
+})
+
 @Composable
 fun ChatInputBar(
     selectedModel: AiModel,
@@ -184,6 +206,11 @@ fun ChatInputBar(
     onRemoveAttachment: (String) -> Unit = {},
     onAddAttachment: (ChatAttachment) -> Unit = {},
     onAttachClick: () -> Unit = {},
+    /**
+     * Images or files put into the box from outside: the keyboard's clipboard or image insert (Gboard), or Paste of a
+     * copied image. They become attachments; pasted text still goes into the box. Null: the box takes text only.
+     */
+    onPasteUris: ((List<Uri>) -> Unit)? = null,
     onTranscribeAudioFile: ((File, onDone: (String) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
     isTranscribingAudio: Boolean = false,
     speechManager: ai.antigem.data.audio.SpeechTranscriber? = null,
@@ -212,6 +239,12 @@ fun ChatInputBar(
     onStartVoiceCall: (() -> Unit)? = null,
     /** A voice call is running (the call button lights up and opens it). */
     voiceCallActive: Boolean = false,
+    /**
+     * The text box fills the height it is given (pass a [modifier] with a weight): a big editor, with the buttons row
+     * still at its bottom. Its button shows in the box's top-right corner from the third line of text on.
+     */
+    expanded: Boolean = false,
+    onExpandedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -469,13 +502,9 @@ fun ChatInputBar(
     startLiveDictationAction = { startLiveDictation() }
 
     fun stopLiveDictation() {
-        speechManager?.stopTranscriptionSession { finalText ->
-            if (finalText.isNotBlank()) {
-                val sep = if (baseTextBeforeDictation.isNotBlank() && !baseTextBeforeDictation.endsWith(" ")) " " else ""
-                val combined = baseTextBeforeDictation + sep + finalText
-                textFieldState.setTextAndPlaceCursorAtEnd(combined)
-            }
-        }
+        // The field already shows every utterance (finals via onFinalText, the unfinished one via onPartialText), so
+        // stop adds nothing; appending the stop text again duplicated it once the utterance had been finalized.
+        speechManager?.stopTranscriptionSession()
         isLiveDictating = false
         isDictationPaused = false
         recordMode = AudioRecordMode.VOICE_NOTE
@@ -623,6 +652,12 @@ fun ChatInputBar(
     val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) ClaudeTerracotta else GeminiBlue
     val fileLinkHandler = LocalFileLinkHandler.current
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
+    // lines of the typed text (all of them, also those scrolled out of the 6-line box): the expand button from 3 on
+    var textLineCount by remember { mutableIntStateOf(0) }
+    val showExpandButton = expanded || textLineCount >= 3
+    val talkBackOn = rememberTalkBackOn()
+    // a voice note replaces the text box with the recording row: back to the normal size
+    LaunchedEffect(isRecordingAudio) { if (isRecordingAudio && expanded) onExpandedChange(false) }
 
     if (previewImageUrl != null) {
         FullScreenImageDialog(
@@ -634,11 +669,13 @@ fun ChatInputBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.background
+        // see-through over the theme's wallpaper (TEST, see ThemeExtras); the input card below stays solid
+        color = ai.antigem.theme.chatPartBackground()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (expanded) Modifier.fillMaxHeight() else Modifier)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             QueuedMessagesCard(
@@ -733,7 +770,9 @@ fun ChatInputBar(
 
             // Claude-style unified rounded input card
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (expanded) Modifier.weight(1f) else Modifier),
                 shape = RoundedCornerShape(24.dp),
                 color = ai.antigem.theme.AppColors.card,
                 border = BorderStroke(
@@ -907,6 +946,7 @@ fun ChatInputBar(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (expanded) Modifier.fillMaxHeight() else Modifier)
                             .padding(horizontal = 6.dp, vertical = 6.dp)
                     ) {
                         // Live Dictation Listening Banner with Pause / Resume and Stop
@@ -1020,6 +1060,12 @@ fun ChatInputBar(
                         }
 
                         // 1. Text Field Area on Top
+                        val pasteReceiver = remember(onPasteUris) { onPasteUris?.let { Modifier.pastedFilesReceiver(it) } ?: Modifier }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (expanded) Modifier.weight(1f) else Modifier)
+                        ) {
                         TextField(
                         state = textFieldState,
                         placeholder = {
@@ -1031,7 +1077,9 @@ fun ChatInputBar(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (expanded) Modifier.fillMaxHeight() else Modifier)
                             .focusRequester(focusRequester)
+                            .then(pasteReceiver)
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -1047,9 +1095,33 @@ fun ChatInputBar(
                             fontSize = 15.sp,
                             lineHeight = 21.sp
                         ),
-                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                        // expanded: as tall as the box, longer text scrolls inside
+                        lineLimits = if (expanded) TextFieldLineLimits.MultiLine() else TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                        onTextLayout = { getResult -> textLineCount = getResult()?.lineCount ?: 0 },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default)
                     )
+                        // Expand / shrink, in the top-right corner beside the first line. The text ends 20dp before the
+                        // box's edge (the field's own padding), so the icon fits there without covering any of it.
+                        if (showExpandButton) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 4.dp, y = 14.dp)
+                                    .a11yMinTouchTarget(talkBackOn)
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button) { onExpandedChange(!expanded) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (expanded) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                    contentDescription = if (expanded) L.components.chatInputBar.shrinkTheTextBox else L.components.chatInputBar.expandTheTextBox,
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        }
 
                     // 2. Attachments Preview (if any)
                     if (attachments.isNotEmpty() || isUploadingAttachment) {

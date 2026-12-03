@@ -22,6 +22,7 @@ import (
 	_ "gemini-server/pkg/androiddns"
 	// Let's Encrypt roots for Android 7.0 (its system store has none); see pkg/androidcerts
 	_ "gemini-server/pkg/androidcerts"
+	"gemini-server/pkg/attention"
 	"gemini-server/pkg/checkpoint"
 	"gemini-server/pkg/claude"
 	"gemini-server/pkg/codex"
@@ -415,6 +416,22 @@ func main() {
 		mux.Handle("/api/codex/", codexMgr)
 	}
 
+	// What every Claude / OpenCode / Codex chat waits for and how its turns end, sent to the app over /ws as it
+	// changes (its notifications, in-app banner and floating pet), and answers given outside the chat
+	attn := attention.Default()
+	attn.SetSink(wsHub.Broadcast)
+	mux.Handle("/api/attention", attn)
+	mux.Handle("/api/attention/", attn)
+	if claudeMgr != nil {
+		attn.Handle(attention.Claude, claudeMgr.AnswerAttention)
+	}
+	if openCodeMgr != nil {
+		attn.Handle(attention.OpenCode, openCodeMgr.AnswerAttention)
+	}
+	if codexMgr != nil {
+		attn.Handle(attention.Codex, codexMgr.AnswerAttention)
+	}
+
 	// Project checkpoints: a hidden copy of the project before each chat message (any agent), restore with preview
 	mux.Handle("/api/checkpoints/", checkpoint.NewManager(cfg.HomeDir))
 
@@ -434,6 +451,18 @@ func main() {
 		}
 		return hub.InstallerAgyPath()
 	})
+	// Codex's custom providers learn what a model can do from the models.dev catalog OpenCode's providers use
+	if codexMgr != nil && openCodeMgr != nil {
+		oc := openCodeMgr
+		codexMgr.DescribeModels = func(ctx context.Context, entries []map[string]interface{}) []codex.ModelCaps {
+			in := oc.DescribeModels(ctx, entries)
+			out := make([]codex.ModelCaps, len(in))
+			for i, c := range in {
+				out[i] = codex.ModelCaps{Images: c.Images, Reasoning: c.Reasoning, Context: c.Context, Output: c.Output, Detected: c.Detected}
+			}
+			return out
+		}
+	}
 	// turning skills off and on: Codex keeps it through its app-server, OpenCode in the bridge's OpenCode config
 	if codexMgr != nil {
 		agentSkills.Toggles.CodexCall = codexMgr.Call
@@ -459,6 +488,7 @@ func main() {
 	mux.HandleFunc("/api/agy/cli/install", h.AgyCliInstallHandler)
 	mux.HandleFunc("/api/agy/cli/update", h.AgyCliUpdateHandler)
 	mux.HandleFunc("/api/agy/hub/diag", h.AgyHubDiagHandler)
+	mux.HandleFunc("/api/agy/step", h.AgyStepHandler)
 	mux.HandleFunc("/api/debug/report", h.DebugReportHandler)
 	mux.HandleFunc("/api/agy/accounts", h.AgyAccountsHandler)
 	mux.HandleFunc("/api/agy/accounts/", h.AgyAccountsHandler)

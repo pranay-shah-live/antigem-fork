@@ -400,6 +400,10 @@ fun UserMessageBubble(
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     // the prompt as it was sent, hidden parts included (for debugging)
     var showFullPrompt by remember { mutableStateOf(false) }
+    // how many hidden blocks AntiGem added to this prompt (memory, app context, an expanded command)
+    // (a plain search, no regex: a prompt with its context can be long, and this runs each time the bubble comes
+    // back on screen)
+    val contextBlocks = remember(message.sentContent) { message.sentContent?.let { countContextBlocks(it) } ?: 0 }
     if (showFullPrompt) {
         FullPromptDialog(prompt = fullPromptOf(message), attachmentCount = message.attachments.size, onDismiss = { showFullPrompt = false })
     }
@@ -652,8 +656,24 @@ fun UserMessageBubble(
                     Icon(
                         imageVector = Icons.Outlined.Visibility,
                         contentDescription = L.components.messageBubble.viewFullPrompt,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        // coloured when AntiGem added context to this prompt
+                        tint = if (contextBlocks > 0) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.size(16.dp)
+                    )
+                }
+                // "+2": the hidden blocks sent along (the eye shows them)
+                if (contextBlocks > 0) {
+                    Text(
+                        text = L.components.messageBubble.contextSent(contextBlocks),
+                        fontSize = 10.5.sp,
+                        color = ClaudeTerracotta,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(role = Role.Button, onClickLabel = L.components.messageBubble.viewFullPrompt) {
+                                showFullPrompt = true
+                                showUserActions = false
+                            }
+                            .padding(horizontal = 3.dp, vertical = 2.dp)
                     )
                 }
 
@@ -963,6 +983,7 @@ fun TokenUsageTelemetryPill(
     val cacheColor = ai.antigem.theme.AppColors.warning
     // tap: the reply's full usage and model (the raw payload, when there is one, opens from there)
     var showDetails by remember { mutableStateOf(false) }
+    val showCost by ai.antigem.data.preferences.ReplyCostSetting.show.collectAsState()
 
     Surface(
         shape = RoundedCornerShape(6.dp),
@@ -1024,6 +1045,19 @@ fun TokenUsageTelemetryPill(
                     fontSize = 10.5.sp,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            // what the reply cost, when the agent reports it (OpenCode, Claude) and Settings → Appearance turns it on
+            // (off by default: the details sheet shows it either way)
+            if (showCost) usage.costUsd?.takeIf { it > 0 }?.let { cost ->
+                Text(
+                    text = formatCost(cost),
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = ai.antigem.theme.AppColors.accentTeal,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -1126,28 +1160,43 @@ private fun formatUserDisplayContent(content: String): String {
     return content.trim()
 }
 
+/** Where a picture attachment is read from: its local copy, its bridge address, or its path. */
+internal fun attachmentRawUri(attachment: ai.antigem.domain.model.ChatAttachment): String {
+    val path = attachment.path
+    return when {
+        !attachment.localUri.isNullOrBlank() -> attachment.localUri
+        !attachment.url.isNullOrBlank() -> ai.antigem.data.preferences.AuthPreferences.rebaseBridgeUrl(attachment.url)
+        path.startsWith("data:image/") || path.startsWith("http://") || path.startsWith("https://") || path.startsWith("content://") -> path
+        path.startsWith("file://") -> path
+        path.isNotBlank() -> "file://$path"
+        !attachment.base64.isNullOrBlank() -> "data:${attachment.mimeType ?: "image/jpeg"};base64,${attachment.base64}"
+        else -> ""
+    }
+}
+
+/**
+ * One picture. [contentScale] Crop fills a tile; Fit shows the whole picture (with [imageModifier] sizing it).
+ * [sizePx] loads it no larger than that (thumbnails). [onFailed] says when it cannot be shown (gone, not readable),
+ * never while it is still being fetched. [onImageClick] null: not tappable itself (a parent takes the tap).
+ */
 @Composable
-private fun UserMessageImageItem(
+internal fun UserMessageImageItem(
     attachment: ai.antigem.domain.model.ChatAttachment,
     modifier: Modifier = Modifier,
-    onImageClick: (String) -> Unit
+    contentScale: ContentScale = ContentScale.Crop,
+    imageModifier: Modifier = Modifier.fillMaxSize(),
+    sizePx: Int? = null,
+    onFailed: (() -> Unit)? = null,
+    onImageClick: ((String) -> Unit)?
 ) {
     val context = LocalContext.current
-    val rawUri = remember(attachment) {
-        val path = attachment.path
-        when {
-            !attachment.localUri.isNullOrBlank() -> attachment.localUri
-            !attachment.url.isNullOrBlank() -> ai.antigem.data.preferences.AuthPreferences.rebaseBridgeUrl(attachment.url)
-            path.startsWith("data:image/") || path.startsWith("http://") || path.startsWith("https://") || path.startsWith("content://") -> path
-            path.startsWith("file://") -> path
-            path.isNotBlank() -> "file://$path"
-            else -> ""
-        }
-    }
+    val rawUri = remember(attachment) { attachmentRawUri(attachment).let { if (it.startsWith("data:") && !attachment.base64.isNullOrBlank()) "" else it } }
     val memKey = remember(rawUri) { HubMediaResolver.normalizeKey(rawUri) }
     var resolvedUri by remember(rawUri) {
         mutableStateOf(if (rawUri.isNotBlank()) HubMediaResolver.getResolvedUriSync(context, rawUri) else "")
     }
+    // only when the caller wants to hear of a failure (a user's own pictures keep nothing extra)
+    val load = if (onFailed != null) remember(rawUri) { ImageLoadState() } else null
 
     LaunchedEffect(rawUri) {
         if (rawUri.isNotBlank() && !HubMediaResolver.isLocalOrCached(context, rawUri)) {
@@ -1156,6 +1205,7 @@ private fun UserMessageImageItem(
                 resolvedUri = res
             }
         }
+        load?.fetching?.value = false
     }
 
     // a bridge file needs the authenticated fetch above; Coil alone would be refused
@@ -1188,33 +1238,58 @@ private fun UserMessageImageItem(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .clickable(role = Role.Button, onClickLabel = L.components.a11y.viewImage) {
+            .then(if (onImageClick == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = L.components.a11y.viewImage) {
                 when {
                     finalUri.isNotBlank() -> onImageClick(finalUri)
                     // image kept only as data (e.g. a reopened Claude chat)
                     !attachment.base64.isNullOrBlank() -> onImageClick("data:${attachment.mimeType ?: "image/jpeg"};base64,${attachment.base64}")
                 }
-            }
+            })
     ) {
         if (coilData != null) {
             AsyncImage(
                 model = coil.request.ImageRequest.Builder(context)
                     .data(coilData)
-                    .memoryCacheKey(memKey.ifBlank { null })
+                    .memoryCacheKey(memKey.ifBlank { null }?.let { k -> sizePx?.let { "$k@$it" } ?: k })
+                    .apply { sizePx?.let { size(it) } }
                     .crossfade(false)
                     .listener(
                         onSuccess = { _, _ -> android.util.Log.d("ANTI_MEDIA", "AsyncImage: Loaded successfully for ${attachment.name}") },
-                        onError = { _, res -> android.util.Log.e("ANTI_MEDIA", "AsyncImage: Failed for ${attachment.name}: ${res.throwable.message}") }
+                        onError = { _, res ->
+                            android.util.Log.e("ANTI_MEDIA", "AsyncImage: Failed for ${attachment.name}: ${res.throwable.message}")
+                            load?.failedOn?.value = coilData
+                        }
                     )
                     .build(),
                 contentDescription = attachment.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                contentScale = contentScale,
+                modifier = imageModifier
             )
         }
     }
+    if (load != null && onFailed != null) ImageFailureWatch(load, coilData, onFailed)
 }
 
+/** A picture's fetch for [ImageFailureWatch]: still running (nothing has failed yet), and the data Coil could not draw. */
+private class ImageLoadState {
+    val fetching = mutableStateOf(true)
+    val failedOn = mutableStateOf<Any?>(null)
+}
+
+/**
+ * Tells [onFailed] that a picture cannot be shown, once that is sure: its fetch is over (so nothing is cancelled when
+ * the caller swaps the picture out) and there is nothing to draw, or Coil could not draw [data]. An error on a path
+ * still being fetched does not count: the fetch may replace it. Its own scope: the picture is not composed again when
+ * the fetch ends.
+ */
+@Composable
+private fun ImageFailureWatch(load: ImageLoadState, data: Any?, onFailed: () -> Unit) {
+    if (!load.fetching.value && (data == null || load.failedOn.value == data)) {
+        LaunchedEffect(Unit) { onFailed() }
+    }
+}
+
+/** Pictures as a grid (one large, two side by side, more in rows of two). */
 @Composable
 private fun UserMessageImagesGrid(
     attachments: List<ai.antigem.domain.model.ChatAttachment>,
@@ -1405,3 +1480,42 @@ private fun UserMessageDocumentItem(
     }
 }
 
+
+/**
+ * A cost as money: "$0.22", "$0.0055"; a tiny one keeps its first two digits however small it is ("$0.000032",
+ * "$0.00000041") instead of "$0.0000".
+ */
+/** How many `<antigem-expansion` blocks (context AntiGem added) a sent prompt has. */
+internal fun countContextBlocks(sent: String): Int {
+    val tag = "<antigem-expansion"
+    var n = 0
+    var at = sent.indexOf(tag)
+    while (at >= 0) {
+        val next = sent.getOrNull(at + tag.length)
+        // the whole tag name, not a longer one ("<antigem-expansions")
+        if (next == null || !(next.isLetterOrDigit() || next == '_')) n++
+        at = sent.indexOf(tag, at + tag.length)
+    }
+    return n
+}
+
+internal fun formatCost(cost: Double): String {
+    val decimals = when {
+        !(cost > 0) || cost >= 0.01 -> 2
+        cost >= 0.0001 -> 4
+        else -> (kotlin.math.ceil(-kotlin.math.log10(cost)).toInt() + 1).coerceIn(6, 12)
+    }
+    return "$" + String.format(java.util.Locale.US, "%.${decimals}f", cost)
+}
+
+/**
+ * A cost with all its digits, for the details sheet: "$0.010135" where the footer says "$0.01". Six decimals (more for
+ * a tiny one), the zeros at the end taken off down to two.
+ */
+internal fun formatCostFull(cost: Double): String {
+    if (!(cost > 0)) return "$0.00"
+    val decimals = (kotlin.math.ceil(-kotlin.math.log10(cost)).toInt() + 1).coerceIn(6, 12)
+    val text = String.format(java.util.Locale.US, "%.${decimals}f", cost).trimEnd('0')
+    val shown = text.length - text.indexOf('.') - 1
+    return "$" + text + "0".repeat((2 - shown).coerceAtLeast(0))
+}

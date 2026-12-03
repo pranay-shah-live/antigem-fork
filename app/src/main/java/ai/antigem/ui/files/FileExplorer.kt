@@ -1,5 +1,7 @@
 package ai.antigem.ui.files
 
+import ai.antigem.theme.pageWallpaper
+import ai.antigem.theme.chatPartBackground
 import ai.antigem.data.clipboard.SafeClipboard
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -569,7 +571,8 @@ fun FileExplorer(
         }
     }
 
-    val shown = remember(entries, settings) { arrange(entries, settings) }
+    // rows are keyed by path: a listing that repeats a name (Android storage can) would crash the list
+    val shown = remember(entries, settings) { arrange(entries, settings).distinctBy { it.path } }
     val visible: List<ExplorerEntry> = when {
         searching && deep -> deepResults.orEmpty()
         searching && query.isNotBlank() -> shown.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -591,12 +594,13 @@ fun FileExplorer(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        // the chat's wallpaper behind the page (Settings → Chat wallpaper); its background and top bar then let it show
+        modifier = modifier.fillMaxSize().pageWallpaper(),
+        containerColor = chatPartBackground(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
-            Surface(color = MaterialTheme.colorScheme.background) {
+            Surface(color = chatPartBackground()) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                     when {
                         selecting && onPickFiles != null -> {
@@ -649,7 +653,7 @@ fun FileExplorer(
                                     scope.launch {
                                         deepLoading = true
                                         src().search(path, query.trim(), settings.showHidden)
-                                            .onSuccess { deepResults = it.first; deepTruncated = it.second }
+                                            .onSuccess { deepResults = it.first.distinctBy { e -> e.path }; deepTruncated = it.second }
                                             .onFailure { snack(it.message ?: L.files.fileExplorer.searchFailed) }
                                         deepLoading = false
                                     }
@@ -662,7 +666,7 @@ fun FileExplorer(
                                     scope.launch {
                                         deepLoading = true
                                         src().search(path, query.trim(), settings.showHidden)
-                                            .onSuccess { deepResults = it.first; deepTruncated = it.second }
+                                            .onSuccess { deepResults = it.first.distinctBy { e -> e.path }; deepTruncated = it.second }
                                             .onFailure { snack(it.message ?: L.files.fileExplorer.searchFailed) }
                                         deepLoading = false
                                     }

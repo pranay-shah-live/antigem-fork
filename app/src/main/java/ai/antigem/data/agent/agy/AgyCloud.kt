@@ -91,6 +91,16 @@ object AgyCloud {
     /** Called when cloud agents are switched on or off: the chat list adds or drops its cloud part. */
     @Volatile var onEnabledChanged: ((Boolean) -> Unit)? = null
 
+    /** The account agy is signed in with (for the web page's account chooser); null before the first sign-in check. */
+    @Volatile private var currentEmail: String? = null
+
+    /**
+     * The hub kept answering "cloud conversations are not enabled" through a whole warm-up wait: cloud agents are off
+     * for this account (plan, country/network, or a sign-in without cloud permission), not still starting. Cleared by
+     * any cloud call that works and by an account change.
+     */
+    @Volatile private var cloudOff = false
+
     fun init(context: Context) {
         if (sp != null) return
         val p = context.applicationContext.getSharedPreferences("agy_cloud", Context.MODE_PRIVATE)
@@ -127,6 +137,7 @@ object AgyCloud {
      * reloads the cloud parts (only while cloud agents are on). The first account seen is just remembered.
      */
     fun onSignedIn(email: String): Boolean {
+        currentEmail = email.trim().ifBlank { null }
         val account = email.trim().lowercase()
         val p = sp ?: return false
         if (account.isBlank()) return false
@@ -134,6 +145,7 @@ object AgyCloud {
         if (before == account) return false
         p.edit().putString("account", account).apply()
         if (before == null) return false
+        cloudOff = false
         select(null)
         _projects.value = emptyList()
         _error.value = null
@@ -167,6 +179,7 @@ object AgyCloud {
                 tries++
                 res = AgyLanguageService.ListProjects().executeSafely(ListProjectsRequest(backend = BACKEND))
             }
+            noteCloudState(res, waitedOut = tries >= 30)
             if (!_enabled.value) return@withContext Result.success(emptyList())
             val ids = res
                 .getOrElse { e -> _error.value = friendlyError(e.message); return@withContext Result.failure(e) }
@@ -198,7 +211,14 @@ object AgyCloud {
             tries++
             res = call()
         }
+        noteCloudState(res, waitedOut = tries >= 20)
         return res
+    }
+
+    /** A cloud call that works clears [cloudOff]; one still refused with "not enabled" after a whole wait sets it. */
+    private fun noteCloudState(res: Result<*>, waitedOut: Boolean) {
+        if (res.isSuccess) cloudOff = false
+        else if (waitedOut && res.exceptionOrNull()?.message.orEmpty().contains("not enabled", true)) cloudOff = true
     }
 
     private suspend fun read(id: String): CloudProject? {
@@ -302,15 +322,23 @@ object AgyCloud {
                     val email = AgyLanguageService.GetUserStatus()
                         .executeSafely(exa.language_server_pb.GetUserStatusRequest(metadata = exa.language_server_pb.Metadata()))
                         .getOrNull()?.user_status?.email?.takeIf { it.isNotBlank() && it != "null" }
-                    if (email == null) page
-                    else android.net.Uri.parse("https://accounts.google.com/AccountChooser").buildUpon()
-                        .appendQueryParameter("Email", email)
-                        .appendQueryParameter("continue", page)
-                        .build().toString()
+                    accountChooserUrl(page, email)
                 }
             }
             .recoverCatching { throw Exception(friendlyError(it.message)) }
     }
+
+    /** [page] through Google's account chooser with [email], so the browser opens it as that account. */
+    private fun accountChooserUrl(page: String, email: String?): String {
+        if (email.isNullOrBlank() || email == "null") return page
+        return android.net.Uri.parse("https://accounts.google.com/AccountChooser").buildUpon()
+            .appendQueryParameter("Email", email)
+            .appendQueryParameter("continue", page)
+            .build().toString()
+    }
+
+    /** The cloud agents web page, opened as the account agy is signed in with (Connections → Open web page). */
+    fun webAccountUrl(): String = accountChooserUrl(WEB_URL, currentEmail)
 
     suspend fun disconnectPlugin(plugin: CloudPlugin): Result<Unit> = withContext(Dispatchers.IO) {
         AgyLanguageService.DisconnectRemotePlugin()
@@ -348,8 +376,9 @@ object AgyCloud {
     fun friendlyError(raw: String?): String {
         val m = raw.orEmpty()
         return when {
+            // still starting, unless the hub kept refusing through a whole wait (then cloud agents are off for the account)
             isWarmingUp(m) && m.contains("not enabled", true) ->
-                L.agent.agyCloud.cloudAgentsStartAboutAMinute
+                if (cloudOff) L.agent.agyCloud.cloudAgentsNotEnabled else L.agent.agyCloud.cloudAgentsStartAboutAMinute
             m.contains("REMOTE_AGENT_AT_CAPACITY") -> L.agent.agyCloud.cloudAgentsAreBusyRightNow
             m.contains("REMOTE_AGENT_ENVIRONMENT_TIME_EXHAUSTED") -> L.agent.agyCloud.todaysCloudVmTimeIsUsed
             m.contains("REMOTE_AGENT_ENVIRONMENT_LIMIT") -> L.agent.agyCloud.tooManyCloudEnvironmentsAreRunning

@@ -217,6 +217,10 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Approve / Deny / Reply on the "a chat needs you" and "chat finished" notifications -->
+        <receiver
+            android:name=".data.attention.AttentionActionReceiver"
+            android:exported="false" />
         <activity
             android:name=".ui.bubble.FloatingChatActivity"
             android:exported="false"

@@ -108,7 +108,8 @@ fun LocalControlsStrip(backend: LocalChatBackend) {
     var settingsSheet by remember { mutableStateOf(false) }
     var confirmCompact by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)) {
+    // 4dp like the Claude and Antigravity rows: the input area keeps its height when switching agents
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
         // loading the model into memory is slow the first time: say so (the chat's own spinner covers the rest)
         val line = notice
             ?: engine.loading?.let { L.local.chatUi.loadingValueIntoValue2MemoryThe(it, (status?.backend ?: "gpu").uppercase()) }
@@ -148,6 +149,7 @@ fun LocalControlsStrip(backend: LocalChatBackend) {
                 )
             }
             ControlChip(text = L.local.chatUi.settings, icon = Icons.Outlined.Tune, onClick = { settingsSheet = true })
+            ai.antigem.ui.chat.PromptsChip()
         }
     }
 
@@ -385,7 +387,7 @@ fun LocalChatSettingsPanel(prefs: LocalAgentPreferences, model: LocalLlmModel?, 
 
 /** What a model reads, in a few words ("Text, images"); audio is not used by the app yet. */
 fun localModelInputs(m: LocalLlmModel): String =
-    if (m.images) L.local.chatUi.readsTextAndImagesValue((if (m.audio) " (audio: not in the app yet)" else "")) else L.local.chatUi.textOnly
+    if (m.images) L.local.chatUi.readsTextAndImagesValue((if (m.audio) L.local.chatUi.audioNotInTheAppYet else "")) else L.local.chatUi.textOnly
 
 /** The model picker of a Local chat: the downloaded models, what each reads, the one in memory (unload), more models. */
 @Composable
