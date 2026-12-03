@@ -39,7 +39,7 @@ class WebSyncProxy(private val context: Context) {
     }
 
     /**
-     * Scoped allowlist for `/proxy/local-bridge/*` so browser clients can access Notes/Run/Jev/Browser
+     * Scoped allowlist for `/proxy/local-bridge/` so browser clients can access Notes/Run/Jev/Browser
      * helpers without exposing raw administrative endpoints.
      */
     private val localBridgeAllowedPrefixes = listOf(
