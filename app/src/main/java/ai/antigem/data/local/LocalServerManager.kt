@@ -296,8 +296,7 @@ object LocalServerManager {
 
         // --no-proxy-headers: on the phone every app reaches the bridge on loopback, so X-Forwarded-For can't be trusted
         // (it would let them get around the failure limit); an older bridge ignores the flag
-        val bindAddress = if (authPrefs.isLanRemoteAccessEnabledSync()) "0.0.0.0" else "127.0.0.1"
-        return "$bridgeCmd -f --token $token --bind $bindAddress -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset --no-proxy-headers$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
+        return "$bridgeCmd -f --token $token --bind 127.0.0.1 -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset --no-proxy-headers$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
     }
 
     /**
