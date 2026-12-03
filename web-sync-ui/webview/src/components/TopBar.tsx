@@ -6,6 +6,7 @@ import { AgentStatusDot, AgentStatusMenu } from './AgentStatus';
 import { feedScrolled } from './Feed';
 import { Icon } from '../ui/primitives';
 import { setProjectPickerOpen } from './ProjectPicker';
+import { setPromptNavOpen, useUserPrompts } from './PromptNavigator';
 import { stateColor, workspaceName } from '../util/format';
 
 export function TopBar(props: { onMenu: () => void }) {
@@ -53,6 +54,7 @@ export function TopBar(props: { onMenu: () => void }) {
   );
   onCleanup(() => clearTimeout(fadeTimer));
 
+  const prompts = useUserPrompts();
   return (
     <header class="topbar" classList={{ lined: feedScrolled() && started() }}>
       {/* after following a chat link: back to the chat it was in (the app's back arrow) */}
@@ -109,6 +111,11 @@ export function TopBar(props: { onMenu: () => void }) {
           <AgentStatusMenu anchor={() => pillEl} open={statusOpen()} onClose={() => setStatusOpen(false)} />
 
         </div>
+        <Show when={prompts().length >= 2}>
+          <button class="header-icon" title="Prompt Navigator" onClick={() => setPromptNavOpen(true)}>
+            <Icon name="checklist" size={19} />
+          </button>
+        </Show>
         <button class="header-icon" title="New chat" onClick={() => newChat()}>
           <Icon name="add_comment" size={19} />
         </button>

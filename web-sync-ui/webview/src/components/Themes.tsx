@@ -6,6 +6,7 @@ import { allThemes, currentTheme, darkThemeId, lightThemeId, matchingVscode, the
 import { setThemePanelOpen, setUiPref, themePanelOpen } from '../state/settings';
 import { Dialog, Icon, IconButton, type IconName } from '../ui/primitives';
 import { alpha } from '../util/format';
+import { ChatWallpaperCard } from './ChatWallpaper';
 
 /** Gallery pick (ThemeGallery.pick): the theme becomes its side's theme; a fixed mode switches to that side. */
 export function pickTheme(t: AppTheme) {
@@ -247,6 +248,7 @@ export function ThemeQuickPanel() {
             {(t) => <ThemeCard theme={t} selected={t.id === selectedId()} cardBg="var(--surface)" width={138} onClick={() => pickTheme(t)} />}
           </For>
         </div>
+        <ChatWallpaperCard />
       </div>
     </Show>
   );

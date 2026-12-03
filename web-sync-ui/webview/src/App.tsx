@@ -18,6 +18,8 @@ import { DropZone } from './components/DropZone';
 import { TerminatedDialogHost } from './components/ToolCallCard';
 import { TokenDetailsHost } from './components/TokenDetails';
 import { AccountsDialog } from './components/Accounts';
+import { PromptNavigatorSheet } from './components/PromptNavigator';
+import { WallpaperLayer } from './components/ChatWallpaper';
 import { themePanelOpen, setThemePanelOpen } from './state/settings';
 import { clearToolExpansion } from './components/ToolCallCard';
 import { clearThoughtState } from './components/Thinking';
@@ -92,7 +94,8 @@ export function App() {
 
   return (
     <div class="app" classList={{ wide: state.viewKind !== 'sidebar' }} onClick={onClick}>
-      <div class="screen">
+      <div class="screen" style={{ position: 'relative' }}>
+        <WallpaperLayer />
         <TopBar onMenu={() => setDrawerOpen(true)} />
         <main class="column">
           {/* a crew bot's DM: the bot's face, role and access */}
@@ -131,6 +134,7 @@ export function App() {
       <ArtifactsDrawer />
       <TokenDetailsHost />
       <AccountsDialog onOpenSettings={() => setDrawerOpen(false)} />
+      <PromptNavigatorSheet />
       <ImageViewerHost />
       <DropZone />
       <TerminatedDialogHost />
