@@ -1,6 +1,6 @@
 {
   "version_code": 2070001,
-  "version_name": "F.2.0.7-beta.1",
+  "version_name": "F2.0.7-beta.1",
   "min_supported_version_code": 2,
   "changelog": [
     "Merged upstream standalone through v2.0.7-beta.1 (1b0b6951): pet glance panel & waiting chats, notification system, shared theme wallpaper across pages, Codex 3rd-party API provider, agy version warning, and stability fixes",
