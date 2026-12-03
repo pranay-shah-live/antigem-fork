@@ -2,6 +2,8 @@ package ai.antigem.data.websync
 
 import android.app.Application
 import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import ai.antigem.data.websync.server.WebSyncServer
 import ai.antigem.data.websync.sync.WebSyncStateCoordinator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +25,12 @@ object WebSyncManager {
 
     @Volatile
     private var coordinator: WebSyncStateCoordinator? = null
+
+    @Volatile
+    private var nsdManager: NsdManager? = null
+
+    @Volatile
+    private var nsdListener: NsdManager.RegistrationListener? = null
 
     fun isEnabled(context: Context): Boolean {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -64,12 +72,44 @@ object WebSyncManager {
             coordinator = WebSyncStateCoordinator(app, server)
         }
         coordinator?.start()
-        server.start(getPort(app))
+        val port = getPort(app)
+        server.start(port)
+        registerMdns(app, port)
     }
 
     @Synchronized
     fun stop() {
+        unregisterMdns()
         coordinator?.stop()
         WebSyncServer.peekInstance()?.stop()
+    }
+
+    private fun registerMdns(context: Context, port: Int) {
+        unregisterMdns()
+        runCatching {
+            val nsd = context.getSystemService(NsdManager::class.java) ?: return
+            val info = NsdServiceInfo().apply {
+                serviceName = "antigem"
+                serviceType = "_http._tcp."
+                setPort(port)
+            }
+            val listener = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
+                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+                override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
+                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+            }
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+            nsdManager = nsd
+            nsdListener = listener
+        }
+    }
+
+    private fun unregisterMdns() {
+        val listener = nsdListener ?: return
+        val nsd = nsdManager
+        nsdListener = null
+        nsdManager = null
+        runCatching { nsd?.unregisterService(listener) }
     }
 }

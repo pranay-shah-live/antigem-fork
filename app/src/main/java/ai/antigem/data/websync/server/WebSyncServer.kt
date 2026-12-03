@@ -217,10 +217,11 @@ class WebSyncServer private constructor(context: Context) {
         }
     }
 
-    /** Returns categorized IPv4 addresses (LAN Wi-Fi, Tailscale/WireGuard VPN, etc.). */
+    /** Returns categorized IPv4 addresses (mDNS .local, LAN Wi-Fi, Tailscale/WireGuard VPN, etc.). */
     fun getReachableUrls(): List<Pair<String, String>> {
         val port = _boundPort.value
         val results = mutableListOf<Pair<String, String>>()
+        results.add("Local mDNS (Wi-Fi / LAN)" to "http://antigem.local:$port")
         runCatching {
             val ifaces = NetworkInterface.getNetworkInterfaces()
             while (ifaces.hasMoreElements()) {

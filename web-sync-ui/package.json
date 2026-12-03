@@ -1,0 +1,19 @@
+{
+  "name": "antigem-web-sync-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --config webview/vite.config.ts",
+    "typecheck": "tsc --noEmit -p webview/tsconfig.json"
+  },
+  "devDependencies": {
+    "@material-design-icons/svg": "^0.14.15",
+    "@types/node": "^22.0.0",
+    "katex": "^0.16.22",
+    "mermaid": "^11.4.1",
+    "solid-js": "^1.9.5",
+    "typescript": "^5.7.2",
+    "vite": "^6.2.0",
+    "vite-plugin-solid": "^2.11.2"
+  }
+}

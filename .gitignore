@@ -58,6 +58,9 @@ proto_generator/*.json
 # IDE & Gemini Metadata
 .gemini/
 /server_android
+
+# Web Sync UI dependencies
+web-sync-ui/node_modules/
 /agy_ide_bridge_android
 termux-app/
 /backup_bootstrap
