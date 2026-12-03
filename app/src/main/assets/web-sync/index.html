@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AntiGem Web Sync</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Pairing View -->
+    <section id="pairing-view" class="pairing-shell">
+      <div class="pairing-card">
+        <div class="pairing-header">
+          <div class="logo-dot"></div>
+          <div>
+            <h1>AntiGem Web Sync</h1>
+            <p class="muted">Steer your Android phone's agents, projects, and chats from this browser.</p>
+          </div>
+        </div>
+
+        <div class="pairing-grid">
+          <div class="qr-panel">
+            <div id="qr-container" class="qr-box" aria-label="Pairing QR Code"></div>
+            <p class="muted small">Open <strong>AntiGem → Settings → Web Sync</strong> on your phone and scan or approve.</p>
+            <button id="btn-copy-qr" class="btn btn-secondary" type="button">Copy QR Payload</button>
+          </div>
+
+          <div class="code-panel">
+            <h2>Or link with 6-digit code</h2>
+            <p class="muted small">Check your phone's <strong>Pending Pairing Requests</strong> card for the 6-digit code.</p>
+            <form id="code-form" class="code-form">
+              <input
+                id="code-input"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="6-digit code"
+                autocomplete="one-time-code"
+              />
+              <button class="btn btn-primary" type="submit">Link Browser</button>
+            </form>
+            <div id="pair-status" class="pair-status muted small">Waiting for phone approval…</div>
+            <button id="btn-refresh-pair" class="btn btn-ghost small" type="button">Generate New QR / Code</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Desktop Workspace -->
+    <section id="workspace-view" class="workspace hidden">
+      <!-- Left Mode Rail -->
+      <nav class="mode-rail" aria-label="Primary Modes">
+        <button class="rail-btn active" data-mode="chat" title="Chats (Ctrl+1)">💬</button>
+        <button class="rail-btn" data-mode="ide" title="Projects & Files (Ctrl+2)">📁</button>
+        <button class="rail-btn" data-mode="terminal" title="Terminal (Ctrl+3)">⌨️</button>
+        <button class="rail-btn" data-mode="notes" title="Notes (Ctrl+4)">📝</button>
+        <div class="rail-spacer"></div>
+        <button id="btn-open-settings" class="rail-btn" title="Settings">⚙️</button>
+        <button id="btn-logout" class="rail-btn" title="Unlink Browser">⏻</button>
+      </nav>
+
+      <!-- Resizable Left Sidebar -->
+      <aside id="left-sidebar" class="sidebar">
+        <div class="sidebar-top">
+          <div class="phone-badge">
+            <span id="conn-dot" class="status-dot offline"></span>
+            <span id="phone-name" class="truncate">Phone</span>
+          </div>
+          <button id="btn-new-chat" class="btn btn-primary btn-sm" type="button">+ New Chat</button>
+        </div>
+
+        <div class="sidebar-controls">
+          <select id="project-select" class="select-input" aria-label="Active Project"></select>
+          <input id="chat-search" class="text-input" type="search" placeholder="Search chats…" />
+        </div>
+
+        <div class="sidebar-section-label">PINNED (drag to reorder)</div>
+        <ul id="pinned-list" class="chat-list"></ul>
+
+        <div class="sidebar-section-label">RECENT CHATS</div>
+        <ul id="chat-list" class="chat-list"></ul>
+      </aside>
+
+      <div id="splitter-left" class="splitter" role="separator" aria-orientation="vertical"></div>
+
+      <!-- Main Content Area -->
+      <main class="main-pane">
+        <!-- Mode: Chat -->
+        <div id="mode-chat" class="mode-panel">
+          <header class="topbar">
+            <div class="topbar-left">
+              <h2 id="chat-title" class="truncate selectable">New Chat</h2>
+              <select id="agent-select" class="select-input compact" aria-label="Agent"></select>
+              <select id="model-select" class="select-input compact" aria-label="Model"></select>
+              <select id="thinking-select" class="select-input compact" aria-label="Thinking">
+                <option value="DEFAULT">Thinking: Default</option>
+                <option value="NONE">Thinking: Off</option>
+                <option value="LOW">Thinking: Low</option>
+                <option value="MEDIUM">Thinking: Medium</option>
+                <option value="HIGH">Thinking: High</option>
+              </select>
+            </div>
+            <div class="topbar-right">
+              <button id="btn-rename-chat" class="btn btn-ghost btn-sm" type="button">Rename</button>
+              <button id="btn-fork-chat" class="btn btn-ghost btn-sm" type="button">Fork</button>
+              <button id="btn-delete-chat" class="btn btn-ghost btn-sm danger" type="button">Delete</button>
+            </div>
+          </header>
+
+          <!-- Pending Approvals Banner -->
+          <div id="approvals-bar" class="approvals-bar hidden"></div>
+
+          <!-- Messages -->
+          <div id="messages-container" class="messages selectable"></div>
+
+          <!-- Composer -->
+          <div id="composer-dropzone" class="composer-wrap">
+            <div id="attachments-row" class="attachments-row hidden"></div>
+            <div class="composer-box">
+              <textarea
+                id="chat-input"
+                rows="2"
+                placeholder="Message phone agent… (Enter to send, Shift+Enter for newline, or drop files here)"
+              ></textarea>
+              <div class="composer-actions">
+                <label class="btn btn-ghost btn-sm" title="Attach file from PC">
+                  📎 <input id="file-upload-input" type="file" multiple hidden />
+                </label>
+                <button id="btn-stop" class="btn btn-danger btn-sm hidden" type="button">Stop</button>
+                <button id="btn-send" class="btn btn-primary btn-sm" type="button">Send</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mode: IDE / Files -->
+        <div id="mode-ide" class="mode-panel hidden">
+          <header class="topbar">
+            <div id="ide-tabs" class="ide-tabs" role="tablist"></div>
+            <button id="btn-save-file" class="btn btn-primary btn-sm" type="button">Save to Phone</button>
+          </header>
+          <div class="ide-body">
+            <div id="ide-tree" class="ide-tree selectable"></div>
+            <textarea id="ide-editor" class="ide-editor selectable" spellcheck="false" placeholder="Select a file from the phone project…"></textarea>
+          </div>
+        </div>
+
+        <!-- Mode: Terminal -->
+        <div id="mode-terminal" class="mode-panel hidden">
+          <header class="topbar">
+            <div id="term-tabs" class="ide-tabs"></div>
+            <button id="btn-new-term" class="btn btn-primary btn-sm" type="button">+ New Terminal</button>
+          </header>
+          <pre id="term-output" class="term-output selectable"></pre>
+          <form id="term-input-form" class="term-input-row">
+            <input id="term-input" class="text-input" type="text" placeholder="Type command and press Enter…" autocomplete="off" />
+            <button class="btn btn-primary btn-sm" type="submit">Send</button>
+          </form>
+        </div>
+
+        <!-- Mode: Notes -->
+        <div id="mode-notes" class="mode-panel hidden">
+          <header class="topbar">
+            <h2>Phone Notes</h2>
+            <button id="btn-refresh-notes" class="btn btn-ghost btn-sm" type="button">Refresh</button>
+          </header>
+          <div id="notes-list" class="notes-grid selectable"></div>
+        </div>
+      </main>
+    </section>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>Phone Settings (Live Sync)</h2>
+          <button id="btn-close-settings" class="btn btn-ghost btn-sm" type="button">✕</button>
+        </div>
+        <div id="settings-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Generic Prompt / Rename Modal -->
+    <div id="prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card small">
+        <div class="modal-header">
+          <h3 id="prompt-title">Input</h3>
+          <button id="btn-close-prompt" class="btn btn-ghost btn-sm" type="button">✕</button>
+        </div>
+        <form id="prompt-form" class="modal-body">
+          <input id="prompt-input" class="text-input" type="text" />
+          <div class="modal-footer">
+            <button id="btn-cancel-prompt" class="btn btn-ghost" type="button">Cancel</button>
+            <button class="btn btn-primary" type="submit">Confirm</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

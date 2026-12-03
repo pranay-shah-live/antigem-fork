@@ -124,6 +124,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         runStartForeground()
         observeTerminalSessions()
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
+        ai.antigem.data.websync.WebSyncManager.startIfEnabled(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -153,6 +154,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        ai.antigem.data.websync.WebSyncManager.stop()
         serviceScope.cancel()
         actionReleaseWakeLock()
 
@@ -298,8 +300,10 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private fun buildNotification(): Notification {
         val wakeLockHeld = wakeLock != null
 
+        val webClients = ai.antigem.data.websync.server.WebSyncServer.peekInstance()?.activeClientCount?.value ?: 0
         val sessionText = "$currentSessionCount " + (if (currentSessionCount == 1) "session" else "sessions") +
-            (if (currentRunCount > 0) " · $currentRunCount running" else "")
+            (if (currentRunCount > 0) " · $currentRunCount running" else "") +
+            (if (webClients > 0) " · $webClients web" else "")
         val notificationText = if (wakeLockHeld) L.service.antiGemService.sessiontextWakeLockHeld(sessionText) else sessionText
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {

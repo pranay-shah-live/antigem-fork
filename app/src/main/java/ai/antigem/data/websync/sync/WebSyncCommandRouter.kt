@@ -1,0 +1,211 @@
+package ai.antigem.data.websync.sync
+
+import android.app.Application
+import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.data.notes.NotesRepository
+import ai.antigem.data.preferences.PinnedChats
+import ai.antigem.data.websync.server.WebSyncServer
+import ai.antigem.domain.model.AgentKind
+import ai.antigem.domain.model.ThinkingPreference
+import ai.antigem.ui.chat.ChatViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Routes incoming Web Sync commands (`cmd` over WS or `POST /api/web-sync/cmd`)
+ * through the Android app's authoritative ViewModels and Repositories so phone & browser stay in sync.
+ */
+class WebSyncCommandRouter(
+    private val application: Application,
+    private val viewModelProvider: () -> ChatViewModel,
+    private val settingsRegistry: WebSyncSettingsRegistry,
+    private val onSettingsChanged: () -> Unit
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    fun dispatch(action: String, payload: JSONObject): WebSyncServer.CommandResult {
+        return runCatching {
+            when (action) {
+                // ---- Chats & Agents ----
+                "new_chat" -> {
+                    val agentStr = payload.optString("agent").takeIf { it.isNotBlank() }
+                    val agent = agentStr?.let { runCatching { AgentKind.valueOf(it.uppercase()) }.getOrNull() }
+                    scope.launch {
+                        val vm = viewModelProvider()
+                        if (agent != null) vm.startNewChat(agent) else vm.startNewChat()
+                    }
+                    WebSyncServer.CommandResult(true)
+                }
+                "select_conversation" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
+                    val agentStr = payload.optString("agent").takeIf { it.isNotBlank() }
+                    val agent = agentStr?.let { runCatching { AgentKind.valueOf(it.uppercase()) }.getOrNull() }
+                    scope.launch {
+                        val vm = viewModelProvider()
+                        if (agent != null) vm.selectConversation(id, agent) else vm.selectConversation(id)
+                    }
+                    WebSyncServer.CommandResult(true)
+                }
+                "send_message" -> {
+                    val content = payload.optString("content")
+                    if (content.isBlank()) return WebSyncServer.CommandResult(false, "Message content cannot be blank")
+                    scope.launch { viewModelProvider().sendMessage(content) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "stop_streaming" -> {
+                    scope.launch { viewModelProvider().stopStreaming() }
+                    WebSyncServer.CommandResult(true)
+                }
+                "delete_conversation" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
+                    scope.launch { viewModelProvider().deleteConversation(id) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "fork_conversation" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
+                    scope.launch { viewModelProvider().forkConversation(id) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "rename_conversation" -> {
+                    val id = payload.optString("id")
+                    val title = payload.optString("title")
+                    if (id.isBlank() || title.isBlank()) return WebSyncServer.CommandResult(false, "Missing id or title")
+                    scope.launch { viewModelProvider().renameConversation(id, title) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "toggle_pin" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
+                    val pinned = if (payload.has("pinned")) payload.optBoolean("pinned") else !PinnedChats.isPinned(id)
+                    PinnedChats.setPinned(id, pinned)
+                    WebSyncServer.CommandResult(true)
+                }
+                "set_new_chat_agent" -> {
+                    val agentStr = payload.optString("agent")
+                    val agent = runCatching { AgentKind.valueOf(agentStr.uppercase()) }.getOrNull()
+                        ?: return WebSyncServer.CommandResult(false, "Invalid agent: $agentStr")
+                    scope.launch { viewModelProvider().setNewChatAgent(agent) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "select_model" -> {
+                    val modelId = payload.optString("modelId")
+                    if (modelId.isBlank()) return WebSyncServer.CommandResult(false, "Missing modelId")
+                    scope.launch { viewModelProvider().selectModel(modelId) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "set_thinking_preference" -> {
+                    val prefStr = payload.optString("preference")
+                    val pref = runCatching { ThinkingPreference.valueOf(prefStr.uppercase()) }.getOrNull()
+                        ?: return WebSyncServer.CommandResult(false, "Invalid thinking preference")
+                    scope.launch { viewModelProvider().setThinkingPreference(pref) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "clear_attachments" -> {
+                    scope.launch { viewModelProvider().clearAttachments() }
+                    WebSyncServer.CommandResult(true)
+                }
+
+                // ---- Approvals ----
+                "approve_tool" -> {
+                    val toolId = payload.optString("toolId")
+                    val scopeArg = payload.optString("scope").takeIf { it.isNotBlank() }
+                    val vm = viewModelProvider()
+                    val match = vm.pendingApprovals.value.firstOrNull { it.toolCall.id == toolId }
+                        ?: return WebSyncServer.CommandResult(false, "Pending approval not found")
+                    scope.launch { vm.approveAndExecuteTerminalTool(match.toolCall, match.messageId, scopeArg) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "reject_tool" -> {
+                    val toolId = payload.optString("toolId")
+                    val reason = payload.optString("reason").takeIf { it.isNotBlank() }
+                    val vm = viewModelProvider()
+                    val match = vm.pendingApprovals.value.firstOrNull { it.toolCall.id == toolId }
+                        ?: return WebSyncServer.CommandResult(false, "Pending approval not found")
+                    scope.launch { vm.rejectTerminalTool(match.toolCall, match.messageId, reason) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "approve_all_tools" -> {
+                    val vm = viewModelProvider()
+                    val list = vm.pendingApprovals.value
+                    scope.launch { vm.approveAllPendingTools(list) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "reject_all_tools" -> {
+                    val reason = payload.optString("reason").takeIf { it.isNotBlank() }
+                    val vm = viewModelProvider()
+                    val list = vm.pendingApprovals.value
+                    scope.launch { vm.rejectAllPendingTools(list, reason) }
+                    WebSyncServer.CommandResult(true)
+                }
+
+                // ---- Projects & IDE Tabs ----
+                "switch_project" -> {
+                    val path = payload.optString("path")
+                    val project = IdeDaemonManager.projects.value.firstOrNull { it.path == path || it.name == path }
+                        ?: return WebSyncServer.CommandResult(false, "Project not found")
+                    IdeDaemonManager.setActiveProject(project)
+                    WebSyncServer.CommandResult(true)
+                }
+                "select_tab" -> {
+                    val path = payload.optString("path").takeIf { it.isNotBlank() }
+                    IdeDaemonManager.setActiveTabPath(path)
+                    WebSyncServer.CommandResult(true)
+                }
+                "close_tab" -> {
+                    val path = payload.optString("path")
+                    if (path.isBlank()) return WebSyncServer.CommandResult(false, "Missing tab path")
+                    IdeDaemonManager.closeTab(path)
+                    WebSyncServer.CommandResult(true)
+                }
+                "reorder_tabs" -> {
+                    val pathsArr = payload.optJSONArray("paths") ?: return WebSyncServer.CommandResult(false, "Missing paths")
+                    val order = (0 until pathsArr.length()).map { pathsArr.getString(it) }
+                    val existing = IdeDaemonManager.openTabs.value.associateBy { it.path }
+                    val reordered = order.mapNotNull { existing[it] } +
+                        IdeDaemonManager.openTabs.value.filter { it.path !in order.toSet() }
+                    IdeDaemonManager.setOpenTabs(reordered)
+                    WebSyncServer.CommandResult(true)
+                }
+
+                // ---- Settings ----
+                "update_setting" -> {
+                    val key = payload.optString("key")
+                    val value = payload.opt("value")
+                    if (key.isBlank()) return WebSyncServer.CommandResult(false, "Missing setting key")
+                    scope.launch(Dispatchers.IO) {
+                        if (settingsRegistry.updateSetting(key, value)) {
+                            onSettingsChanged()
+                        }
+                    }
+                    WebSyncServer.CommandResult(true)
+                }
+
+                // ---- Notes ----
+                "notes_list" -> {
+                    NotesRepository.init(application)
+                    val arr = JSONArray().apply {
+                        NotesRepository.notes.value.forEach { put(NotesRepository.toJson(it)) }
+                    }
+                    WebSyncServer.CommandResult(true, data = JSONObject().put("notes", arr))
+                }
+                "notes_delete" -> {
+                    NotesRepository.init(application)
+                    val id = payload.optString("id")
+                    val deleted = NotesRepository.delete(id)
+                    WebSyncServer.CommandResult(deleted != null, if (deleted == null) "Note not found" else null)
+                }
+
+                else -> WebSyncServer.CommandResult(false, "Unknown action: $action")
+            }
+        }.getOrElse { e ->
+            WebSyncServer.CommandResult(false, e.message ?: "Command failed")
+        }
+    }
+}

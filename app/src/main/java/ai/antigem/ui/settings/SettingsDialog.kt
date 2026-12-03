@@ -111,6 +111,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     STEM_RENDERING({ L.settings.dialog.stemDiagrams }, { L.settings.dialog.chemistryGraphsGeometrySimulations }),
     SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
     CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
+    WEB_SYNC({ "Web Sync" }, { "Control this phone's chats and agents from a desktop browser" }),
     WEBVIEW_EXTENSIONS({ L.settings.dialog.customAntigemPlugins }, { L.settings.dialog.installAndManagePluginsMcpTools }),
     SLASH_COMMANDS({ L.settings.dialog.slashCommands }, { L.settings.dialog.yourOwnCommandsAndWhatThey }),
     MCP({ L.settings.dialog.mcpServers }, { L.settings.dialog.modelContextProtocolToolsIntegrations }),
@@ -713,6 +714,8 @@ fun SettingsDialog(
 
                     SettingsSection.CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(cardBg = cardBg, cardBorder = cardBorder)
 
+                    SettingsSection.WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(cardBg = cardBg, cardBorder = cardBorder)
+
                     SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(onChanged = onRefreshMcpServers)
 
                     SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
@@ -1096,6 +1099,15 @@ private fun MainSettingsMenu(
     val pcRow = row(SettingsSection.CONNECT_PC, Icons.Outlined.Computer, c.accentTeal,
         when { !pcEnabled -> L.common.off; pcInUse != null -> pcInUse.name; else -> L.common.on },
         if (pcInUse != null) QuotaGreen else null)
+
+    val webSyncEnabled by ai.antigem.data.websync.WebSyncManager.enabled.collectAsState()
+    val webSyncClients by remember {
+        ai.antigem.data.websync.server.WebSyncServer.peekInstance()?.activeClientCount
+            ?: kotlinx.coroutines.flow.MutableStateFlow(0)
+    }.collectAsState()
+    val webSyncRow = row(SettingsSection.WEB_SYNC, Icons.Outlined.Devices, c.accentTeal,
+        when { !webSyncEnabled -> L.common.off; webSyncClients > 0 -> "$webSyncClients connected"; else -> L.common.on },
+        if (webSyncClients > 0) QuotaGreen else null)
 
     // STEM & diagrams: whether the render bundle is installed
     val stemContext = LocalContext.current
