@@ -16,7 +16,7 @@ fun versionJsonError(message: String): Nothing = throw GradleException("version.
 fun shown(value: Any?): String = if (value is String) "\"$value\"" else value.toString()
 
 /** The numbers of "2.0.4", or of the "2.0.4" in "2.0.4-beta.1". */
-fun versionNumbers(name: String): List<Int> = name.removePrefix("F").substringBefore('-').split('.').map { it.toInt() }
+fun versionNumbers(name: String): List<Int> = name.removePrefix("F").removePrefix(".").substringBefore('-').split('.').map { it.toInt() }
 
 fun compareNumbers(a: List<Int>, b: List<Int>): Int =
     a.zip(b).map { (x, y) -> x.compareTo(y) }.firstOrNull { it != 0 } ?: a.size.compareTo(b.size)
@@ -36,7 +36,7 @@ fun readRelease(json: Map<*, *>, beta: Boolean): ReleaseVersion {
         else "\"version_code\"$where must be a whole number without quotes, not ${shown(code)}")
 
     val name = json["version_name"]
-    val pattern = if (beta) Regex("""F?\d+\.\d+\.\d+-beta\.[1-9]\d*""") else Regex("""F?\d+\.\d+\.\d+(-update\d+)?""")
+    val pattern = if (beta) Regex("""(F\.?)?\d+\.\d+\.\d+-beta\.[1-9]\d*""") else Regex("""(F\.?)?\d+\.\d+\.\d+(-beta\.[1-9]\d*|-update\d+)?""")
     if (name !is String || !pattern.matches(name)) versionJsonError(
         if (name == null) "\"version_name\" is missing$where"
         else "\"version_name\"$where must look like ${if (beta) "2.0.4-beta.1" else "2.0.4"}, not ${shown(name)}")
