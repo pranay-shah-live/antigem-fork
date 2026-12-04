@@ -56,6 +56,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private var previousRunningRunIds: Set<String> = emptySet()
     private var previousRunningChatIds: Set<String> = emptySet()
     private var hasInitializedTaskTracking: Boolean = false
+    private var workingLine: String? = null
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
