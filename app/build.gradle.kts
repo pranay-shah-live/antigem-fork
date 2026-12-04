@@ -157,7 +157,7 @@ android {
     compileSdk = 37
     compileSdkMinor = 1
     defaultConfig {
-        applicationId = "ai.antidev"
+        applicationId = "antigem.ai"
         minSdk = 24
         targetSdk = 28
         versionCode = appVersionCode
@@ -202,7 +202,7 @@ android {
         }
     }
 
-    // Local ports keep Termux, the release variant and the debug variant isolated; the fork uses ai.antidev for both.
+    // Local ports keep Termux, the release variant and the debug variant isolated; the fork uses antigem.ai for both.
     buildTypes {
         debug {
             if (persistentDebugKeystore != null) {
@@ -544,7 +544,7 @@ tasks.named("preBuild").configure { dependsOn(bundleMiniAppDocs) }
 
 /**
  * am.apk: the Java code of the Linux system's `am` command (termux-am), built from the termux-am submodule
- * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as ai.antidev. Termux's own one says
+ * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as antigem.ai. Termux's own one says
  * com.termux, which Android refuses for this app; TermuxRelocation puts ours in place of it. Each app variant gets the
  * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
  * generated folder so variants built together can't mix them up.
@@ -943,8 +943,8 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateChangelog, GenerateChangelogTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
 
-        // Every fork build uses ai.antidev, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
-        variant.applicationId.set("ai.antidev")
+        // Every fork build uses antigem.ai, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
+        variant.applicationId.set("antigem.ai")
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {
