@@ -114,6 +114,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
     CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
     WEB_SYNC({ "Web Sync" }, { "Control this phone's chats and agents from a desktop browser" }),
+    NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
     WEBVIEW_EXTENSIONS({ L.settings.dialog.customAntigemPlugins }, { L.settings.dialog.installAndManagePluginsMcpTools }),
     SLASH_COMMANDS({ L.settings.dialog.slashCommands }, { L.settings.dialog.yourOwnCommandsAndWhatThey }),
     MCP({ L.settings.dialog.mcpServers }, { L.settings.dialog.modelContextProtocolToolsIntegrations }),
@@ -718,6 +719,14 @@ fun SettingsDialog(
                     SettingsSection.CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(cardBg = cardBg, cardBorder = cardBorder)
 
                     SettingsSection.WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(cardBg = cardBg, cardBorder = cardBorder)
+
+                    SettingsSection.NETWORK_INTERCEPTOR -> ai.antigem.ui.settings.NetcapSettingsScreen(
+                        onOpenPage = { onOpenNetwork(); onDismiss() },
+                        onOpenCapture = {
+                            onOpenNetwork()
+                            onDismiss()
+                        }
+                    )
 
                     SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(onChanged = onRefreshMcpServers)
 
