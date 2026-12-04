@@ -79,7 +79,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION_NAME=$(python3 scripts/release_version.py name)
-          TAG="v${VERSION_NAME}"
+          TAG="v${VERSION_NAME}-debug"
           APK_FILE=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           mkdir -p output
           RELEASE_ASSET="output/AntiGem-Fork-${TAG}.apk"
