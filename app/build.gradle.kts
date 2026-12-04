@@ -138,7 +138,7 @@ android {
     compileSdk = 37
     compileSdkMinor = 1
     defaultConfig {
-        applicationId = "ai.antidev"
+        applicationId = "antigem.ai"
         minSdk = 24
         targetSdk = 28
         versionCode = appVersionCode
@@ -921,7 +921,7 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
 
         // Every fork build uses ai.antidev, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
-        variant.applicationId.set("ai.antidev")
+        variant.applicationId.set("antigem.ai")
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {
