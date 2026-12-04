@@ -356,15 +356,43 @@ export class WebSyncBridge {
     const convId = this.currentConversation?.id || null;
     const reset = forceReset || this.emittedConversationId !== convId;
     this.emittedConversationId = convId;
-    const controls: ControlChipView[] = [{
-      id: 'thinking',
-      label: `Thinking · ${this.thinkingPreference}`,
-      title: 'Thinking level',
-      kind: 'select',
-      value: this.thinkingPreference,
-      icon: 'psychology',
-      options: ['OFF', 'LOW', 'MEDIUM', 'HIGH', 'CUSTOM'].map((value) => ({ value, label: value[0] + value.slice(1).toLowerCase() })),
-    }];
+    const controls: ControlChipView[] = [
+      {
+        id: 'thinking',
+        label: `Thinking · ${this.thinkingPreference}`,
+        title: 'Thinking level',
+        kind: 'select',
+        value: this.thinkingPreference,
+        icon: 'psychology',
+        options: ['OFF', 'LOW', 'MEDIUM', 'HIGH', 'CUSTOM'].map((value) => ({ value, label: value[0] + value.slice(1).toLowerCase() })),
+      },
+    ];
+    const sandboxDesc = this.settingDescriptors.find((d) => d?.key === 'command_sandbox_enabled');
+    if (sandboxDesc) {
+      const on = Boolean(sandboxDesc.value);
+      controls.push({
+        id: 'sandbox',
+        label: on ? 'Sandbox · On' : 'Sandbox · Off',
+        title: 'Command Sandbox',
+        kind: 'toggle',
+        value: on ? 'on' : 'off',
+        icon: 'shield',
+        tone: on ? 'success' : 'warn',
+      });
+    }
+    const autoExecDesc = this.settingDescriptors.find((d) => d?.key === 'command_auto_execution_policy');
+    if (autoExecDesc && Array.isArray(autoExecDesc.options)) {
+      const val = String(autoExecDesc.value ?? '');
+      controls.push({
+        id: 'auto_exec',
+        label: `Exec · ${val}`,
+        title: 'Command Auto-Execution',
+        kind: 'select',
+        value: val,
+        icon: 'bolt',
+        options: autoExecDesc.options.map((opt: unknown) => ({ value: String(opt), label: String(opt) })),
+      });
+    }
     this.emit({
       type: 'chat',
       conversationId: convId,
@@ -386,37 +414,97 @@ export class WebSyncBridge {
     });
   }
 
+  private categoryIcon(category: string): string {
+    const c = category.toLowerCase();
+    if (c.includes('appearance')) return 'palette';
+    if (c.includes('chat')) return 'chat';
+    if (c.includes('command') || c.includes('permission')) return 'shield';
+    if (c.includes('tool') || c.includes('mcp')) return 'build';
+    if (c.includes('developer')) return 'code';
+    if (c.includes('ai') || c.includes('context')) return 'psychology';
+    if (c.includes('agent') || c.includes('model')) return 'smart_toy';
+    if (c.includes('environment') || c.includes('device')) return 'devices';
+    if (c.includes('data') || c.includes('update')) return 'update';
+    return 'tune';
+  }
+
+  private mapDescriptor(descriptor: any): SettingItem {
+    const id = String(descriptor?.key || '');
+    const label = String(descriptor?.title || id);
+    const description = String(descriptor?.description || '');
+    const value = descriptor?.value;
+    if (descriptor?.type === 'boolean') {
+      return { kind: 'toggle', id, label, description, value: Boolean(value) };
+    }
+    if (descriptor?.type === 'enum') {
+      const options = Array.isArray(descriptor.options)
+        ? descriptor.options.map((option: unknown) => ({ value: String(option), label: String(option) }))
+        : [];
+      return { kind: 'select', id, label, description, value: String(value ?? ''), options };
+    }
+    const rangeHint =
+      descriptor?.type === 'number' && (descriptor?.min != null || descriptor?.max != null)
+        ? `${description}${description ? ' ' : ''}(${descriptor.min ?? ''}–${descriptor.max ?? ''})`
+        : description;
+    return { kind: 'text', id, label, description: rangeHint, value: String(value ?? '') };
+  }
+
   private emitSettingsPage(pageId: string) {
     const byCategory = new Map<string, SettingItem[]>();
     for (const descriptor of this.settingDescriptors) {
       const id = String(descriptor?.key || '');
       if (!id) continue;
-      const label = String(descriptor.title || id);
-      const description = String(descriptor.description || '');
-      const value = descriptor.value;
-      let item: SettingItem;
-      if (descriptor.type === 'boolean') {
-        item = { kind: 'toggle', id, label, description, value: Boolean(value) };
-      } else if (descriptor.type === 'enum') {
-        const options = Array.isArray(descriptor.options) ? descriptor.options.map((option: unknown) => ({ value: String(option), label: String(option) })) : [];
-        item = { kind: 'select', id, label, description, value: String(value ?? ''), options };
-      } else {
-        item = { kind: 'text', id, label, description, value: String(value ?? '') };
-      }
       const category = String(descriptor.category || 'Phone Settings');
       const list = byCategory.get(category) || [];
-      list.push(item);
+      list.push(this.mapDescriptor(descriptor));
       byCategory.set(category, list);
     }
 
+    if (pageId === 'root') {
+      const categoryItems: SettingItem[] = Array.from(byCategory.entries()).map(([category, items]) => ({
+        kind: 'page',
+        id: `cat:${category}`,
+        label: category,
+        description: `${items.length} setting${items.length === 1 ? '' : 's'}`,
+        icon: this.categoryIcon(category),
+        badge: String(items.length),
+      }));
+
+      const page: SettingsPage = {
+        id: 'root',
+        title: 'Settings & Preferences',
+        sections: [
+          {
+            id: 'categories',
+            title: 'Phone Settings',
+            items: categoryItems,
+          },
+          {
+            id: 'web-appearance',
+            title: 'Web UI',
+            items: [
+              { kind: 'page', id: 'local:themes', label: 'Themes', description: 'Color theme & palette', icon: 'palette' },
+              { kind: 'page', id: 'local:appearance', label: 'Display & Layout', description: 'Font scale, grouping, message stats', icon: 'tune' },
+            ],
+          },
+        ],
+      };
+      this.emit({ type: 'settings', page });
+      return;
+    }
+
+    const targetCategory = pageId.startsWith('cat:') ? pageId.slice(4) : pageId;
+    const items = byCategory.get(targetCategory) || [];
     const page: SettingsPage = {
       id: pageId,
-      title: pageId === 'root' ? 'Settings & Preferences' : pageId,
-      sections: Array.from(byCategory, ([category, items]) => ({
-        id: category.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        title: category,
-        items,
-      })),
+      title: targetCategory,
+      sections: [
+        {
+          id: targetCategory.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          title: targetCategory,
+          items,
+        },
+      ],
     };
     this.emit({ type: 'settings', page });
   }
@@ -438,6 +526,11 @@ export class WebSyncBridge {
         }
         break;
       case 'send':
+        if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+          for (const att of msg.attachments) {
+            this.sendCmd('add_attachment', att as unknown as Record<string, unknown>);
+          }
+        }
         this.sendCmd('send_message', { content: msg.text });
         break;
       case 'stop':
@@ -472,7 +565,14 @@ export class WebSyncBridge {
         else if (msg.action === 'copyId') navigator.clipboard?.writeText(msg.id).catch(() => {});
         break;
       case 'setControl':
-        if (msg.id === 'thinking') this.sendCmd('set_thinking_preference', { preference: msg.value });
+        if (msg.id === 'thinking') {
+          this.sendCmd('set_thinking_preference', { preference: msg.value });
+        } else {
+          this.sendCmd('set_control', { id: msg.id, value: msg.value });
+        }
+        break;
+      case 'retryConnections':
+        this.connect();
         break;
       case 'requestSettings':
         this.settingsOpen = true;
@@ -482,10 +582,21 @@ export class WebSyncBridge {
       case 'closeSettings':
         this.settingsOpen = false;
         break;
-      case 'settingChange':
-        this.sendCmd('update_setting', { key: msg.id, value: msg.value });
+      case 'settingChange': {
+        const desc = this.settingDescriptors.find((d) => d?.key === msg.id);
+        let value: unknown = msg.value;
+        if (desc?.type === 'number') {
+          const parsed = Number(msg.value);
+          if (!Number.isFinite(parsed)) {
+            this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId, ok: false, error: 'Invalid number' });
+            break;
+          }
+          value = parsed;
+        }
+        this.sendCmd('update_setting', { key: msg.id, value });
         this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId, ok: true });
         break;
+      }
       case 'setUiPref': {
         this.uiPrefs = { ...this.uiPrefs, [msg.key]: msg.value } as UiPrefs;
         saveUiPrefs(this.uiPrefs);

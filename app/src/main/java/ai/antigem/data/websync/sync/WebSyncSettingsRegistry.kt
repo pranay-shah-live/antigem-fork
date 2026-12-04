@@ -199,6 +199,96 @@ class WebSyncSettingsRegistry(context: Context) {
             write = { prefs, v -> prefs.setInteractiveUiToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
+            key = "is_automation_tool_enabled",
+            category = "Tools",
+            title = "Automation Tool",
+            description = "Allow agents to run Android automation actions",
+            type = SettingType.BOOLEAN,
+            read = { it.isAutomationToolEnabled.first() },
+            write = { prefs, v -> prefs.setAutomationToolEnabled(asBool(v)); true }
+        ),
+        SettingDescriptor(
+            key = "default_approval_scope",
+            category = "Commands & Permissions",
+            title = "Default Approval Scope",
+            description = "Default scope when approving tool or command requests",
+            type = SettingType.ENUM,
+            options = listOf("ONCE", "SESSION", "ALWAYS"),
+            read = { it.defaultApprovalScope.first() },
+            write = { prefs, v -> prefs.setDefaultApprovalScope(v.toString()); true }
+        ),
+        SettingDescriptor(
+            key = "context_window_limit",
+            category = "AI & Context",
+            title = "Context Window Limit",
+            description = "Maximum token/context budget per conversation",
+            type = SettingType.NUMBER,
+            min = 4096.0,
+            max = 1000000.0,
+            step = 4096.0,
+            read = { it.contextWindowLimit.first() },
+            write = { prefs, v ->
+                val num = asDouble(v)?.toInt()?.coerceIn(4096, 1000000) ?: return@SettingDescriptor false
+                prefs.setContextWindowLimit(num); true
+            }
+        ),
+        SettingDescriptor(
+            key = "gemmy_enabled",
+            category = "Appearance",
+            title = "Gemmy Pet",
+            description = "Show the interactive Gemmy companion in the UI",
+            type = SettingType.BOOLEAN,
+            read = { it.gemmyEnabled.first() },
+            write = { prefs, v -> prefs.setGemmyEnabled(asBool(v)); true }
+        ),
+        SettingDescriptor(
+            key = "use_ssh_terminal",
+            category = "Environment & Device",
+            title = "Use SSH Terminal",
+            description = "Route terminal commands over SSH instead of local shell",
+            type = SettingType.BOOLEAN,
+            read = { it.useSshTerminal.first() },
+            write = { prefs, v -> prefs.setUseSshTerminal(asBool(v)); true }
+        ),
+        SettingDescriptor(
+            key = "local_tools_enabled",
+            category = "Environment & Device",
+            title = "Local Tools",
+            description = "Enable on-device local tools and binaries",
+            type = SettingType.BOOLEAN,
+            read = { it.localToolsEnabled.first() },
+            write = { prefs, v -> prefs.setLocalToolsEnabled(asBool(v)); true }
+        ),
+        SettingDescriptor(
+            key = "environment_type",
+            category = "Environment & Device",
+            title = "Linux Environment",
+            description = "Container environment used for agent execution",
+            type = SettingType.ENUM,
+            options = listOf("PROOT", "CHROOT", "TERMUX"),
+            read = { it.environmentType.first() },
+            write = { prefs, v -> prefs.setEnvironmentType(v.toString()); true }
+        ),
+        SettingDescriptor(
+            key = "terminal_launcher_enabled",
+            category = "Environment & Device",
+            title = "Terminal Launcher",
+            description = "Show quick terminal launcher in the app",
+            type = SettingType.BOOLEAN,
+            read = { it.terminalLauncherEnabled.first() },
+            write = { prefs, v -> prefs.setTerminalLauncherEnabled(asBool(v)); true }
+        ),
+        SettingDescriptor(
+            key = "terminal_launcher_style",
+            category = "Environment & Device",
+            title = "Terminal Launcher Style",
+            description = "Visual style of the quick terminal launcher",
+            type = SettingType.ENUM,
+            options = listOf("FLOATING", "DOCKED", "MINIMAL"),
+            read = { it.terminalLauncherStyle.first() },
+            write = { prefs, v -> prefs.setTerminalLauncherStyle(v.toString()); true }
+        ),
+        SettingDescriptor(
             key = "is_dev_mode_enabled",
             category = "Developer",
             title = "Developer Mode",

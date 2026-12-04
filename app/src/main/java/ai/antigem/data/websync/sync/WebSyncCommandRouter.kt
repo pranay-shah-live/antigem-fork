@@ -120,8 +120,60 @@ class WebSyncCommandRouter(
                     scope.launch { viewModelProvider().setThinkingPreference(ThinkingPreference(level = level)) }
                     WebSyncServer.CommandResult(true)
                 }
+                "set_control" -> {
+                    val id = payload.optString("id")
+                    val value = payload.optString("value")
+                    when (id) {
+                        "thinking", "effort" -> {
+                            val level = runCatching { ThinkingLevel.valueOf(value.uppercase()) }.getOrNull()
+                                ?: return WebSyncServer.CommandResult(false, "Invalid thinking level: $value")
+                            scope.launch { viewModelProvider().setThinkingPreference(ThinkingPreference(level = level)) }
+                            WebSyncServer.CommandResult(true)
+                        }
+                        "sandbox" -> {
+                            val enabled = value.equals("on", ignoreCase = true) || value.equals("true", ignoreCase = true)
+                            scope.launch {
+                                settingsRegistry.applySetting("command_sandbox_enabled", enabled)
+                                onSettingsChanged()
+                            }
+                            WebSyncServer.CommandResult(true)
+                        }
+                        "auto_exec", "permission_mode" -> {
+                            scope.launch {
+                                settingsRegistry.applySetting("command_auto_execution_policy", value)
+                                onSettingsChanged()
+                            }
+                            WebSyncServer.CommandResult(true)
+                        }
+                        else -> WebSyncServer.CommandResult(false, "Unsupported control: $id")
+                    }
+                }
                 "clear_attachments" -> {
                     scope.launch { viewModelProvider().clearAttachments() }
+                    WebSyncServer.CommandResult(true)
+                }
+                "add_attachment" -> {
+                    val name = payload.optString("name").takeIf { it.isNotBlank() } ?: return WebSyncServer.CommandResult(false, "Missing attachment name")
+                    val path = payload.optString("path").ifBlank { name }
+                    val mimeType = payload.optString("mimeType").takeIf { it.isNotBlank() }
+                    val base64 = payload.optString("base64").takeIf { it.isNotBlank() }
+                    val isImage = payload.optBoolean("isImage", mimeType?.startsWith("image/") == true)
+                    val size = payload.optLong("size", 0L)
+                    val attachment = ai.antigem.domain.model.ChatAttachment(
+                        name = name,
+                        path = path,
+                        isImage = isImage,
+                        size = size,
+                        mimeType = mimeType,
+                        base64 = base64
+                    )
+                    scope.launch { viewModelProvider().addAttachment(attachment) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "remove_attachment" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing attachment id")
+                    scope.launch { viewModelProvider().removeAttachment(id) }
                     WebSyncServer.CommandResult(true)
                 }
 
@@ -305,6 +357,30 @@ class WebSyncCommandRouter(
                     val id = payload.optString("id")
                     val deleted = NotesRepository.delete(id)
                     WebSyncServer.CommandResult(deleted != null, if (deleted == null) "Note not found" else null)
+                }
+
+                // ---- Checkpoints ----
+                "checkpoints_restore" -> {
+                    val path = payload.optString("path").ifBlank {
+                        IdeDaemonManager.activeProject.value?.path.orEmpty()
+                    }
+                    val id = payload.optString("id")
+                    if (path.isBlank() || id.isBlank()) {
+                        return WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
+                    }
+                    scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.restore(path, id) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "checkpoints_delete" -> {
+                    val path = payload.optString("path").ifBlank {
+                        IdeDaemonManager.activeProject.value?.path.orEmpty()
+                    }
+                    val id = payload.optString("id")
+                    if (path.isBlank() || id.isBlank()) {
+                        return WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
+                    }
+                    scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, id) }
+                    WebSyncServer.CommandResult(true)
                 }
 
                 else -> WebSyncServer.CommandResult(false, "Unknown action: $action")
