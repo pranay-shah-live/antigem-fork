@@ -39,21 +39,17 @@ jobs:
 
       - name: Prepare persistent debug signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANTIGEM_DEBUG_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANTIGEM_DEBUG_KEYSTORE_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          test -n "$KEYSTORE_BASE64" || { echo "Missing ANTIGEM_DEBUG_KEYSTORE_BASE64 secret"; exit 1; }
-          test -n "$KEYSTORE_PASSWORD" || { echo "Missing ANTIGEM_DEBUG_KEYSTORE_PASSWORD secret"; exit 1; }
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/antigem-debug.p12"
+          test -n "$KEYSTORE_BASE64" || { echo "Missing RELEASE_KEYSTORE_BASE64 secret"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
 
       - name: Build debug APK (arm64)
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANTIGEM_DEBUG_KEYSTORE_PASSWORD }}
         run: |
           ./gradlew assembleDebug \
-            -PdebugKeystore="$RUNNER_TEMP/antigem-debug.p12" \
-            -PdebugStorePassword="$KEYSTORE_PASSWORD" \
-            -PdebugKeyAlias=antigem-debug
+            -PdebugKeystore="$RUNNER_TEMP/release.jks" \
+            -PdebugStorePassword=123456 \
+            -PdebugKeyAlias=antigem
 
       - name: Verify APK Signature Digest
         run: |
