@@ -382,7 +382,8 @@ fun IdeScreen(
             ModalDrawerSheet(
                 // the sidebar's own color, so the sheet's strip right of it and behind the status bar match it
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
-                modifier = Modifier.width(300.dp)
+                // Keep the project drawer within the floating window's available width.
+                modifier = Modifier.widthIn(max = 300.dp)
             ) {
                 ProjectSidebar(
                     projects = allProjects,
@@ -802,7 +803,7 @@ fun IdeScreen(
                             DropdownMenu(
                                 expanded = showRunMenu,
                                 onDismissRequest = { showRunMenu = false },
-                                modifier = Modifier.widthIn(min = 250.dp)
+                                modifier = Modifier.widthIn(max = 300.dp)
                             ) {
                                 val activePath = activeTabPath
                                 val activeFile = activePath?.let { File(it) }

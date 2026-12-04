@@ -151,7 +151,7 @@ private fun AgentBadge(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(58.dp)
+            .width(72.dp)
             .clip(RoundedCornerShape(12.dp))
             // selectable: TalkBack says which agent is chosen (same tap and ripple as clickable)
             .selectable(selected = isSelected, role = Role.Tab, onClick = onClick)
@@ -205,7 +205,9 @@ private fun AgentBadge(
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics {}
         )
     }

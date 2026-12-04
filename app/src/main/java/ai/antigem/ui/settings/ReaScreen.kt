@@ -229,6 +229,13 @@ fun ReaScreen(
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(L.common.cancel) } }
         )
     }
+
+    // Installs and removals run in the setup terminal: it opens when one starts, "Show terminal" brings it back
+    val terminal by ReaManager.terminal.collectAsState()
+    val terminalShown by ReaManager.terminalShown.collectAsState()
+    terminal?.let { session ->
+        if (terminalShown) ReaTerminalDialog(session, state, onDismiss = { ReaManager.showTerminal(false) })
+    }
 }
 
 @Composable
@@ -416,8 +423,24 @@ private fun BatchProgress(state: ReaManager.State) {
         LinearProgressIndicator(Modifier.fillMaxWidth().clip(CircleShape))
         Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: L.common.starting)
     }
-    if (isInstallTask(state.logTask) && state.log.isNotEmpty()) LogBox(state.log)
+    if (isInstallTask(state.logTask)) TaskLog(state)
 }
+
+/** What a finished or running task printed: the setup terminal for installs and removals, else the log lines. */
+@Composable
+private fun TaskLog(state: ReaManager.State) {
+    val terminal by ReaManager.terminal.collectAsState()
+    if (terminal != null && (isInstallTask(state.logTask) || state.logTask in TERMINAL_TASKS)) {
+        OutlinedButton(onClick = { ReaManager.showTerminal(true) }) {
+            Icon(Icons.Outlined.Terminal, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(L.settings.rea.showTerminal)
+        }
+    } else if (state.log.isNotEmpty()) {
+        LogBox(state.log)
+    }
+}
+
+/** Tasks besides the installs that run in the setup terminal (ReaManager's inTerminal steps). */
+private val TERMINAL_TASKS = setOf("uninstall", "remove-container")
 
 /** Progress and the log of [task], shown in its own card while it runs and after it finishes. */
 @Composable
@@ -427,7 +450,7 @@ private fun ReaTaskOutput(state: ReaManager.State, task: String) {
         Hint(state.progress ?: state.log.lastOrNull { !it.startsWith("$") } ?: L.common.starting)
         OutlinedButton(onClick = ReaManager::stop) { Text(L.common.stop) }
     }
-    if (state.logTask == task && state.log.isNotEmpty()) LogBox(state.log)
+    if (state.logTask == task) TaskLog(state)
 }
 
 /** Where REA is connected (each agent's own MCP settings), what the two ways of offering its tools cost, and the plain command. */
@@ -493,7 +516,7 @@ private fun WebsitesCard(state: ReaManager.State, cardBg: Color, cardBorder: Bor
     val bridge by ai.antigem.data.rea.ReaWebBridge.state.collectAsState()
     InfoCard(
         L.settings.rea.websitesOptional, cardBg, cardBorder,
-        pill = if (bridge.running) L.common.listening to Amber else null
+        pill = if (bridge.reaOn) L.common.listening to Amber else null
     ) {
         Hint(L.settings.rea.letAgentsAnalyzeWebsitesOpenIn)
         SwitchRow(
@@ -507,18 +530,18 @@ private fun WebsitesCard(state: ReaManager.State, cardBg: Color, cardBorder: Bor
 
         SwitchRow(
             L.settings.rea.browserConnectionPortPort(bridge.port),
-            L.settings.rea.opensEndpointSoReaCanReach(bridge.endpoint),
-            bridge.running
+            L.settings.rea.opensEndpointSoReaCanReach,
+            bridge.reaOn
         ) { ReaManager.setBrowserConnection(context, it) }
         Surface(shape = RoundedCornerShape(10.dp), color = Amber.copy(alpha = 0.12f)) {
             Text(
-                L.settings.rea.whileThisIsOnAnyApp(bridge.port),
+                L.settings.rea.whileThisIsOnAnyApp,
                 fontSize = 12.sp, color = Amber, modifier = Modifier.padding(10.dp)
             )
         }
         bridge.error?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-        if (bridge.running) {
-            CopyLine(bridge.endpoint, mono = true)
+        if (bridge.reaOn) {
+            bridge.reaEndpoint?.let { CopyLine(it, mono = true) }
             Mono(
                 L.settings.rea.reaConnectionsOpen(bridge.connections, bridge.requests, (bridge.lastActivity?.let { L.settings.rea.lastValue(it) } ?: ""))
             )

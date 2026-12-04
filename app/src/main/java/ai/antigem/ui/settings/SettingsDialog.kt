@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.theme.pageWallpaper
+import ai.antigem.theme.chatPartBackground
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.ui.components.mergedIntoRow
@@ -111,6 +113,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     STEM_RENDERING({ L.settings.dialog.stemDiagrams }, { L.settings.dialog.chemistryGraphsGeometrySimulations }),
     SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
     CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
+    WEB_SYNC({ "Web Sync" }, { "Control this phone's chats and agents from a desktop browser" }),
     WEBVIEW_EXTENSIONS({ L.settings.dialog.customAntigemPlugins }, { L.settings.dialog.installAndManagePluginsMcpTools }),
     SLASH_COMMANDS({ L.settings.dialog.slashCommands }, { L.settings.dialog.yourOwnCommandsAndWhatThey }),
     MCP({ L.settings.dialog.mcpServers }, { L.settings.dialog.modelContextProtocolToolsIntegrations }),
@@ -158,7 +161,6 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     GITHUB({ "GitHub" }, { L.settings.dialog.signInWithTheGithubCli }),
     ADB_CONNECT({ L.settings.dialog.adbConnect }, { L.settings.dialog.shellAccessToThisPhoneThrough }),
     ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
-    NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
     REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
     REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
     ANDROID_DEV({ L.settings.dialog.androidDevelopment }, { L.settings.dialog.buildKotlinComposeFlutterAndReact }),
@@ -459,9 +461,10 @@ fun SettingsDialog(
 
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     ai.antigem.ui.components.ProvideBouncyOverscroll {
+    // the chat's wallpaper behind Settings too (Settings → Chat wallpaper); the page and its top bar then let it show
     Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        modifier = Modifier.fillMaxSize().pageWallpaper(),
+        color = chatPartBackground()
     ) {
         Column(
             modifier = Modifier
@@ -537,7 +540,7 @@ fun SettingsDialog(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = chatPartBackground()
                 )
             )
 
@@ -713,6 +716,8 @@ fun SettingsDialog(
                     )
 
                     SettingsSection.CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(cardBg = cardBg, cardBorder = cardBorder)
+
+                    SettingsSection.WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(cardBg = cardBg, cardBorder = cardBorder)
 
                     SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(onChanged = onRefreshMcpServers)
 
@@ -973,10 +978,6 @@ fun SettingsDialog(
                         cardBorder = cardBorder,
                         onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }
                     )
-                    SettingsSection.NETWORK_INTERCEPTOR -> NetcapSettingsScreen(
-                        cardBg = cardBg,
-                        cardBorder = cardBorder
-                    )
                     SettingsSection.TERMUX_SUPPORT -> TermuxSupportMenu(
                         cardBg = cardBg,
                         onNavigate = { currentSection = it }
@@ -1102,6 +1103,15 @@ private fun MainSettingsMenu(
         when { !pcEnabled -> L.common.off; pcInUse != null -> pcInUse.name; else -> L.common.on },
         if (pcInUse != null) QuotaGreen else null)
 
+    val webSyncEnabled by ai.antigem.data.websync.WebSyncManager.enabled.collectAsState()
+    val webSyncClients by remember {
+        ai.antigem.data.websync.server.WebSyncServer.peekInstance()?.activeClientCount
+            ?: kotlinx.coroutines.flow.MutableStateFlow(0)
+    }.collectAsState()
+    val webSyncRow = row(SettingsSection.WEB_SYNC, Icons.Outlined.Devices, c.accentTeal,
+        when { !webSyncEnabled -> L.common.off; webSyncClients > 0 -> "$webSyncClients connected"; else -> L.common.on },
+        if (webSyncClients > 0) QuotaGreen else null)
+
     // STEM & diagrams: whether the render bundle is installed
     val stemContext = LocalContext.current
     remember { ai.antigem.data.render.RenderBundle.init(stemContext) }
@@ -1152,7 +1162,8 @@ private fun MainSettingsMenu(
                         ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.common.ubuntuChroot
                         else -> "AntiGem"
                     } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
-                pcRow
+                pcRow,
+                webSyncRow
             ),
             listOfNotNull(
                 row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {
@@ -1195,7 +1206,6 @@ private fun MainSettingsMenu(
                 githubRow,
                 deviceTools.adb,
                 deviceTools.automation,
-                row(SettingsSection.NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck, c.accentTeal),
                 reaRow,
                 androidDevRow,
                 // Termux:API and X11, used by the Termux packages in the terminal; with the Ubuntu chroot only X11
@@ -1575,7 +1585,7 @@ private fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
                     OutlinedButton(
                         onClick = {
                             try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/termux-api/releases")))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Santoshkurmi/termux-api/releases")))
                             } catch (_: Exception) {}
                         },
                         shape = RoundedCornerShape(8.dp),
@@ -2313,6 +2323,8 @@ private fun AppearanceSubScreen(
                                 }
                             }
                         }
+                        // a short last row keeps the same cell width
+                        repeat(4 - rowIcons.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
 
@@ -2376,11 +2388,8 @@ private fun AppearanceSubScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Network only while the Network Interceptor is on (Settings → Network Interceptor)
-                val netcapOn by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
-                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private", "network")
-                    .filter { it != "network" || netcapOn }
-                val currentItems = floatingSwitcherItems.filter { it != "network" || netcapOn }.toMutableList()
+                val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private")
+                val currentItems = floatingSwitcherItems.toMutableList()
                 val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
                 displayedList.forEach { itemId ->
@@ -2394,7 +2403,6 @@ private fun AppearanceSubScreen(
                         "files" -> L.settings.dialog.filesFileExplorer
                         "run" -> L.settings.dialog.runBuildRunCommands
                         "private" -> L.privateSpace.settings.switcherLabel
-                        "network" -> L.netcap.ui.switcherLabel
                         else -> itemId
                     }
                     val itemIcon = when (itemId) {
@@ -2406,7 +2414,6 @@ private fun AppearanceSubScreen(
                         "files" -> Icons.Outlined.FolderOpen
                         "run" -> Icons.Outlined.PlayCircle
                         "private" -> Icons.Outlined.Shield
-                        "network" -> Icons.Outlined.SwapVert
                         else -> Icons.Outlined.ChatBubbleOutline
                     }
 
@@ -2854,7 +2861,7 @@ private fun ChatHeaderIconsCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            val allAvailable = listOf("newchat", "ide", "terminal", "browser", "notes", "files", "run")
+            val allAvailable = listOf("newchat", "ide", "terminal", "browser", "notes", "files", "run", "more")
             val currentItems = items.filter { it in allAvailable }
             val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
@@ -2868,6 +2875,7 @@ private fun ChatHeaderIconsCard(
                     "notes" -> L.common.notesToDos
                     "files" -> L.settings.dialog.filesFileExplorer
                     "run" -> L.settings.dialog.runBuildRunCommands
+                    "more" -> L.settings.dialog.chatMenuHeaderItem
                     else -> itemId
                 }
                 val itemIcon = when (itemId) {
@@ -2878,6 +2886,7 @@ private fun ChatHeaderIconsCard(
                     "notes" -> Icons.Outlined.EditNote
                     "files" -> Icons.Outlined.FolderOpen
                     "run" -> Icons.Outlined.PlayCircle
+                    "more" -> Icons.Default.MoreVert
                     else -> Icons.Outlined.AddComment
                 }
 
@@ -3209,9 +3218,7 @@ private fun McpSubScreen(
             fun existing(spec: ai.antigem.domain.model.McpServerSpec) = mcpServers.firstOrNull {
                 it.name == spec.serverName || (bridge.isDeveloperMcpName(spec.serverName) && bridge.isDeveloperMcpName(it.name))
             }
-            // the Network Interceptor preset only while it is on (Settings → Network Interceptor)
-            val netcapOn by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
-            val presets = listOfNotNull(
+            val presets = listOf(
                 // No spec: opens the picker for an installed plugin's own MCP
                 McpPreset(L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, ClaudeTerracotta, null),
                 McpPreset(L.common.pluginDeveloper, L.settings.dialog.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, GeminiPurple,
@@ -3222,8 +3229,6 @@ private fun McpSubScreen(
                 McpPreset(L.common.terminal, L.settings.dialog.runCommandsInTheTerminal, Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                 McpPreset(L.settings.dialog.android, L.settings.dialog.tapTypeReadThisPhone, Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,
                     localSpec(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
-                McpPreset(L.netcap.preset.title, L.netcap.preset.subtitle, Icons.Outlined.NetworkCheck, ai.antigem.theme.AppColors.accentIndigo,
-                    localSpec(bridge.NETWORK_MCP_NAME, "/network")).takeIf { netcapOn },
                 McpPreset(L.common.notesToDos, L.settings.dialog.readEditYourNotes, Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                 McpPreset(L.common.jarvis, L.settings.dialog.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
                 McpPreset(L.common.theme, L.settings.dialog.createSwitchAppThemes, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
@@ -9604,7 +9609,7 @@ private fun AboutSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/pJvvTDTc6G"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/antigem-fork"))
                             context.startActivity(intent)
                         }
                 ) {
@@ -9652,7 +9657,7 @@ private fun AboutSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/antigem"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pranay-shah-live/antigem-fork"))
                             context.startActivity(intent)
                         }
                 ) {
@@ -9679,7 +9684,7 @@ private fun AboutSubScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "github.com/santoshkurmi/antigem",
+                                    text = "github.com/pranay-shah-live/antigem-fork",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -9700,7 +9705,7 @@ private fun AboutSubScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/santoshkurmi/antigem/releases"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/pranay-shah-live/antigem-fork/releases"))
                             context.startActivity(intent)
                         }
                 ) {

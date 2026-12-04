@@ -205,6 +205,7 @@ data class Conversation(
 }
 
 /** A message sent while the agent was working, waiting to be delivered (shown in the queued-messages card). */
+@Serializable
 data class QueuedMessage(
     val id: String,
     val text: String,

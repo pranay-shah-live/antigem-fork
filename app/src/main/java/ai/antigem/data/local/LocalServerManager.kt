@@ -296,7 +296,7 @@ object LocalServerManager {
 
         // --no-proxy-headers: on the phone every app reaches the bridge on loopback, so X-Forwarded-For can't be trusted
         // (it would let them get around the failure limit); an older bridge ignores the flag
-        return "$bridgeCmd -f --token $token -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset --no-proxy-headers$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
+        return "$bridgeCmd -f --token $token --bind 127.0.0.1 -p $bridgePort --hub-port $hubPort --tz-offset $tzOffset --no-proxy-headers$binParam$claudeBinParam$openCodeBinParam$codexBinParam$agentFlags"
     }
 
     /**
@@ -426,13 +426,15 @@ object LocalServerManager {
         // the bridge starts Claude Code through the app's launcher (--claude-bin)
         LocalEnvironmentManager.ensureGlibcEnvironment(appContext)
         LocalEnvironmentManager.ensureClaudeWrapper(appContext)
+        // `opencode` in the terminal (only while the in-app install exists)
+        LocalEnvironmentManager.ensureOpenCodeWrapper(appContext)
         // `rish` (Shizuku) in the terminal, and the local server's port/key it reads
         ai.antigem.data.adb.DeviceAccess.ensureTerminalCommands(appContext)
         // after an app update the package hooks and the dpkg wrapper are refreshed here too, not only in a new terminal
         TermuxRelocation.ensurePackageHooks(appContext)
-        // termux-* commands: AntiGem's dispatcher, and the termux-api package that provides the commands
+        // termux-* commands: AntiGem's dispatcher; then the default packages (termux-api, which provides the commands, and ripgrep)
         LocalEnvironmentManager.ensureTermuxApiDispatcher(appContext)
-        LocalEnvironmentManager.ensureTermuxApiPackage(appContext)
+        LocalEnvironmentManager.ensureDefaultPackages(appContext)
 
         val command = resolveServerCommand(appContext)
         if (command == null) {

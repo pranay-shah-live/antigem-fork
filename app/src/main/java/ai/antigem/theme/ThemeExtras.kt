@@ -2,10 +2,14 @@ package ai.antigem.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -23,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.async
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -117,12 +122,42 @@ fun hasThemeWallpaper(): Boolean = when (ChatWallpaper.mode) {
 fun chatPartBackground(): Color = if (hasThemeWallpaper()) Color.Transparent else MaterialTheme.colorScheme.background
 
 /**
- * The wallpaper behind this element (the whole chat screen, the sidebar): the user's picture under its fade, or the
- * theme's drawn art on its background; nothing when there is neither. Recorded once per size into a layer and replayed,
- * so redrawing what is in front of it (a scrolling, streaming chat) never draws it again.
+ * The wallpaper behind the whole chat screen: the user's picture under its fade, or the theme's drawn art on its
+ * background; nothing when there is neither. Use it on the element that fills the app's window (it publishes the
+ * window's size for the shared picture).
+ *
+ * The chat shows the one picture the whole app shares ([PageWallpaperCache]: the sidebar, terminal and other pages use
+ * it too) once it is ready; until then (the first moment after start or a theme change, while it is drawn off the main
+ * thread) it draws its own, the same picture, so the wallpaper is there from the first frame. Its own is let go as soon
+ * as the shared one shows: the switch can't be seen (same picture, same size).
  */
 @Composable
-fun Modifier.themeWallpaper(): Modifier =
+fun Modifier.themeWallpaper(): Modifier {
+    // the app window's size: every user of the shared picture asks for this size, so they all share one
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    androidx.compose.runtime.SideEffect {
+        val old = PageWallpaperCache.areaSize.value
+        // only a new width (the phone turned, split screen, unfolded) or a taller window changes it: a window the
+        // keyboard made shorter (Android 7–10 may resize it) keeps the full-size picture, its bottom under the keyboard,
+        // instead of drawing it again on every keyboard open and close
+        if (window.width > 0 && window.height > 0 && (window.width != old.width || window.height > old.height)) {
+            PageWallpaperCache.areaSize.value = window
+        }
+    }
+    val key = if (hasThemeWallpaper()) sharedWallpaperKey() else null
+    if (key != null && PageWallpaperCache.readyKey.value == key) {
+        return drawSharedWallpaper(MaterialTheme.colorScheme.background, 1f, key)
+    }
+    return themeWallpaperPreview()
+}
+
+/**
+ * The wallpaper drawn for this element alone, at its own size (the whole scene fitted to it): small previews (Settings →
+ * Chat wallpaper), and the chat until the shared picture is ready. Recorded once per size into a layer and replayed, so
+ * redrawing what is in front of it never draws it again.
+ */
+@Composable
+fun Modifier.themeWallpaperPreview(): Modifier =
     wallpaper(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.onBackground, artFade = 0f, pictureBoost = 0f, contrast = 7f, screenSized = false)
         ?.let { this.then(it) } ?: this
 
@@ -134,10 +169,9 @@ fun Modifier.themeWallpaper(): Modifier =
  * squeezing it, the same as in the chat. Use it after a clip to the element's bounds.
  */
 @Composable
-fun Modifier.terminalWallpaper(base: Color): Modifier {
-    val w = if (ChatWallpaper.inTerminal) wallpaper(base, AppColors.terminalFg, artFade = 0.45f, pictureBoost = 0.15f, contrast = 9f, screenSized = true) else null
-    return if (w != null) this.then(w) else this.background(base)
-}
+fun Modifier.terminalWallpaper(base: Color): Modifier =
+    // the pages' shared picture, faded 45 % toward the terminal's color (no picture of its own: ~10 MB less)
+    if (ChatWallpaper.inTerminal && hasThemeWallpaper()) sharedWallpaper(base, 0.55f) else this.background(base)
 
 /**
  * The wallpaper on [base] (null: nothing to draw): the user's picture (Mode.PICTURE), else the theme's own picture (a
@@ -218,6 +252,274 @@ fun Modifier.themeArtPreview(t: AppTheme): Modifier {
             }
         }
     })
+}
+
+/** Theme cards' finished wallpapers ("theme|source|colors|size" → picture): drawn once, then only copied. Up to 12 MB. */
+private val cardWallpapers = object : android.util.LruCache<String, ImageBitmap>(12 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+/** The last known file time of each custom theme's picture: a card shown again finds its picture at once. */
+private val cardPictureStamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+/** Lets the theme cards' pictures go (the app is low on memory); they are drawn again when shown. */
+fun trimThemeCardWallpapers() = cardWallpapers.evictAll()
+
+/**
+ * [t]'s wallpaper on its card in the theme pickers (Settings → Themes, the sidebar's theme panel): its drawn art laid
+ * out across a phone screen's width at the card's proportions (the whole scene, scaled down), or a small copy of a
+ * custom theme's own picture under its fade. Shown even while Chat wallpaper is None: the card shows what the theme
+ * has. Nothing for a theme without a wallpaper.
+ *
+ * Never on the main thread and never twice: each card's finished picture is drawn once on a background thread and
+ * kept (up to 12 MB, all cards together), so showing, scrolling and opening the pickers again only copy it. Until it is
+ * ready (the first time only) the card shows the theme's plain background.
+ */
+@Composable
+fun Modifier.themeCardWallpaper(t: AppTheme): Modifier {
+    val art = artFor(t)
+    if (art == null && t.wallpaper != AppTheme.WALLPAPER_IMAGE) return this
+    val base = remember(t) { runCatching { ThemeManager.schemeOf(t).background }.getOrDefault(Color.Black) }
+    val fade = t.wallpaperFade ?: 0.5f
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val screenWidth = with(density) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }.coerceAtLeast(1f)
+    // a custom picture's file time is part of the key: a new picture is drawn again (art never changes: 0)
+    // Every step below is guarded: a card that can't get its wallpaper (any error, out of memory) stays a plain card,
+    // it never takes the app down. Only coroutine cancellation (the card left the screen) is passed on, as it must be.
+    val stamp = androidx.compose.runtime.produceState(if (art != null) 0L else cardPictureStamps[t.id] ?: -1L, t.id, t.wallpaper) {
+        if (art == null) {
+            try {
+                value = ChatWallpaper.themeImageStamp(t.id).also { cardPictureStamps[t.id] = it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }.value
+    var cardSize by remember { androidx.compose.runtime.mutableStateOf(IntSize.Zero) }
+    // bumped when this card's picture is ready: the card draws again (reads it in its draw)
+    val ready = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    fun keyOf(size: IntSize) = "${t.id}|${t.wallpaper}|$stamp|${base.value}|$fade|${size.width}x${size.height}|${screenWidth.toInt()}|${density.density}"
+    androidx.compose.runtime.LaunchedEffect(keyOf(cardSize)) {
+        try {
+            if (cardSize.width <= 0 || cardSize.height <= 0 || stamp < 0) return@LaunchedEffect
+            val key = keyOf(cardSize)
+            if (cardWallpapers.get(key) != null) return@LaunchedEffect
+            val picture = if (art == null) ChatWallpaper.themeThumbnail(t) ?: return@LaunchedEffect else null
+            val size = cardSize
+            val image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                renderCardWallpaper(size, density, base, art, picture, fade, screenWidth)
+            }
+            cardWallpapers.put(key, image)
+            ready.intValue++
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // OutOfMemoryError included: a plain card beats a crash
+        }
+    }
+    return this
+        .onSizeChanged { cardSize = it }
+        .drawBehind {
+            ready.intValue
+            try {
+                cardWallpapers.get(keyOf(IntSize(size.width.toInt(), size.height.toInt())))?.let { drawImage(it) }
+            } catch (_: Throwable) {
+                // nothing drawn: the theme's plain background shows
+            }
+        }
+}
+
+/**
+ * The one full-window wallpaper picture the whole app shares (the chat, the sidebar, the terminal, Settings, Notes,
+ * Private Space, the Network inspector, Files): drawn once on a background thread for the current theme / picture /
+ * window size, then everything only copies it. One picture for all of them (one each would hold ~10 MB apiece).
+ */
+private object PageWallpaperCache {
+    /** (what it was drawn for, the picture). */
+    @Volatile
+    var image: Pair<String, ImageBitmap>? = null
+    /** What [image] was drawn for, as Compose state: what shows it draws again (the chat switches to it) when it is set. */
+    val readyKey = androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** The app window's size, set by the chat ([themeWallpaper]): the size every user asks for. Zero until known. */
+    val areaSize = androidx.compose.runtime.mutableStateOf(IntSize.Zero)
+    private var pending: Pair<String, kotlinx.coroutines.Deferred<ImageBitmap?>>? = null
+    /** The key last asked for: only its drawing is kept (guarded by this object's lock). */
+    private var latest: String? = null
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    /** The picture for [key], drawn by [render] once however many pages ask at the same time; null when it failed. */
+    @Synchronized
+    fun request(key: String, render: () -> ImageBitmap): kotlinx.coroutines.Deferred<ImageBitmap?> {
+        latest = key
+        pending?.let { (k, d) -> if (k == key) return d }
+        val job = scope.async {
+            try {
+                val picture = render()
+                // kept only while it is still the one last asked for: a drawing for an older size or theme (the phone
+                // turned twice, quickly) that ends after a newer one must not replace it
+                val current = synchronized(this@PageWallpaperCache) {
+                    (latest == key).also { if (it) image = key to picture }
+                }
+                if (current) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        if (image?.first == key) readyKey.value = key
+                    }
+                }
+                picture.takeIf { current }
+            } catch (_: Throwable) {
+                // OutOfMemoryError included: the pages keep their plain background; the next page shown tries again
+                synchronized(this@PageWallpaperCache) { if (pending?.first == key) pending = null }
+                null
+            }
+        }
+        pending = key to job
+        return job
+    }
+
+    @Synchronized
+    fun trim() {
+        image = null
+        pending = null
+        // the chat goes back to drawing its own until the shared picture is drawn again (off the main thread)
+        readyKey.value = null
+    }
+}
+
+/** Lets the pages' shared wallpaper picture go (the app is low on memory); it is drawn again when a page shows. */
+fun trimPageWallpaper() = PageWallpaperCache.trim()
+
+/**
+ * The chat's wallpaper behind a whole page other than the chat (Notes, Private Space, the Network inspector, Files) and
+ * behind the sidebar, following Settings → Chat wallpaper (None: nothing). The page's own background and top bar then
+ * use [chatPartBackground] (see-through). [dense]: a page of small dense text (the Network inspector): the wallpaper is
+ * faded 45 % more toward the background, like the terminal's. One picture for all of them ([sharedWallpaper]).
+ */
+@Composable
+fun Modifier.pageWallpaper(dense: Boolean = false): Modifier =
+    if (!hasThemeWallpaper()) this else sharedWallpaper(MaterialTheme.colorScheme.background, if (dense) 0.55f else 1f)
+
+/** The shared wallpaper picture ([PageWallpaperCache]) on [paint], at [alpha] (below 1: faded toward [paint]). */
+@Composable
+private fun Modifier.sharedWallpaper(paint: Color, alpha: Float): Modifier = drawSharedWallpaper(paint, alpha, sharedWallpaperKey())
+
+/**
+ * What the shared picture is drawn for now (theme, picture, fade, window size), or null when there is nothing to draw
+ * (yet); has it drawn off the main thread when it isn't ready. The same choice as the chat's own wallpaper: the user's
+ * picture, else the theme's own picture, else its drawn art.
+ */
+@Composable
+private fun sharedWallpaperKey(): String? {
+    val theme = ThemeManager.current
+    val mode = ChatWallpaper.mode
+    val base = MaterialTheme.colorScheme.background
+    val text = MaterialTheme.colorScheme.onBackground
+    val user = ChatWallpaper.userImage
+    val own = ChatWallpaper.themeImageOf(theme)
+    val picture: WallpaperImage? = if (mode == ChatWallpaper.Mode.PICTURE && user != null) user else own
+    val image = picture?.let { if (ChatWallpaper.soften || it.sharp == null) it.soft else it.sharp }
+    val chosenFade = if (picture != null && picture === user) ChatWallpaper.fade else (theme.wallpaperFade ?: 0.5f)
+    val fade = if (picture != null) {
+        runCatching { min(0.95f, max(chosenFade, ChatWallpaper.minFade(picture, base, text, 7f))) }.getOrDefault(chosenFade)
+    } else 0f
+    val art = if (picture == null) artFor(theme) else null
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // the app window's size (from the chat); a window without the chat (the Network inspector on its own) its own
+    val published = PageWallpaperCache.areaSize.value
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val area = if (published.width > 0 && published.height > 0) published else window
+    val key = if ((image == null && art == null) || area.width <= 0 || area.height <= 0) null
+    else "${theme.id}|${theme.wallpaper}|$mode|${System.identityHashCode(image)}|$fade|${base.value}|${area.width}x${area.height}|${density.density}"
+    androidx.compose.runtime.LaunchedEffect(key) {
+        if (key == null || PageWallpaperCache.image?.first == key) return@LaunchedEffect
+        try {
+            PageWallpaperCache.request(key) { renderPageWallpaper(area, density, base, art, image, fade) }.await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
+    return key
+}
+
+/**
+ * [paint], then the shared picture drawn for [key] at [alpha] once it is ready (drawn again when it becomes ready). Always
+ * paints [paint] first, so a see-through page never shows what is under it. Any failure leaves the plain [paint]: it
+ * never takes the app down.
+ */
+private fun Modifier.drawSharedWallpaper(paint: Color, alpha: Float, key: String?): Modifier = drawBehind {
+    val ready = PageWallpaperCache.readyKey.value
+    drawRect(paint)
+    if (key == null || ready != key) return@drawBehind
+    try {
+        val img = PageWallpaperCache.image?.takeIf { it.first == key }?.second ?: return@drawBehind
+        // drawn at the window's size from the top left; only something bigger than the window scales it up
+        val s = max(1f, max(size.width / img.width, size.height / img.height))
+        drawImage(
+            img,
+            dstSize = IntSize((img.width * s).toInt(), (img.height * s).toInt()),
+            alpha = alpha,
+            filterQuality = FilterQuality.Low
+        )
+    } catch (_: Throwable) {
+        // nothing more drawn: the plain background shows
+    }
+}
+
+/** The pages' shared wallpaper as a finished picture of [size], drawn on the calling (background) thread. */
+private fun renderPageWallpaper(
+    size: IntSize,
+    density: androidx.compose.ui.unit.Density,
+    base: Color,
+    art: (DrawScope.() -> Unit)?,
+    picture: ImageBitmap?,
+    fade: Float
+): ImageBitmap {
+    val image = ImageBitmap(size.width, size.height)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+        density,
+        androidx.compose.ui.unit.LayoutDirection.Ltr,
+        androidx.compose.ui.graphics.Canvas(image),
+        Size(size.width.toFloat(), size.height.toFloat())
+    ) {
+        drawRect(base)
+        if (picture != null) pictureWallpaper(picture, base, fade) else art?.invoke(this)
+    }
+    return image
+}
+
+/** One card's wallpaper as a finished picture, drawn on the calling (background) thread. */
+private fun renderCardWallpaper(
+    size: IntSize,
+    density: androidx.compose.ui.unit.Density,
+    base: Color,
+    art: (DrawScope.() -> Unit)?,
+    picture: ImageBitmap?,
+    fade: Float,
+    screenWidth: Float
+): ImageBitmap {
+    val image = ImageBitmap(size.width, size.height)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+        density,
+        androidx.compose.ui.unit.LayoutDirection.Ltr,
+        androidx.compose.ui.graphics.Canvas(image),
+        Size(size.width.toFloat(), size.height.toFloat())
+    ) {
+        drawRect(base)
+        if (picture != null) {
+            pictureWallpaper(picture, base, fade)
+        } else if (art != null) {
+            // the art drawn for a screen-wide area of the card's shape, then scaled down to the card
+            val s = this.size.width / screenWidth
+            val own = drawContext.size
+            scale(s, s, pivot = Offset.Zero) {
+                drawContext.size = Size(screenWidth, own.height / s)
+                art()
+                drawContext.size = own
+            }
+        }
+    }
+    return image
 }
 
 /** The picture filling the area (cropped to it, centered), then the theme's background over it at [fade]. */

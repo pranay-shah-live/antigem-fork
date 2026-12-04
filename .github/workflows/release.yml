@@ -1,11 +1,14 @@
 name: Build & Publish Release
 
+# DEAD WORKFLOW: manual only, not part of the release path.
+#
+# This fork ships debug-variant builds only, published by debug.yml (see .github/BUILD_AND_SIGNING.md). Release builds
+# were dropped deliberately, so nothing here should run on a push. Do NOT restore the push trigger: the job has no
+# release keystore (no app/release.jks in the repo, no RELEASE_KEYSTORE_BASE64 secret), so it fails at
+# "Restore Keystore from Secret" after ~30 seconds and leaves the commit with a red run for no reason.
+#
+# Kept only as the starting point for the day a real release key exists. Until then it never runs automatically.
 on:
-  push:
-    branches:
-      - standalone
-    paths:
-      - 'version.json'
   workflow_dispatch:
 
 permissions:
@@ -69,22 +72,16 @@ jobs:
           echo "$CHANGELOG" >> $GITHUB_OUTPUT
           echo "EOF" >> $GITHUB_OUTPUT
 
-      # The APKs download the Network Interceptor engine of netcap/release.json's version from its own release,
-      # netcap-v<version>. This publishes it the first time (built here), or checks that netcap didn't change without
-      # a version bump, and writes the published files' SHA-256 into netcap/release.json for the APK build below.
-      - name: Publish or check the Network Interceptor engine
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NETCAP_REPO: ${{ github.repository }}
-        run: bash scripts/netcap_release/netcap_release.sh ci
-
       - name: Restore Keystore from Secret
         run: |
-          if [ -z "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
-            echo "Error: RELEASE_KEYSTORE_BASE64 secret is missing in GitHub repository settings."
+          if [ -f app/release.jks ]; then
+            echo "Using app/release.jks from the repository checkout."
+          elif [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app/release.jks
+          else
+            echo "Error: app/release.jks is absent and RELEASE_KEYSTORE_BASE64 is not configured."
             exit 1
           fi
-          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app/release.jks
 
       - name: Build Release APKs
         run: |
@@ -93,7 +90,7 @@ jobs:
 
       # R8 mapping of the arm64 APK, to decode its crash stack traces (retrace).
       - name: Save arm64 R8 mapping
-        run: zip -j "output/AntiGem-${{ steps.version.outputs.tag }}-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+        run: zip -j "output/AntiGem-Fork-${{ steps.version.outputs.tag }}-mapping.zip" app/build/outputs/mapping/release/mapping.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -157,20 +157,23 @@ object AndroidAutomation {
             elementId,
             "x" to prop("number", "Screen x in pixels, when no element_id"),
             "y" to prop("number", "Screen y in pixels, when no element_id"),
-            "long_press" to prop("boolean", "Long-press instead of tap")
+            "long_press" to prop("boolean", "Long-press instead of tap"),
+            "include_tree" to prop("boolean", "Append compact UI tree after action to avoid a separate android_get_ui_tree call")
         ))
         put(tool("android_type_text", "Type into a text field: the given element, or the focused field. Replaces its text unless append is true.",
             listOf("text"),
             "text" to prop("string", "Text to type"),
             elementId,
             "append" to prop("boolean", "Add to the existing text instead of replacing it"),
-            "submit" to prop("boolean", "Press the keyboard's enter/search/send action afterwards")
+            "submit" to prop("boolean", "Press the keyboard's enter/search/send action afterwards"),
+            "include_tree" to prop("boolean", "Append compact UI tree after action to avoid a separate android_get_ui_tree call")
         ))
         put(tool("android_scroll", "Scroll a list or page. direction is where to move the view: down shows content further down.",
             listOf("direction"),
             "direction" to prop("string", "Which way to scroll", listOf("up", "down", "left", "right")),
             elementId.first to prop("string", "Scrollable element (or a child of one) from the latest tree; omit to swipe across the middle of the screen"),
-            "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)")
+            "distance" to prop("number", "When swiping: fraction of the screen to move, 0.1-0.9 (default 0.5)"),
+            "include_tree" to prop("boolean", "Append compact UI tree after action to avoid a separate android_get_ui_tree call")
         ))
         put(tool("android_swipe", "Swipe from one point to another in screen pixels (drag, pull to refresh, sliders).",
             listOf("x1", "y1", "x2", "y2"),
@@ -293,6 +296,39 @@ object AndroidAutomation {
     private fun text(message: String) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
     private fun error(message: String) = text(message).put("isError", true)
     private fun staleElement(id: String) = error("Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
+
+    private suspend fun maybeWithTree(svc: AutomationAccessibilityService, args: JSONObject, result: JSONObject): JSONObject {
+        if (result.optBoolean("isError") || !args.optBoolean("include_tree", false)) return result
+        svc.awaitIdle()
+        val msg = result.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+        val tree = uiTree(svc, null, false, 150)
+        return text(if (msg.isBlank()) tree else "$msg\n\n$tree")
+    }
+
+    private suspend fun runSteps(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
+        val steps = args.optJSONArray("steps") ?: return error("Missing 'steps' array.")
+        val log = mutableListOf<String>()
+        for (i in 0 until steps.length()) {
+            val step = steps.optJSONObject(i) ?: return error("Step $i is not an object.")
+            val action = step.optString("action").lowercase()
+            val res = when (action) {
+                "launch" -> launchApp(context, step)
+                "wait" -> waitFor(svc, step)
+                "tap" -> tap(svc, step)
+                "type" -> typeText(svc, step)
+                "scroll" -> scroll(context, svc, step)
+                "back", "home" -> globalAction(svc, action)
+                else -> return error("Step $i: unknown action '$action'")
+            }
+            val msg = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+            if (res.optBoolean("isError")) return error("Step $i ($action) failed: $msg")
+            log.add("${i + 1}. $action: $msg")
+        }
+        val summary = log.joinToString("\n")
+        if (!args.optBoolean("include_tree", true)) return text(summary)
+        svc.awaitIdle()
+        return text("$summary\n\n${uiTree(svc, null, false, 150)}")
+    }
 
     // ---------------- calls ----------------
 
@@ -804,8 +840,8 @@ object AndroidAutomation {
 
     private fun openIntent(context: Context, args: JSONObject): JSONObject {
         val intent = Intent(args.optString("action").ifBlank { Intent.ACTION_VIEW })
-        args.optString("uri").ifBlank { null }?.let { intent.data = Uri.parse(it) }
-        args.optString("package").ifBlank { null }?.let { intent.setPackage(it) }
+        args.optString("uri").ifBlank { args.optString("url") }.ifBlank { null }?.let { intent.data = Uri.parse(it) }
+        args.optString("package").ifBlank { args.optString("package_name") }.ifBlank { null }?.let { intent.setPackage(it) }
         if (intent.action == Intent.ACTION_VIEW && intent.data == null) return error("ACTION_VIEW needs a uri.")
         return try {
             startActivityBestEffort(context, intent)

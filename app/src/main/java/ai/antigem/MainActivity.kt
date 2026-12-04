@@ -39,9 +39,7 @@ enum class AppViewMode {
     /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
     RUN,
     /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE,
-    /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
-    NETWORK
+    PRIVATE_SPACE
 } 
 
 class MainActivity : ComponentActivity() {
@@ -139,20 +137,21 @@ class MainActivity : ComponentActivity() {
         // temporary video / attachment / share copies left from earlier runs
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
         resetTerminalLauncherOnce()
-        // the Network Interceptor's on/off switch (its page, MCP presets and switcher item follow it)
-        ai.antigem.data.netcap.NetcapFeature.init(this)
+        ai.antigem.data.preferences.TerminalLauncherManager.restoreTerminalActivity(this)
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
         ai.antigem.data.jarvis.JarvisController.attach(application, chatViewModel)
         // Jarvis over other apps (Settings → Jarvis → Screen & look → Float over other apps)
         ai.antigem.ui.jarvis.JarvisFloating.attach(this)
+        // the pet over other apps (Settings → Pets → Outside AntiGem)
+        ai.antigem.ui.components.pet.PetFloating.attach(this, chatViewModel)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
+        // notifications and the in-app banner when a chat needs you or finishes (Settings → Agents)
+        ai.antigem.data.attention.AgentNotifier.start(application, chatViewModel)
         ai.antigem.data.memory.MemorySync.start(chatViewModel)
         ai.antigem.data.search.ChatSearchCache.start(chatViewModel)
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
-        // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
-        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         // Home-screen shortcuts and widgets: the chat / page / script they asked for (not again when recreated); the
         // chat list they show is kept up to date from here on
         if (savedInstanceState == null) ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
@@ -165,8 +164,14 @@ class MainActivity : ComponentActivity() {
         // of the app icon gets "Voice call"
         lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_START -> ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(true)
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(false)
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(true)
+                    ai.antigem.data.attention.AttentionHub.setAppVisible(true)
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(false)
+                    ai.antigem.data.attention.AttentionHub.setAppVisible(false)
+                }
                 else -> Unit
             }
         })
@@ -211,7 +216,6 @@ class MainActivity : ComponentActivity() {
                     "NOTES" -> AppViewMode.NOTES
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
-                    "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else AppViewMode.CHAT
                     else -> AppViewMode.CHAT
                 }
             }
@@ -265,31 +269,13 @@ class MainActivity : ComponentActivity() {
                             previousViewMode = currentViewMode
                             currentViewMode = AppViewMode.RUN
                         }
-
-                        "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
-                            previousViewMode = currentViewMode
-                            currentViewMode = AppViewMode.NETWORK
-                        }
                     }
                     chatViewModel.consumeRequestedViewMode()
                 }
             }
 
             val floatingSwitcherOrientation by chatViewModel.floatingSwitcherOrientation.collectAsState()
-            val savedSwitcherItems by chatViewModel.floatingSwitcherItems.collectAsState()
-            // the Network page shows in the switcher and the page overview only while the Network Interceptor is on
-            // (Settings → Network Interceptor) and its engine is on the phone
-            val networkActive by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
-            val floatingSwitcherItems = remember(savedSwitcherItems, networkActive) {
-                if (networkActive) savedSwitcherItems else savedSwitcherItems.filter { it != "network" }
-            }
-            LaunchedEffect(networkActive) {
-                // just turned on (and downloaded): the page joins the switcher once (the user can take it out again)
-                if (networkActive && ai.antigem.data.netcap.NetcapFeature.takeAddToSwitcher(this@MainActivity)) {
-                    val cur = chatViewModel.authPreferences.getFloatingSwitcherItemsSync()
-                    if ("network" !in cur) chatViewModel.setFloatingSwitcherItems(cur + "network")
-                }
-            }
+            val floatingSwitcherItems by chatViewModel.floatingSwitcherItems.collectAsState()
             val floatingSwitcherAutoCollapseSec by chatViewModel.floatingSwitcherAutoCollapseSec.collectAsState()
             val floatingSwitcherPosX by chatViewModel.floatingSwitcherPosX.collectAsState()
             val floatingSwitcherPosY by chatViewModel.floatingSwitcherPosY.collectAsState()
@@ -300,6 +286,9 @@ class MainActivity : ComponentActivity() {
                 .collectAsState(initial = switcherPrefs.getPageOverviewModeSync())
             val pageOverviewKeepScroll by switcherPrefs.pageOverviewKeepScroll
                 .collectAsState(initial = switcherPrefs.getPageOverviewKeepScrollSync())
+            // off: the pills only keep above the keyboard, not above the chat's input box (Settings → Appearance)
+            val switcherKeepAboveInput by switcherPrefs.floatingSwitcherKeepAboveInput
+                .collectAsState(initial = switcherPrefs.getFloatingSwitcherKeepAboveInputSync())
             val switcherTapOpensOverview = pageOverviewMode == "SWITCHER"
             val overviewPillEnabled = pageOverviewMode == "OWN_PILL"
             val floatingSwitcherScale by switcherPrefs.floatingSwitcherScale
@@ -328,6 +317,8 @@ class MainActivity : ComponentActivity() {
             var appUpdateCheckDone by remember { mutableStateOf(false) }
             // beta updates turned off by themselves with this stable version: told once, after the app's update dialog
             var showBetaOffNotice by remember { mutableStateOf(ai.antigem.data.updater.BetaUpdates.offNoticeDue(this@MainActivity)) }
+            // the settings file was found damaged and rebuilt (AuthPreferences.rebuildSettings): told once, after the update notices
+            val settingsResetNotice by ai.antigem.data.preferences.AuthPreferences.settingsResetNotice.collectAsState()
 
             LaunchedEffect(Unit) {
                 updateManager.checkForUpdates().onSuccess { info ->
@@ -728,94 +719,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                // Network Interceptor page: composed once opened, then kept (the list, filters and scroll stay); the
-                                // capture bubble and the capture notification open it
-                                var hasEverOpenedNetwork by remember { mutableStateOf(false) }
-                                // switched off: the page goes away (back to the chat if it was showing)
-                                LaunchedEffect(networkActive) {
-                                    if (!networkActive) {
-                                        if (currentViewMode == AppViewMode.NETWORK) {
-                                            currentViewMode = if (previousViewMode == AppViewMode.NETWORK) AppViewMode.CHAT else previousViewMode
-                                        }
-                                        hasEverOpenedNetwork = false
-                                    }
-                                }
-                                if (currentViewMode == AppViewMode.NETWORK && networkActive) hasEverOpenedNetwork = true
-                                val networkPageWanted by ai.antigem.ui.netcap.NetFloating.pageWanted.collectAsState()
-                                LaunchedEffect(networkPageWanted) {
-                                    if (networkPageWanted) {
-                                        if (currentViewMode != AppViewMode.NETWORK && networkActive) {
-                                            previousViewMode = currentViewMode
-                                            currentViewMode = AppViewMode.NETWORK
-                                        }
-                                        ai.antigem.ui.netcap.NetFloating.pageShown()
-                                    }
-                                }
-                                val networkScope = rememberCoroutineScope()
-                                val openNetworkFileInIde: (String) -> Unit = { path ->
-                                    networkScope.launch {
-                                        val f = java.io.File(path)
-                                        val textual = f.extension.lowercase() in setOf("json", "txt", "html", "xml", "js", "css", "http", "md", "csv", "svg")
-                                        when (val r = ai.antigem.data.files.IdeFileLauncher.openLocal(path, f.name, f.length(), textual)) {
-                                            is ai.antigem.data.files.IdeFileLauncher.Outcome.Opened -> {
-                                                previousViewMode = currentViewMode
-                                                currentViewMode = AppViewMode.IDE
-                                            }
-                                            is ai.antigem.data.files.IdeFileLauncher.Outcome.Failed -> showToast(r.message)
-                                            is ai.antigem.data.files.IdeFileLauncher.Outcome.NeedsConfirm -> showToast(ai.antigem.i18n.L.netcap.ui.notTextFile)
-                                        }
-                                    }
-                                }
-                                val askAiFromNetwork: (String) -> Unit = { text ->
-                                    ai.antigem.data.run.RunPanel.chatHandoff.value = text
-                                    previousViewMode = currentViewMode
-                                    currentViewMode = AppViewMode.CHAT
-                                }
-                                // Settings lives on the chat screen: show the chat first (else it opens behind this page)
-                                val openNetworkSettings: (Boolean) -> Unit = { cert ->
-                                    if (cert) ai.antigem.ui.netcap.NetSettingsJump.toCert()
-                                    previousViewMode = currentViewMode
-                                    currentViewMode = AppViewMode.CHAT
-                                    chatViewModel.requestSettingsSection("NETWORK_INTERCEPTOR")
-                                }
-                                // the separate Interceptor window asks for the IDE, the chat or Settings here
-                                val handoff by ai.antigem.ui.netcap.NetHandoff.req.collectAsState()
-                                LaunchedEffect(handoff) {
-                                    when (val h = handoff ?: return@LaunchedEffect) {
-                                        is ai.antigem.ui.netcap.NetHandoff.Req.Ide -> openNetworkFileInIde(h.path)
-                                        is ai.antigem.ui.netcap.NetHandoff.Req.AskAi -> askAiFromNetwork(h.text)
-                                        is ai.antigem.ui.netcap.NetHandoff.Req.Settings -> openNetworkSettings(h.cert)
-                                    }
-                                    ai.antigem.ui.netcap.NetHandoff.consume()
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            val isVisible = currentViewMode == AppViewMode.NETWORK
-                                            alpha = if (isVisible) 1f else 0f
-                                            translationX = if (isVisible) 0f else 20000f
-                                        }
-                                        .pageSnapshotSource(AppViewMode.NETWORK, pageOverviewInUse)
-                                        .hiddenWhileOffscreen(currentViewMode == AppViewMode.NETWORK)
-                                ) {
-                                    if (hasEverOpenedNetwork) {
-                                        ai.antigem.ui.netcap.NetworkScreen(
-                                            isVisible = currentViewMode == AppViewMode.NETWORK,
-                                            onClose = {
-                                                currentViewMode =
-                                                    if (previousViewMode == AppViewMode.NETWORK) AppViewMode.CHAT else previousViewMode
-                                            },
-                                            onOpenInIde = openNetworkFileInIde,
-                                            onAskAi = askAiFromNetwork,
-                                            onOpenSettings = openNetworkSettings,
-                                            onMinimize = { explicit ->
-                                                ai.antigem.ui.netcap.NetFloating.minimize(this@MainActivity, ai.antigem.ui.netcap.NetHostKind.MAIN, explicit)
-                                            }
-                                        )
-                                    }
-                                }
-
                                 // Private Space (passwords, keys, private notes): composed only while it is the page shown, so nothing of
                                 // it exists off screen, and never pictured for the page overview (PageSnapshots skips it)
                                 if (currentViewMode == AppViewMode.PRIVATE_SPACE) {
@@ -899,7 +802,6 @@ class MainActivity : ComponentActivity() {
                                         "files" -> AppViewMode.FILES
                                         "run" -> AppViewMode.RUN
                                         "private" -> AppViewMode.PRIVATE_SPACE
-                                        "network" -> AppViewMode.NETWORK
                                         else -> null
                                     }
                                     when {
@@ -941,7 +843,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenOverview = togglePageOverview,
                                     // the chat stays composed (moved off-screen) under other screens: use it only when shown
                                     bottomAreaTopPx = {
-                                        if (currentViewMode == AppViewMode.CHAT) chatBottomAreaTop.value else null
+                                        if (currentViewMode == AppViewMode.CHAT && switcherKeepAboveInput) chatBottomAreaTop.value else null
                                     },
                                     onNavigateToChat = {
                                         previousViewMode = currentViewMode
@@ -972,10 +874,6 @@ class MainActivity : ComponentActivity() {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.PRIVATE_SPACE
                                     },
-                                    onNavigateToNetwork = {
-                                        previousViewMode = currentViewMode
-                                        currentViewMode = AppViewMode.NETWORK
-                                    },
                                     onNavigateBack = switcherNavigateBack,
                                     onPositionSaved = { x, y ->
                                         chatViewModel.saveFloatingSwitcherPosition(x, y)
@@ -997,7 +895,7 @@ class MainActivity : ComponentActivity() {
                                         tapOpensOverview = true,
                                         onOpenOverview = togglePageOverview,
                                         bottomAreaTopPx = {
-                                            if (currentViewMode == AppViewMode.CHAT) chatBottomAreaTop.value else null
+                                            if (currentViewMode == AppViewMode.CHAT && switcherKeepAboveInput) chatBottomAreaTop.value else null
                                         },
                                         // it never opens the icon panel
                                         onNavigateToChat = {},
@@ -1098,6 +996,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
 
+                                // another chat needs you or has finished: a small banner at the top
+                                ai.antigem.ui.attention.AttentionBanner()
+
                                 // Global Network Inspector Dialog
                                 if (showNetworkInspectorDialog) {
                                     ai.antigem.ui.components.NetworkInspectorDialog(
@@ -1121,8 +1022,15 @@ class MainActivity : ComponentActivity() {
                                     })
                                 }
 
+                                // The settings file was damaged and rebuilt (once, after the update notices)
+                                if (settingsResetNotice && appUpdateCheckDone && pendingUpdateInfo == null && !showBetaOffNotice) {
+                                    ai.antigem.ui.components.SettingsResetNoticeDialog(onDismiss = {
+                                        chatViewModel.authPreferences.dismissSettingsResetNotice()
+                                    })
+                                }
+
                                 // A newer version of the community language on screen (never together with the app's)
-                                if (languageUpdateTurn && pendingUpdateInfo == null && !showBetaOffNotice) languageUpdateOffer?.let { offer ->
+                                if (languageUpdateTurn && pendingUpdateInfo == null && !showBetaOffNotice && !settingsResetNotice) languageUpdateOffer?.let { offer ->
                                     ai.antigem.ui.updater.LanguageUpdateDialog(
                                         offer = offer,
                                         onNotNow = { ai.antigem.i18n.LanguageUpdateCheck.notNow(this@MainActivity) },
@@ -1133,7 +1041,7 @@ class MainActivity : ComponentActivity() {
                                 // Themes with a wallpaper are new: told once, the last of the start-up notices, only when no other
                                 // dialog is open (it waits a moment, then shows the wallpaper themes of the side on screen)
                                 ai.antigem.ui.settings.WallpaperThemesIntro(
-                                    free = appUpdateCheckDone && pendingUpdateInfo == null && !showBetaOffNotice &&
+                                    free = appUpdateCheckDone && pendingUpdateInfo == null && !showBetaOffNotice && !settingsResetNotice &&
                                         languageUpdateOffer == null && !showNetworkInspectorDialog && !showSwitcherToolsInstall &&
                                         incomingFiles == null
                                 )
@@ -1179,8 +1087,6 @@ class MainActivity : ComponentActivity() {
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
-        // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
-        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
     }
 

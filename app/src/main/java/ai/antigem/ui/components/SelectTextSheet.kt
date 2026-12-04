@@ -15,9 +15,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +38,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipboardManager as ComposeClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -55,12 +68,58 @@ fun SelectTextSheet(
     content: String,
     title: String = L.components.selectText.selectText,
     plainText: Boolean = false,
+    onQuote: ((String) -> Unit)? = null,
     // last, so a trailing lambda (MessageBubble) still lands here
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var markdown by rememberSaveable { mutableStateOf(false) }
     val blocks = remember(content, plainText) { if (plainText) emptyList<MarkdownBlock>() else parseMarkdownBlocks(content) }
+    var mdFieldValue by remember(content) { mutableStateOf(TextFieldValue(content)) }
+
+    val baseToolbar = LocalTextToolbar.current
+    val baseClipboard = LocalClipboardManager.current
+    var latestCopyAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var interceptNextCopy by remember { mutableStateOf(false) }
+
+    val delegatingToolbar = remember(baseToolbar) {
+        object : TextToolbar {
+            override val status: TextToolbarStatus get() = baseToolbar.status
+            override fun hide() {
+                latestCopyAction = null
+                baseToolbar.hide()
+            }
+            override fun showMenu(
+                rect: Rect,
+                onCopyRequested: (() -> Unit)?,
+                onPasteRequested: (() -> Unit)?,
+                onCutRequested: (() -> Unit)?,
+                onSelectAllRequested: (() -> Unit)?
+            ) {
+                latestCopyAction = onCopyRequested
+                baseToolbar.showMenu(rect, onCopyRequested, onPasteRequested, onCutRequested, onSelectAllRequested)
+            }
+        }
+    }
+
+    val interceptingClipboard = remember(baseClipboard) {
+        object : ComposeClipboardManager {
+            override fun getText(): AnnotatedString? = baseClipboard.getText()
+            override fun setText(annotatedString: AnnotatedString) {
+                if (interceptNextCopy) {
+                    interceptNextCopy = false
+                    val selected = annotatedString.text.trim()
+                    if (selected.isNotEmpty() && onQuote != null) {
+                        onQuote(selected)
+                        onDismiss()
+                    }
+                } else {
+                    baseClipboard.setText(annotatedString)
+                }
+            }
+            override fun hasText(): Boolean = baseClipboard.hasText()
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -71,6 +130,34 @@ fun SelectTextSheet(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, L.common.close) }
                     Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (onQuote != null) {
+                        IconButton(onClick = {
+                            if (markdown) {
+                                val sel = mdFieldValue.selection
+                                val toQuote = if (!sel.collapsed) {
+                                    content.substring(sel.min, sel.max).trim()
+                                } else {
+                                    content.trim()
+                                }
+                                if (toQuote.isNotEmpty()) {
+                                    onQuote(toQuote)
+                                    onDismiss()
+                                }
+                            } else {
+                                val copyAction = latestCopyAction
+                                if (copyAction != null && baseToolbar.status == TextToolbarStatus.Shown) {
+                                    interceptNextCopy = true
+                                    copyAction.invoke()
+                                } else {
+                                    val toQuote = content.trim()
+                                    if (toQuote.isNotEmpty()) {
+                                        onQuote(toQuote)
+                                        onDismiss()
+                                    }
+                                }
+                            }
+                        }) { Icon(Icons.Outlined.FormatQuote, "Quote") }
+                    }
                     IconButton(onClick = {
                         if (SafeClipboard.copy(context, if (plainText) title else "Copied Response", content)) Toast.makeText(context, if (plainText) L.common.copied else L.components.selectText.copiedResponse, Toast.LENGTH_SHORT).show()
                     }) { Icon(Icons.Outlined.ContentCopy, L.components.selectText.copyAll) }
@@ -83,17 +170,38 @@ fun SelectTextSheet(
                 }
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                SelectionContainer(Modifier.weight(1f)) {
+                CompositionLocalProvider(
+                    LocalTextToolbar provides delegatingToolbar,
+                    LocalClipboardManager provides interceptingClipboard
+                ) {
+                    SelectionContainer(Modifier.weight(1f)) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        if (markdown || plainText) {
+                        if (markdown) {
+                            BasicTextField(
+                                value = mdFieldValue,
+                                onValueChange = { updated ->
+                                    mdFieldValue = if (updated.text == content) updated else mdFieldValue.copy(selection = updated.selection)
+                                },
+                                readOnly = true,
+                                textStyle = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else if (plainText) {
                             Text(content, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
                         } else {
                             blocks.forEach { block -> SelectableBlock(block) }
                         }
                     }
+                }
                 }
             }
         }
