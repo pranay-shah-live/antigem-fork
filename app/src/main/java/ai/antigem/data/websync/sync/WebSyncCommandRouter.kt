@@ -133,14 +133,14 @@ class WebSyncCommandRouter(
                         "sandbox" -> {
                             val enabled = value.equals("on", ignoreCase = true) || value.equals("true", ignoreCase = true)
                             scope.launch {
-                                settingsRegistry.applySetting("command_sandbox_enabled", enabled)
+                                settingsRegistry.updateSetting("command_sandbox_enabled", enabled)
                                 onSettingsChanged()
                             }
                             WebSyncServer.CommandResult(true)
                         }
                         "auto_exec", "permission_mode" -> {
                             scope.launch {
-                                settingsRegistry.applySetting("command_auto_execution_policy", value)
+                                settingsRegistry.updateSetting("command_auto_execution_policy", value)
                                 onSettingsChanged()
                             }
                             WebSyncServer.CommandResult(true)
@@ -379,7 +379,7 @@ class WebSyncCommandRouter(
                     if (path.isBlank() || id.isBlank()) {
                         return WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
                     }
-                    scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, id) }
+                    scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, listOf(id)) }
                     WebSyncServer.CommandResult(true)
                 }
                 "checkpoint_action" -> {
@@ -393,7 +393,7 @@ class WebSyncCommandRouter(
                             WebSyncServer.CommandResult(true)
                         } else WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
                         "delete" -> if (path.isNotBlank() && id.isNotBlank()) {
-                            scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, id) }
+                            scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, listOf(id)) }
                             WebSyncServer.CommandResult(true)
                         } else WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
                         else -> WebSyncServer.CommandResult(false, "Unsupported checkpoint op: $op")

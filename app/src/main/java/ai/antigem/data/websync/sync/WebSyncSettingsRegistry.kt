@@ -228,7 +228,8 @@ class WebSyncSettingsRegistry(context: Context) {
             step = 4096.0,
             read = { it.contextWindowLimit.first() },
             write = { prefs, v ->
-                val num = asDouble(v)?.toInt()?.coerceIn(4096, 1000000) ?: return@SettingDescriptor false
+                val num = ((v as? Number)?.toInt() ?: v.toString().toIntOrNull())?.coerceIn(4096, 1000000)
+                    ?: return@SettingDescriptor false
                 prefs.setContextWindowLimit(num); true
             }
         ),
@@ -238,7 +239,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Gemmy Pet",
             description = "Show the interactive Gemmy companion in the UI",
             type = SettingType.BOOLEAN,
-            read = { it.gemmyEnabled.first() },
+            read = { it.isGemmyEnabled.first() },
             write = { prefs, v -> prefs.setGemmyEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -256,18 +257,8 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Local Tools",
             description = "Enable on-device local tools and binaries",
             type = SettingType.BOOLEAN,
-            read = { it.localToolsEnabled.first() },
+            read = { it.isLocalToolsEnabled.first() },
             write = { prefs, v -> prefs.setLocalToolsEnabled(asBool(v)); true }
-        ),
-        SettingDescriptor(
-            key = "environment_type",
-            category = "Environment & Device",
-            title = "Linux Environment",
-            description = "Container environment used for agent execution",
-            type = SettingType.ENUM,
-            options = listOf("PROOT", "CHROOT", "TERMUX"),
-            read = { it.environmentType.first() },
-            write = { prefs, v -> prefs.setEnvironmentType(v.toString()); true }
         ),
         SettingDescriptor(
             key = "terminal_launcher_enabled",
@@ -275,7 +266,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Terminal Launcher",
             description = "Show quick terminal launcher in the app",
             type = SettingType.BOOLEAN,
-            read = { it.terminalLauncherEnabled.first() },
+            read = { it.isTerminalLauncherEnabled.first() },
             write = { prefs, v -> prefs.setTerminalLauncherEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
