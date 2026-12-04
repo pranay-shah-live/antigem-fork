@@ -574,6 +574,21 @@ export class WebSyncBridge {
       case 'retryConnections':
         this.connect();
         break;
+      case 'checkpoint':
+        this.sendCmd('checkpoint_action', { reqId: msg.reqId, request: msg.request });
+        break;
+      case 'memoryRequest':
+        this.sendCmd('memory_request', { reqId: msg.reqId, op: msg.op, body: msg.body });
+        break;
+      case 'automationsWatch':
+        this.sendCmd('automations_watch', { open: msg.open });
+        break;
+      case 'automationAction':
+        this.sendCmd('automation_action', { action: msg.action, id: msg.id ?? null, data: msg.data ?? null });
+        break;
+      case 'jarvisAction':
+        this.sendCmd('jarvis_action', msg as unknown as Record<string, unknown>);
+        break;
       case 'requestSettings':
         this.settingsOpen = true;
         this.currentSettingsPage = msg.page || 'root';

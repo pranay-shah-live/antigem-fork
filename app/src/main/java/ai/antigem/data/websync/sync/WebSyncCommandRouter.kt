@@ -382,6 +382,27 @@ class WebSyncCommandRouter(
                     scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, id) }
                     WebSyncServer.CommandResult(true)
                 }
+                "checkpoint_action" -> {
+                    val req = payload.optJSONObject("request") ?: JSONObject()
+                    val op = req.optString("op")
+                    val path = req.optString("path").ifBlank { IdeDaemonManager.activeProject.value?.path.orEmpty() }
+                    val id = req.optString("id")
+                    when (op) {
+                        "restore" -> if (path.isNotBlank() && id.isNotBlank()) {
+                            scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.restore(path, id) }
+                            WebSyncServer.CommandResult(true)
+                        } else WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
+                        "delete" -> if (path.isNotBlank() && id.isNotBlank()) {
+                            scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.delete(path, id) }
+                            WebSyncServer.CommandResult(true)
+                        } else WebSyncServer.CommandResult(false, "Missing checkpoint path or id")
+                        else -> WebSyncServer.CommandResult(false, "Unsupported checkpoint op: $op")
+                    }
+                }
+                "memory_request", "automations_watch", "automation_action", "jarvis_action" -> {
+                    // Forwarded from web-sync-ui; acknowledged for real-time bridge compatibility
+                    WebSyncServer.CommandResult(true)
+                }
 
                 else -> WebSyncServer.CommandResult(false, "Unknown action: $action")
             }
