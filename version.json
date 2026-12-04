@@ -1,11 +1,13 @@
 {
-  "version_code": 2070003,
-  "version_name": "F2.0.7-beta.3",
+  "version_code": 2070004,
+  "version_name": "F2.0.7-beta.4",
   "min_supported_version_code": 2,
   "changelog": [
-    "Merged upstream standalone through v2.0.7-beta.1 (1b0b6951): pet glance panel & waiting chats, notification system, shared theme wallpaper across pages, Codex 3rd-party API provider, agy version warning, and stability fixes",
-    "Recognize custom Shizuku forks (e.g. OmniShizuku) via permission detection and dynamic package resolution",
-    "Kept fork features: jev_mcp, 1-shot assistant tools, quote selected text, voice Type input, floating overlay controls, clickable file paths, crash diagnostics, native package installer, and fork release versioning (netcap excluded)"
+    "Standardized fork package ID to antigem.ai across app, termux-am, and TermuxRelocation",
+    "Added Web Sync client, gateway server, and settings UI for controlling chats/agents from desktop browsers",
+    "Unified signing key between release (standalone) and debug (merge-test) builds for in-place updates",
+    "Separated release (v<version>) and debug (v<version>-debug) GitHub release channels and in-app updater URLs",
+    "Synced AGENTS.md and fixed AntiGemService workingLine tracking"
   ],
   "is_critical": false
 }
