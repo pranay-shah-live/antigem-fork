@@ -308,6 +308,36 @@ export class WebSyncBridge {
             this.emit({ type: 'toast', level: p.level || 'info', message: String(p.message) });
           }
           break;
+        case 'agents':
+          if (Array.isArray(p.agents)) {
+            this.emit({ type: 'agents', agents: p.agents as AgentStatus[] });
+          }
+          break;
+        case 'checkpoints':
+          this.emit({
+            type: 'checkpoints',
+            conversationId: String(p.conversationId || ''),
+            project: p.project ?? null,
+            byMessage: p.byMessage || {},
+          });
+          break;
+        case 'jarvis':
+          this.emit({ type: 'jarvis', state: p.state || p, full: Boolean(p.full) });
+          break;
+        case 'automations':
+          if (Array.isArray(p.automations)) {
+            this.emit({ type: 'automationsState', automations: p.automations });
+          }
+          break;
+        case 'memory':
+          this.emit({
+            type: 'memoryResult',
+            reqId: String(p.reqId || ''),
+            applied: p.applied ?? null,
+            enabled: Boolean(p.enabled),
+            error: p.error ?? null,
+          });
+          break;
       }
       return;
     }
