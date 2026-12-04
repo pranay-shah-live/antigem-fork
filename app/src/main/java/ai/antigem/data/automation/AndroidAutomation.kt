@@ -51,13 +51,15 @@ object AndroidAutomation {
 
     const val INSTRUCTIONS = "Controls this Android phone and personal-assistant actions. " +
         "PREFER 1-shot assistant/API tools first instead of shell (`run_command`, `rish`, `android_adb_shell`) or UI-tapping loops: " +
+        "NEVER run `adb shell` via `run_command` — use `android_*` MCP tools directly. " +
         "use android_get_schedule for calendar events, android_play_media for music/playback, android_call_contact + android_call_control for calls, " +
         "android_set_alarm / android_set_timer for alarms and timers, android_open_camera for camera, " +
-        "android_get_notifications / android_reply_notification for WhatsApp/Gmail/app notifications, " +
+        "android_get_notifications / android_reply_notification for WhatsApp/Gmail/app notifications (batch-triage 5+ items with `jev_batch` / `jev_ask`), " +
         "android_launch_app / android_open_intent / android_list_apps for apps and deep links, and android_get_device_info / android_get_status for phone state. " +
         "All of these non-UI tools work even when the Accessibility service is off. " +
-        "Only when no 1-shot tool covers the task: look at the screen with android_get_ui_tree (or android_screenshot) and act with android_tap / android_type_text / android_scroll " +
-        "(ids are only valid for the latest tree), or use android_adb_shell (runs via ADB, Shizuku or root). " +
+        "Only when no 1-shot tool covers the task: prefer `android_get_ui_tree(format='compact')` + `android_tap(element_id)` / `android_type_text` / `android_scroll` " +
+        "over `android_screenshot` + raw coordinates (ids are only valid for the latest tree; use screenshots only for unlabelled canvases/WebViews). " +
+        "VERIFICATION: NEVER mark a UI action (Play, Update, Send) complete without verifying the resulting state on screen or via audio/status. " +
         "SAFETY: For android_call_contact, ALWAYS look up the contact first (confirm=false) and confirm the recipient with the user before calling with confirm=true. " +
         "Ask the user before anything destructive or outward-facing: replying to notifications (android_reply_notification), uninstalling, deleting, sending messages, payments, changing security settings. " +
         "If a tool reports a missing permission, Notification access, Accessibility service, or shell access, tell the user exactly what to grant and stop."
@@ -247,6 +249,11 @@ object AndroidAutomation {
             "number" to prop("string", "Exact phone number to call when confirming a specific number from multiple matches"),
             "confirm" to prop("boolean", "Must be true to actually place the call via ACTION_CALL; false/omitted only looks up and confirms")
         ))
+        put(tool("android_run_steps", "Execute multiple UI/app steps in one call (launch, wait, tap, type, scroll, back, home) to avoid multi-turn round-trips.",
+            listOf("steps"),
+            "steps" to prop("array", "List of step objects, each with 'action' (launch|wait|tap|type|scroll|back|home) and its parameters"),
+            "include_tree" to prop("boolean", "Append compact UI tree after the final step (default true)")
+        ))
         put(tool("android_call_control",
             "Toggle speakerphone or microphone mute during a call using AudioManager.",
             emptyList(),
@@ -340,36 +347,36 @@ object AndroidAutomation {
     private val allowedWhilePrivateSpace = setOf("android_get_status", "android_get_device_info", "android_version", "android_list_apps")
 
     suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
-        notReadyMessage(context)?.let { return error(it) }
         // AntiGem's Private Space on screen (on its own or beside another app): tools may not read, picture or work the screen
         if (name !in allowedWhilePrivateSpace && ai.antigem.data.privatespace.PrivateSpace.pageOpen) {
             return error("AntiGem's Private Space is open on screen (maybe beside another app). While it is visible, phone-control tools can't read, capture or control the screen or run shell commands. Ask the user to leave the Private Space page first.")
         }
         return runCatching {
             when (name) {
-                 "android_get_status" -> status(context)
-                 "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-                 "android_get_ui_tree" -> withAccessibility(context) { svc ->
-                     text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000)))
-                 }
-                 "android_screenshot" -> screenshot(context, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
-                 "android_tap" -> withAccessibility(context) { svc -> tap(svc, args) }
-                 "android_type_text" -> withAccessibility(context) { svc -> typeText(svc, args) }
-                 "android_scroll" -> withAccessibility(context) { svc -> scroll(context, svc, args) }
-                 "android_swipe" -> withAccessibility(context) { svc ->
-                     val path = Path().apply {
-                         moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
-                         lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
-                     }
-                     if (!svc.gesture(path, args.optLong("duration_ms", 300))) return@withAccessibility error("The swipe was cancelled (the screen may be off or locked).")
-                     svc.awaitIdle()
-                     text("Swiped. ${foreground(svc)}")
-                 }
-                 "android_global_action" -> withAccessibility(context) { svc -> globalAction(svc, args.getString("action")) }
+                "android_get_status" -> status(context)
+                "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
+                "android_get_ui_tree" -> withAccessibility(context) { svc ->
+                    text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000)))
+                }
+                "android_screenshot" -> screenshot(context, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100))
+                "android_tap" -> withAccessibility(context) { svc -> maybeWithTree(svc, args, tap(svc, args)) }
+                "android_type_text" -> withAccessibility(context) { svc -> maybeWithTree(svc, args, typeText(svc, args)) }
+                "android_scroll" -> withAccessibility(context) { svc -> maybeWithTree(svc, args, scroll(context, svc, args)) }
+                "android_swipe" -> withAccessibility(context) { svc ->
+                    val path = Path().apply {
+                        moveTo(args.getDouble("x1").toFloat(), args.getDouble("y1").toFloat())
+                        lineTo(args.getDouble("x2").toFloat(), args.getDouble("y2").toFloat())
+                    }
+                    if (!svc.gesture(path, args.optLong("duration_ms", 300))) return@withAccessibility error("The swipe was cancelled (the screen may be off or locked).")
+                    svc.awaitIdle()
+                    text("Swiped. ${foreground(svc)}")
+                }
+                "android_global_action" -> withAccessibility(context) { svc -> globalAction(svc, args.getString("action")) }
                 "android_list_apps" -> listApps(context, args.optString("filter"))
                 "android_launch_app" -> launchApp(context, args)
                 "android_open_intent" -> openIntent(context, args)
                 "android_wait_for" -> withAccessibility(context) { svc -> waitFor(svc, args) }
+                "android_run_steps" -> withAccessibility(context) { svc -> runSteps(context, svc, args) }
                 "android_press_key" -> pressKey(context, args.getString("key"))
                 "android_install_apk" -> withShell {
                     val out = DeviceAccess.installApk(args.getString("path")).output.trim()
@@ -826,12 +833,14 @@ object AndroidAutomation {
 
     private fun launchApp(context: Context, args: JSONObject): JSONObject {
         val name = args.optString("name").trim()
-        val pkg = args.optString("package").trim().ifBlank {
-            if (name.isBlank()) return error("Give package or name.")
-            val apps = launchableApps(context)
-            (apps.firstOrNull { it.first.equals(name, true) } ?: apps.firstOrNull { it.first.contains(name, true) })?.second
-                ?: return error("No app called \"$name\". Use android_list_apps to see what's installed.")
-        }
+        val pkg = args.optString("package").trim()
+            .ifBlank { args.optString("package_name").trim() }
+            .ifBlank {
+                if (name.isBlank()) return error("Give package or name.")
+                val apps = launchableApps(context)
+                (apps.firstOrNull { it.first.equals(name, true) } ?: apps.firstOrNull { it.first.contains(name, true) })?.second
+                    ?: return error("No app called \"$name\". Use android_list_apps to see what's installed.")
+            }
         val intent = context.packageManager.getLaunchIntentForPackage(pkg)
             ?: return error("$pkg isn't installed or can't be opened.")
         startActivityBestEffort(context, intent)
@@ -1016,7 +1025,32 @@ object AndroidAutomation {
         }.toString(2))
     }
 
-    private fun playMedia(context: Context, args: JSONObject): JSONObject {
+    private suspend fun resolveYouTubeVideoId(query: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val url = java.net.URL("https://www.youtube.com/results?search_query=${Uri.encode(query)}")
+                val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+                }
+                val html = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                Regex(""""videoId":"([a-zA-Z0-9_-]{11})"""").find(html)?.groupValues?.getOrNull(1)
+            }.getOrNull()
+        }
+
+    private suspend fun awaitPlaybackActive(context: Context, timeoutMs: Long = 1800L): Boolean {
+        val am = context.getSystemService(AudioManager::class.java)
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (am.isMusicActive) return true
+            delay(300)
+        }
+        return am.isMusicActive
+    }
+
+    private suspend fun playMedia(context: Context, args: JSONObject): JSONObject {
         val query = args.optString("query").trim()
         val rawAction = args.optString("action").trim().lowercase()
         val action = rawAction.ifBlank { if (query.isNotEmpty()) "search_play" else "toggle" }
@@ -1025,7 +1059,7 @@ object AndroidAutomation {
             if (query.isEmpty()) return error("search_play requires a non-empty query.")
             val pm = context.packageManager
             val preferred = listOfNotNull(
-                args.optString("package").trim().ifBlank { null },
+                args.optString("package").trim().ifBlank { args.optString("package_name").trim() }.ifBlank { null },
                 "app.morphe.android.apps.youtube.music",
                 "com.google.android.apps.youtube.music",
                 "com.spotify.music"
@@ -1034,6 +1068,22 @@ object AndroidAutomation {
                 runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
             }
             if (installedTarget != null) {
+                if (installedTarget.contains("youtube.music")) {
+                    val videoId = resolveYouTubeVideoId(query)
+                    if (videoId != null) {
+                        val watchIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=$videoId"))
+                            .setPackage(installedTarget)
+                        if (pm.resolveActivity(watchIntent, 0) != null) {
+                            startActivityBestEffort(context, watchIntent)
+                            val active = awaitPlaybackActive(context)
+                            return if (active) {
+                                text("Playing \"$query\" ($videoId) in $installedTarget (verified audio active).")
+                            } else {
+                                text("Opened \"$query\" ($videoId) in $installedTarget, but audio playback did not auto-start. Use android_get_ui_tree to tap Play if needed.")
+                            }
+                        }
+                    }
+                }
                 val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
                     putExtra(SearchManager.QUERY, query)
                     putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
@@ -1041,7 +1091,12 @@ object AndroidAutomation {
                 }
                 if (pm.resolveActivity(playIntent, 0) != null) {
                     startActivityBestEffort(context, playIntent)
-                    return text("Playing \"$query\" in $installedTarget.")
+                    val active = awaitPlaybackActive(context)
+                    return if (active) {
+                        text("Playing \"$query\" in $installedTarget (verified audio active).")
+                    } else {
+                        text("Opened $installedTarget for \"$query\", but audio playback did not auto-start. Use android_get_ui_tree to search and tap Play.")
+                    }
                 }
                 val fallbackUri = when {
                     installedTarget.contains("youtube.music") ->
@@ -1054,7 +1109,7 @@ object AndroidAutomation {
                     val uriIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUri)).setPackage(installedTarget)
                     if (pm.resolveActivity(uriIntent, 0) != null) {
                         startActivityBestEffort(context, uriIntent)
-                        return text("Opened search for \"$query\" in $installedTarget.")
+                        return text("Opened search for \"$query\" in $installedTarget (tap a track to play).")
                     }
                 }
             }
@@ -1064,7 +1119,9 @@ object AndroidAutomation {
             }
             return try {
                 startActivityBestEffort(context, generic)
-                text("Dispatched media search for \"$query\".")
+                val active = awaitPlaybackActive(context)
+                if (active) text("Playing \"$query\" (verified audio active).")
+                else text("Dispatched media search for \"$query\", but audio playback did not auto-start.")
             } catch (_: android.content.ActivityNotFoundException) {
                 error("No media app found to handle \"$query\".")
             }
