@@ -93,7 +93,7 @@ object ShizukuShell {
         shizukuPermission(context)?.packageName
 
     private fun shizukuPermission(context: Context) =
-        sequenceOf(ShizukuProvider.PERMISSION, "com.krishna.omnishizuku.permission.API_V23")
+        sequenceOf("rikka.shizuku.permission.API_V23", "com.krishna.omnishizuku.permission.API_V23")
             .mapNotNull { permission -> runCatching { context.packageManager.getPermissionInfo(permission, 0) }.getOrNull() }
             .firstOrNull()
 

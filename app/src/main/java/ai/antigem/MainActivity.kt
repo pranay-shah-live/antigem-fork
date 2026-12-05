@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
                     "NOTES" -> AppViewMode.NOTES
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
+                    "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else AppViewMode.CHAT
                     else -> AppViewMode.CHAT
                 }
             }

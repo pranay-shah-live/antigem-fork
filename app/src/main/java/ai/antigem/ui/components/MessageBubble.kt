@@ -547,9 +547,6 @@ fun UserMessageBubble(
                                 fontSize = 15.sp,
                                 lineHeight = 22.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = if (isTextExpanded) Int.MAX_VALUE else 6,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { if (!isTextExpanded) isTextOverflowing = it.hasVisualOverflow }
                             )
                         }
                         if (isTextExpanded || isTextOverflowing) {
@@ -644,8 +641,9 @@ fun UserMessageBubble(
                     )
                 }
 
-                // The full prompt as sent, hidden parts included
                 Spacer(modifier = Modifier.width(4.dp))
+
+                // The full prompt as sent, hidden parts included
                 IconButton(
                     onClick = {
                         showFullPrompt = true

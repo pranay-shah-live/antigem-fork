@@ -1,15 +1,11 @@
 name: Build & Publish Release
 
-# DEAD WORKFLOW: manual only, not part of the release path.
-#
-# This fork ships debug-variant builds only, published by debug.yml (see .github/BUILD_AND_SIGNING.md). Release builds
-# were dropped deliberately, so nothing here should run on a push. Do NOT restore the push trigger: the job has no
-# release keystore (no app/release.jks in the repo, no RELEASE_KEYSTORE_BASE64 secret), so it fails at
-# "Restore Keystore from Secret" after ~30 seconds and leaves the commit with a red run for no reason.
-#
-# Kept only as the starting point for the day a real release key exists. Until then it never runs automatically.
+# Builds and publishes release APKs from the standalone branch using RELEASE_KEYSTORE_BASE64.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - standalone
 
 permissions:
   contents: write
@@ -25,7 +21,7 @@ jobs:
           # full history: the app's "What's new" page is generated from every commit of version.json
           fetch-depth: 0
 
-      # termux-am (termux/TermuxAm): am.apk is built from it for ai.antigem. Only this submodule: the build does not
+      # termux-am (termux/TermuxAm): am.apk is built from it for antigem.ai. Only this submodule: the build does not
       # need the others (termux-api, termux-x11, antigem-vscode, antigem-chrome-extension, antigem_mini_apps,
       # antigem_plugins).
       - name: Fetch the termux-am submodule
@@ -44,6 +40,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache: true
 
       # The release is the newer of version.json's stable release and its beta (scripts/release_version.py, the same
       # rule as the Gradle build, which also checks the file). A beta is published as a pre-release that is not
@@ -86,28 +84,9 @@ jobs:
           chmod +x gradlew scripts/build_all_apks.sh
           ./scripts/build_all_apks.sh --release
 
-      # R8 mapping of the arm64 APK, to decode its crash stack traces (retrace). The x86_64 build below
-      # writes the same path, so copy it now.
+      # R8 mapping of the arm64 APK, to decode its crash stack traces (retrace).
       - name: Save arm64 R8 mapping
         run: zip -j "output/AntiGem-Fork-${{ steps.version.outputs.tag }}-mapping.zip" app/build/outputs/mapping/release/mapping.txt
-
-      # AntiGem-Fork-v<version>-chroot.apk: the arm64 app with the Ubuntu chroot's Linux bridge (rooted phones). The normal
-      # APK above leaves that bridge out and installs this one over itself from its chroot page; the chroot app's
-      # updater downloads this file.
-      - name: Build chroot Release APK
-        run: ./scripts/build_all_apks.sh --release --chroot
-
-      - name: Save chroot R8 mapping
-        run: zip -j "output/AntiGem-Fork-${{ steps.version.outputs.tag }}-chroot-mapping.zip" app/build/outputs/mapping/release/mapping.txt
-
-      # AntiGem-Fork-v<version>-x86_64.apk, for x86_64 devices (emulators, Intel/AMD Chromebooks), with the chroot's Linux
-      # bridge too; the x86_64 app's updater downloads this one. Its bridge links through the Android NDK's clang,
-      # which the runner has (ANDROID_NDK_HOME).
-      - name: Build x86_64 Release APK
-        run: ./scripts/build_all_apks.sh --release --x86_64
-
-      - name: Save x86_64 R8 mapping
-        run: zip -j "output/AntiGem-Fork-${{ steps.version.outputs.tag }}-x86_64-mapping.zip" app/build/outputs/mapping/release/mapping.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

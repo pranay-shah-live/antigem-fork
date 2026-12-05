@@ -395,7 +395,7 @@ object JevMcp {
         }
     }
 
-    private fun err(message: String): JSONObject = JSONObject().apply {
+    internal fun err(message: String): JSONObject = JSONObject().apply {
         put("isError", true)
         put("content", JSONArray().put(JSONObject().put("type", "text").put("text", message)))
     }

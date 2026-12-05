@@ -133,6 +133,25 @@ val apkSuffix = when {
     else -> ""
 }
 
+
+val netcapProp = (findProperty("netcap") as String?)?.trim()?.lowercase()?.ifEmpty { null }
+require(netcapProp == null || netcapProp == "bundle" || netcapProp == "download") { "-Pnetcap must be bundle or download, not $netcapProp" }
+fun bundlesNetcap(buildType: String): Boolean = when (netcapProp) {
+    "bundle" -> true
+    "download" -> false
+    else -> buildType == "debug"
+}
+val netcapPin: Map<*, *> = rootProject.file("netcap/release.json").let { f ->
+    if (!f.exists()) throw GradleException("netcap/release.json is missing (the engine's pinned version)")
+    StrictJson.parse(f.readText()) as? Map<*, *> ?: throw GradleException("netcap/release.json must be one JSON object")
+}
+val netcapVersion = netcapPin["version"] as? String ?: throw GradleException("netcap/release.json needs \"version\"")
+val netcapArch = if (isX86) "amd64" else "arm64"
+val netcapAsset = (netcapPin["assets"] as? Map<*, *>)?.get(netcapArch) as? Map<*, *>
+val netcapSha256 = netcapAsset?.get("sha256") as? String
+val netcapSize = (netcapAsset?.get("size") as? Number)?.toLong() ?: 0L
+val netcapUrl = "https://github.com/Santoshkurmi/antigem/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
+
 android {
     namespace = "ai.antigem"
     compileSdk = 37
@@ -151,6 +170,10 @@ android {
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
         // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (AntiGem-Fork-v<version><suffix>.apk)
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
+        buildConfigField("String", "NETCAP_VERSION", "\"$netcapVersion\"")
+        buildConfigField("String", "NETCAP_URL", "\"$netcapUrl\"")
+        buildConfigField("String", "NETCAP_SHA256", "\"${netcapSha256 ?: ""}\"")
+        buildConfigField("long", "NETCAP_SIZE", "${netcapSize}L")
         // a beta build (version.json's beta is newer than its stable release): its updater follows the betas too
         buildConfigField("boolean", "IS_BETA", "$isBetaBuild")
     }
@@ -179,7 +202,7 @@ android {
         }
     }
 
-    // Local ports keep Termux, the release variant and the debug variant isolated; the fork uses ai.antidev for both.
+    // Local ports keep Termux, the release variant and the debug variant isolated; the fork uses antigem.ai for both.
     buildTypes {
         debug {
             if (persistentDebugKeystore != null) {
@@ -521,7 +544,7 @@ tasks.named("preBuild").configure { dependsOn(bundleMiniAppDocs) }
 
 /**
  * am.apk: the Java code of the Linux system's `am` command (termux-am), built from the termux-am submodule
- * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as ai.antidev. Termux's own one says
+ * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as antigem.ai. Termux's own one says
  * com.termux, which Android refuses for this app; TermuxRelocation puts ours in place of it. Each app variant gets the
  * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
  * generated folder so variants built together can't mix them up.
@@ -920,7 +943,7 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateChangelog, GenerateChangelogTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
 
-        // Every fork build uses ai.antidev, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
+        // Every fork build uses antigem.ai, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
         variant.applicationId.set("antigem.ai")
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"

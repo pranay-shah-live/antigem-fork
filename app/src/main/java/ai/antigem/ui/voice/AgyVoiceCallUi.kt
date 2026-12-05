@@ -61,8 +61,6 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -88,6 +86,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -106,6 +106,7 @@ import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontStyle
@@ -201,15 +202,6 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
     val captionsOn by AgyVoicePreferences.captions.collectAsState()
     var showTypeInput by remember { mutableStateOf(false) }
     var typedCommand by remember { mutableStateOf("") }
-    val typeFocusRequester = remember { FocusRequester() }
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(showTypeInput) {
-        if (showTypeInput) {
-            kotlinx.coroutines.delay(50)
-            runCatching { typeFocusRequester.requestFocus() }
-            keyboardController?.show()
-        }
-    }
     val clock = rememberCallClock(st.connectedAt)
     var showVoices by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
@@ -222,6 +214,8 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
         onDispose { view.keepScreenOn = false }
     }
     val haptics = LocalHapticFeedback.current
+    val typeFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     var wasLive by remember { mutableStateOf(false) }
     LaunchedEffect(st.phase) {
         if (st.phase == Phase.LIVE && !wasLive) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1015,15 +1009,6 @@ fun AgyVoiceFloatingPanel(
     val captionsOn by AgyVoicePreferences.captions.collectAsState()
     var showTypeInput by remember { mutableStateOf(false) }
     var typedCommand by remember { mutableStateOf("") }
-    val typeFocusRequester = remember { FocusRequester() }
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(showTypeInput) {
-        if (showTypeInput) {
-            kotlinx.coroutines.delay(50)
-            runCatching { typeFocusRequester.requestFocus() }
-            keyboardController?.show()
-        }
-    }
     val clock = rememberCallClock(st.connectedAt)
     val minimize by rememberUpdatedState(onMinimize)
     val failed = st.phase == Phase.FAILED
@@ -1146,17 +1131,7 @@ fun AgyVoiceFloatingPanel(
                                     .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            runCatching { typeFocusRequester.requestFocus() }
-                                            keyboardController?.show()
-                                        }
-                                ) {
+                                Box(modifier = Modifier.weight(1f)) {
                                     if (typedCommand.isEmpty()) {
                                         Text(
                                             text = "Type a command to Gemini...",
@@ -1172,7 +1147,7 @@ fun AgyVoiceFloatingPanel(
                                         cursorBrush = SolidColor(rgb(voice.core)),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                         keyboardActions = KeyboardActions(onSend = { sendTyped() }),
-                                        modifier = Modifier.fillMaxWidth().focusRequester(typeFocusRequester)
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                                 Spacer(Modifier.width(8.dp))

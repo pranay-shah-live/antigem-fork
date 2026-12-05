@@ -56,7 +56,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private var previousRunningRunIds: Set<String> = emptySet()
     private var previousRunningChatIds: Set<String> = emptySet()
     private var hasInitializedTaskTracking: Boolean = false
-    /** "Working: <chat>" while an agent chat works (changes only when chats start or stop working). */
     private var workingLine: String? = null
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -189,7 +188,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         serviceScope.launch {
             val chatFlow: kotlinx.coroutines.flow.Flow<List<ai.antigem.domain.model.Conversation>> =
                 ai.antigem.ui.chat.ChatViewModelHolder.peek()?.allConversations
-                    ?: kotlinx.coroutines.flow.flowOf(emptyList())
+                    ?: kotlinx.coroutines.flow.MutableStateFlow<List<ai.antigem.domain.model.Conversation>>(emptyList())
             kotlinx.coroutines.flow.combine(
                 LocalTerminalManager.sessions,
                 ai.antigem.data.run.RunManager.runs,

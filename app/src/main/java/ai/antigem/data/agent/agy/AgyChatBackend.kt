@@ -38,6 +38,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.ui.chat.PendingToolApproval
 import kotlinx.coroutines.CoroutineScope
 import ai.antigem.i18n.L
+import ai.antigem.data.agent.jev.JevOrchestrator
 
 /**
  * Antigravity (agy --hub) chat backend: conversation sync, live trajectory stream, prompts, approvals,
@@ -77,6 +78,8 @@ class AgyChatBackend(
     val hubStatus: StateFlow<ai.antigem.data.remote.AgyHubStatus> = agyBridgeService.hubStatus
     val agyHubClient = ai.antigem.data.remote.AgyHubClient()
     val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+
+    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
     val speechManager = ai.antigem.data.audio.AgyAudioTranscriptionManager(agyHubClient) {
         AuthPreferences.currentHubUrl
     }
@@ -111,6 +114,8 @@ class AgyChatBackend(
         }
         // an opened card whose step came without its detail reads that one step (see loadFullStep)
         ai.antigem.domain.model.ToolDetailRequests.handler = { loadFullStep(it) }
+        // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
+        trajectoryEngine.initJevOrchestrator(backendScope)
     }
 
     private val _enabledModelIds = MutableStateFlow<Set<String>?>(null)
@@ -1833,31 +1838,44 @@ class AgyChatBackend(
     override fun sendMessage(content: String) {
         if (content.isBlank() && _attachments.value.isEmpty()) return
 
-        val state = systemConnectionState.value
-        if (!state.canSend) {
-            val reason = when (state.status) {
-                ai.antigem.data.remote.SystemStatus.OFFLINE -> L.agent.agyChatBackend.serverIsOfflinePleaseStartThe
-                ai.antigem.data.remote.SystemStatus.STARTING -> L.agent.agyChatBackend.serverIsStartingUpPleaseWait
-                ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF -> L.agent.agyChatBackend.acquiringSecurityTokenPleaseWait
-                ai.antigem.data.remote.SystemStatus.CHECKING_AUTH -> L.agent.agyChatBackend.verifyingAuthenticationPleaseWait
-                ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED -> L.agent.agyChatBackend.pleaseSignInToSendMessages
-                ai.antigem.data.remote.SystemStatus.ERROR -> L.agent.agyChatBackend.serverErrorPleaseCheckServerLogs
-                else -> L.agent.agyChatBackend.cannotSendMessageRightNow
+        val text = content.trim()
+        // Jev auto-route: deterministic tasks are handled natively (or Jev tools offered) without the LLM agent
+        backendScope.launch(Dispatchers.Main) {
+            val route = trajectoryEngine.autoRouteJev(text)
+            if (route != null && route.autoActed) {
+                android.widget.Toast.makeText(
+                    application,
+                    "Jev: ${jevResultText(route.result)}",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+                return@launch
             }
-            android.widget.Toast.makeText(application, reason, android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
 
-        val currentAtts = _attachments.value
-        val finalPrompt = content.trim().ifBlank {
-            if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
-        }
+            val state = systemConnectionState.value
+            if (!state.canSend) {
+                val reason = when (state.status) {
+                    ai.antigem.data.remote.SystemStatus.OFFLINE -> L.agent.agyChatBackend.serverIsOfflinePleaseStartThe
+                    ai.antigem.data.remote.SystemStatus.STARTING -> L.agent.agyChatBackend.serverIsStartingUpPleaseWait
+                    ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF -> L.agent.agyChatBackend.acquiringSecurityTokenPleaseWait
+                    ai.antigem.data.remote.SystemStatus.CHECKING_AUTH -> L.agent.agyChatBackend.verifyingAuthenticationPleaseWait
+                    ai.antigem.data.remote.SystemStatus.UNAUTHENTICATED -> L.agent.agyChatBackend.pleaseSignInToSendMessages
+                    ai.antigem.data.remote.SystemStatus.ERROR -> L.agent.agyChatBackend.serverErrorPleaseCheckServerLogs
+                    else -> L.agent.agyChatBackend.cannotSendMessageRightNow
+                }
+                android.widget.Toast.makeText(application, reason, android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+
+            val currentAtts = _attachments.value
+            val finalPrompt = text.ifBlank {
+                if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
+            }
         _attachments.value = emptyList()
         // an edited message's attachments, maybe still being copied (see revertAndEditLastUserMessage)
         val keptEdit = keptEditAttachments
         keptEditAttachments = null
 
-        val conv = _currentConversation.value ?: return
+        val conv = _currentConversation.value ?: return@launch
         val userMsg = ChatMessage(
             conversationId = conv.id,
             role = MessageRole.USER,
@@ -1997,6 +2015,7 @@ class AgyChatBackend(
                 clientMessageId = clientMessageId
             )
         }
+    }
     }
 
     /**
@@ -2797,6 +2816,48 @@ class AgyChatBackend(
         }
     }
 
+    /** Formats a Jev tool result into human-readable text for display. */
+    private fun jevResultText(result: org.json.JSONObject): String {
+        return try {
+            val tool = result.optString("tool", "")
+            val ok = result.optBoolean("ok", true)
+            val builder = StringBuilder()
+            if (!ok) {
+                builder.append("Jev error: ")
+                builder.append(result.optString("error", "unknown error"))
+            } else {
+                when (tool) {
+                    "jev_yes_no" -> {
+                        builder.append("Decision: ")
+                        builder.append(result.optString("answer", ""))
+                        val reason = result.optString("reason", "")
+                        if (reason.isNotBlank()) builder.append(" (").append(reason).append(")")
+                    }
+                    "jev_choice" -> {
+                        builder.append("Choice: ")
+                        builder.append(result.optString("choice", ""))
+                    }
+                    "jev_rate" -> {
+                        builder.append("Rating: ")
+                        builder.append(result.optInt("score", 0))
+                        builder.append("/")
+                        builder.append(result.optInt("maxScore", 10))
+                    }
+                    "jev_batch" -> {
+                        builder.append("Batch complete: ")
+                        builder.append(result.optInt("done", 0))
+                        builder.append(" / ")
+                        builder.append(result.optInt("total", 0))
+                    }
+                    else -> builder.append(result.toString(2))
+                }
+            }
+            builder.toString()
+        } catch (e: Exception) {
+            result.toString()
+        }
+    }
+
     fun approveAndExecuteTerminalTool(
         toolCall: ai.antigem.domain.model.ToolCall,
         messageId: String,
@@ -2806,6 +2867,28 @@ class AgyChatBackend(
         val stepIndex = toolCall.stepIndex ?: return
         val trajectoryId = toolCall.trajectoryId?.takeIf { it.isNotBlank() }
             ?: trajectoryEngine.trajectoryId
+
+        // Jev tools execute natively via JevOrchestrator — no hub round-trip needed
+        if (trajectoryEngine.isJevTool(toolCall.name)) {
+            backendScope.launch {
+                try {
+                    val args = toolCall.command.ifBlank { "{}" }.let {
+                        try { org.json.JSONObject(it) } catch (_: Exception) { org.json.JSONObject() }
+                    }
+                    val result = trajectoryEngine.executeJevTool(toolCall.name, args)
+                    updateEngineNow(conv.id) {
+                        trajectoryEngine.markStepResponded(stepIndex)
+                        trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.DONE, output = result.toString(2))
+                    }
+                } catch (e: Exception) {
+                    updateEngineNow(conv.id) {
+                        trajectoryEngine.markStepResponded(stepIndex)
+                        trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.ERROR, output = e.message ?: "Jev tool failed")
+                    }
+                }
+            }
+            return
+        }
 
         updateEngineNow(conv.id) {
             trajectoryEngine.markStepResponded(stepIndex)

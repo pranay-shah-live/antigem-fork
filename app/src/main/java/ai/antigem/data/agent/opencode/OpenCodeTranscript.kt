@@ -357,6 +357,14 @@ class OpenCodeTranscript(var sessionId: String = "") {
         retries = 0
     }
 
+    /** A local assistant message (e.g. a Jev auto-route result) shown at once, pending until the transcript has it. */
+    fun addLocalAssistant(id: String, text: String) {
+        val msg = Msg(id, "assistant", System.currentTimeMillis())
+        msg.text = text
+        msg.local = true
+        messages[id] = msg
+    }
+
     /** Removes a prompt shown before OpenCode had it (a command: OpenCode adds its own message for it). */
     fun dropLocal(id: String) {
         if (messages[id]?.local == true) messages.remove(id)

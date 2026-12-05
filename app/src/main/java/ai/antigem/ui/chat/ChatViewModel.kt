@@ -705,6 +705,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sendNow(content: String) {
+        // The > prefix is kept so the agent can recognize it via its system prompt
+        // as a quote from its previous response
         // Local: only what the user typed reaches the model (no app context, memory, commands or files)
         if (isLocalActive) {
             localBackend.sendMessage(content)

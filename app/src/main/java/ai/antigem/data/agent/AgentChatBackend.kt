@@ -4,6 +4,7 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
 
 /** Chat lifecycle every agent backend (Antigravity, Claude Code) implements. */
 interface AgentChatBackend {
@@ -14,6 +15,9 @@ interface AgentChatBackend {
     val isStreaming: StateFlow<Boolean>
     val isLoadingConversation: StateFlow<Boolean>
     val conversationError: StateFlow<String?>
+
+    /** Jev tool schemas that can be injected into this backend's agent tool list. */
+    val jevToolSchemas: JSONArray
 
     fun startNewChat()
     fun selectConversation(id: String)

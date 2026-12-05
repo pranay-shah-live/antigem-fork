@@ -442,7 +442,6 @@ object AndroidAutomation {
                 "android_wait_for" -> waitFor(svc, args, t)
                 "android_press_key" -> pressKey(svc, args.getString("key"), t)
                 "android_virtual_screen" -> virtualScreen(context, svc, args)
->>>>>>> upstream/standalone
                 "android_install_apk" -> withShell {
                     val out = DeviceAccess.installApk(args.getString("path")).output.trim()
                     if (out.contains("Success")) text("Installed.\n$out") else error(out.ifBlank { "install failed" })
@@ -1103,7 +1102,6 @@ object AndroidAutomation {
     }
 
     private suspend fun openIntent(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
->>>>>>> upstream/standalone
         val intent = Intent(args.optString("action").ifBlank { Intent.ACTION_VIEW })
         args.optString("uri").ifBlank { args.optString("url") }.ifBlank { null }?.let { intent.data = Uri.parse(it) }
         args.optString("package").ifBlank { args.optString("package_name") }.ifBlank { null }?.let { intent.setPackage(it) }
@@ -1628,8 +1626,6 @@ object AndroidAutomation {
             onSuccess = { text(it) },
             onFailure = { error(it.message ?: "Failed to reply") }
         )
-=======
-            .put(JSONObject().put("type", "text").put("text", "$note ${foreground(svc, t)}")))
     }
 
     /** Every sampled pixel black (a secure app's frame, or an empty display). */
@@ -1639,6 +1635,5 @@ object AndroidAutomation {
             if (((p shr 16) and 0xFF) > 12 || ((p shr 8) and 0xFF) > 12 || (p and 0xFF) > 12) return false
         }
         return true
->>>>>>> upstream/standalone
     }
 }

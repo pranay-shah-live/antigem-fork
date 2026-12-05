@@ -2553,7 +2553,7 @@ fun ChatScreen(
                                                 checkpoint = messageCheckpoints[feedItem.message.id],
                                                 onRestoreCheckpoint = { msg ->
                                                     messageCheckpoints[msg.id]?.let { restoreSheetFor = msg to it }
-                                                }
+                                                },
                                             )
                                         }
                                         is ChatFeedItem.AssistantThinking -> {
