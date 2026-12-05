@@ -14,3 +14,37 @@
 - **No Local Gradle Builds**: Do not run `./gradlew` install or build commands locally (CI on GitHub Actions handles builds; the local environment lacks the Android SDK). Compile or syntax checks are permitted only if explicitly needed.
 
 - **Clarify Uncertainties**: Confirm before making major architectural or breaking decisions, while using standard idioms for routine implementation details.
+
+---
+
+## 4. Upstream Import Guardrails (Must-Follow on Every Merge)
+
+1. **Pre-Merge Cleanliness Check**
+   - Verify `git status` is clean before merging and confirm `upstream` points to `https://github.com/SantoshKurmi/antigem/`.
+   - **Never run destructive commands like `git reset` or `git clean` unless specifically asked to** (nor `git push --force`).
+
+2. **Package ID Lock (`antigem.ai`)**
+   - Always keep `antigem.ai` (10 characters, required by `TermuxRelocation`) in:
+     - `app/build.gradle.kts` (`defaultConfig.applicationId`)
+     - `termux-am-build/build.gradle.kts` (`TERMUX_PACKAGE_NAME`)
+     - `app/src/main/java/ai/antigem/data/local/TermuxRelocation.kt` (`RELEASE_PACKAGE`)
+
+3. **Fork-Owned Updater & Links Lock**
+   - Preserve `pranay-shah-live/antigem-fork` URLs in `AppUpdateManager.kt`, `AppUpdateDialog.kt`, `CrashActivity.kt`, and `SettingsDialog.kt`.
+
+4. **Critical Fork-Only Features to Protect**
+   - **Web Sync**: `data/websync/*`, `ui/websync/*`, `assets/web-sync/*`, `web-sync-ui/*`, `antigem.local` mDNS
+   - **JEV (System-1) Integration**: `data/jev/*`, `data/agent/jev/*`, `TrajectoryEngine.initJevOrchestrator`, `AndroidLocalBridgeServer` `/jev`
+   - **Persistent Overlay Window**: `FloatingChatOverlayService.kt`
+   - **Jarvis & Voice Call Upgrades**: `JarvisService.kt` (screen-locked wake lock), `AgyVoiceCall.kt` / `AgyVoiceCallUi.kt` (typed command input, `UserTranscript`, disconnect feedback), two-level language/voice dropdowns
+   - **Custom Notification System & Background Alerts**: `data/attention/*` (`AgentNotifier.kt`, `AttentionHub.kt`, `AttentionActionReceiver.kt`)
+   - **Android Automation, Shizuku & Browser/CDP**: `AndroidAutomation.kt` (`android_run_steps`, `maybeWithTree`, 1-shot assistant tools), `ShizukuShell.kt` (universal Shizuku fork detection), CDP/browser MCP secret key protection
+   - **Providers, Terminal & Settings UX**: Codex 3rd-party OpenAI-compatible provider, `opencode` terminal wrapper, REA install terminal visibility, `SettingsSearchIndex`, "Restart server" button, shared theme wallpaper, clickable inline code file paths, user prompts in sidebar chat search, telemetry stripped
+   - **Netcap**: Ensure `netcap` files and `/network` MCP bridge are not accidentally deleted
+
+5. **Conflict Resolution Rule**
+   - Whenever any new upstream commit conflicts with or threatens to overwrite any protected fork feature, **inform the user** and find a way to import the new commit without overwriting the fork's feature—combining both so they can coexist.
+
+6. **Staged Verification Before Commit**
+   - Always merge with `--no-commit` first.
+   - Inspect `git diff --cached` on the 3 package-ID files and `AppUpdateManager.kt` before committing.
