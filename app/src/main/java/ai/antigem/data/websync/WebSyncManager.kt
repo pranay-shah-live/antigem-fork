@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Process-wide lifecycle controller for Web Sync, invoked by [ai.antigem.data.service.AntiGemService]
- * and the upcoming Web Sync settings UI (Phase 3).
+ * and [ai.antigem.ui.websync.WebSyncScreen].
  */
 object WebSyncManager {
 

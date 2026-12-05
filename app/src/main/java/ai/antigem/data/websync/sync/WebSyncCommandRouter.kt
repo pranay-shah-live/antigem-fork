@@ -352,6 +352,30 @@ class WebSyncCommandRouter(
                     if (!success) WebSyncServer.CommandResult(false, "Note action failed")
                     else WebSyncServer.CommandResult(true)
                 }
+                "notes_save" -> {
+                    NotesRepository.init(application)
+                    val id = payload.optString("id")
+                    val title = payload.optString("title")
+                    val body = payload.optString("body")
+                    val pinned = payload.optBoolean("pinned", false)
+                    val saved = if (id.isBlank()) {
+                        NotesRepository.create(title = title, body = body, pinned = pinned)
+                    } else {
+                        NotesRepository.update(id) { existing ->
+                            existing.copy(
+                                title = if (payload.has("title")) title else existing.title,
+                                body = if (payload.has("body")) body else existing.body,
+                                pinned = if (payload.has("pinned")) pinned else existing.pinned,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                    if (saved != null) {
+                        WebSyncServer.CommandResult(true, data = JSONObject().put("note", NotesRepository.toJson(saved)))
+                    } else {
+                        WebSyncServer.CommandResult(false, "Note not found")
+                    }
+                }
                 "notes_delete" -> {
                     NotesRepository.init(application)
                     val id = payload.optString("id")
