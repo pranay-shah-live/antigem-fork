@@ -62,6 +62,16 @@ class WebSyncCommandRouter(
                     scope.launch { viewModelProvider().stopStreaming() }
                     WebSyncServer.CommandResult(true)
                 }
+                "run_start" -> {
+                    val id = payload.optString("id")
+                    if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
+                    scope.launch { viewModelProvider().startPersistentStream(id) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "run_stop" -> {
+                    scope.launch { viewModelProvider().stopStreaming() }
+                    WebSyncServer.CommandResult(true)
+                }
                 "send_queued_now" -> {
                     val id = payload.optString("id")
                     if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing queued message id")
@@ -98,6 +108,12 @@ class WebSyncCommandRouter(
                     if (id.isBlank()) return WebSyncServer.CommandResult(false, "Missing conversation id")
                     val pinned = if (payload.has("pinned")) payload.optBoolean("pinned") else !PinnedChats.isPinned(id)
                     PinnedChats.setPinned(id, pinned)
+                    WebSyncServer.CommandResult(true)
+                }
+                "set_pinned_order" -> {
+                    val idsArr = payload.optJSONArray("ids") ?: return WebSyncServer.CommandResult(false, "Missing ids array")
+                    val ids = (0 until idsArr.length()).map { idsArr.getString(it) }
+                    PinnedChats.setPinnedOrder(ids)
                     WebSyncServer.CommandResult(true)
                 }
                 "set_new_chat_agent" -> {
@@ -256,6 +272,91 @@ class WebSyncCommandRouter(
                     }
                     WebSyncServer.CommandResult(true)
                 }
+                "submit_choices" -> {
+                    val toolId = payload.optString("toolId")
+                    val messageId = payload.optString("messageId")
+                    if (toolId.isBlank() || messageId.isBlank()) return WebSyncServer.CommandResult(false, "Missing toolId or messageId")
+                    val vm = viewModelProvider()
+                    val match = vm.pendingApprovals.value.firstOrNull { it.toolCall.id == toolId }
+                        ?: return WebSyncServer.CommandResult(false, "Pending approval not found")
+                    val answerObj = payload.optJSONObject("answers") ?: JSONObject()
+                    val customObj = payload.optJSONObject("custom") ?: JSONObject()
+                    val questionnaire = match.toolCall.questionnaire
+                        ?: return WebSyncServer.CommandResult(false, "Questionnaire not found")
+                    val responses = questionnaire.questions.map { question ->
+                        val selected = answerObj.optJSONArray(question.id)?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }
+                        }.orEmpty()
+                        val options = question.options.map { option ->
+                            ai.antigem.data.remote.dto.AskQuestionOptionDto(
+                                id = option.id,
+                                text = option.label,
+                                label = option.label,
+                                description = option.description.orEmpty()
+                            )
+                        }
+                        ai.antigem.data.remote.dto.AskQuestionResponseItemDto(
+                            question = question.prompt,
+                            options = options,
+                            selectedOptionIds = selected,
+                            isMultiSelect = question.isMultiSelect,
+                            writeInResponse = customObj.optString(question.id).takeIf { it.isNotBlank() },
+                            skipped = false
+                        )
+                    }
+                    val summary = questionnaire.questions.joinToString("\n") { question ->
+                        val selected = responses.first { it.question == question.prompt }.selectedOptionIds.orEmpty()
+                        val labels = question.options.filter { it.id in selected }.map { it.label }
+                        val writeIn = customObj.optString(question.id).takeIf { it.isNotBlank() }
+                        "${question.prompt}: ${(labels + listOfNotNull(writeIn)).joinToString(", ")}"
+                    }
+                    scope.launch { vm.submitUserChoices(match.toolCall, match.messageId, responses, summary) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "skip_choices" -> {
+                    val toolId = payload.optString("toolId")
+                    val messageId = payload.optString("messageId")
+                    if (toolId.isBlank() || messageId.isBlank()) return WebSyncServer.CommandResult(false, "Missing toolId or messageId")
+                    val vm = viewModelProvider()
+                    val match = vm.pendingApprovals.value.firstOrNull { it.toolCall.id == toolId }
+                        ?: return WebSyncServer.CommandResult(false, "Pending approval not found")
+                    val answerObj = payload.optJSONObject("answers") ?: JSONObject()
+                    val questionnaire = match.toolCall.questionnaire
+                        ?: return WebSyncServer.CommandResult(false, "Questionnaire not found")
+                    val responses = questionnaire.questions.map { question ->
+                        val selected = answerObj.optJSONArray(question.id)?.let { arr ->
+                            (0 until arr.length()).map { arr.optString(it) }
+                        }.orEmpty()
+                        val options = question.options.map { option ->
+                            ai.antigem.data.remote.dto.AskQuestionOptionDto(
+                                id = option.id,
+                                text = option.label,
+                                label = option.label,
+                                description = option.description.orEmpty()
+                            )
+                        }
+                        ai.antigem.data.remote.dto.AskQuestionResponseItemDto(
+                            question = question.prompt,
+                            options = options,
+                            selectedOptionIds = selected,
+                            isMultiSelect = question.isMultiSelect,
+                            writeInResponse = null,
+                            skipped = true
+                        )
+                    }
+                    scope.launch { vm.skipUserChoices(match.toolCall, match.messageId, responses) }
+                    WebSyncServer.CommandResult(true)
+                }
+                "cancel_choices" -> {
+                    val toolId = payload.optString("toolId")
+                    val messageId = payload.optString("messageId")
+                    if (toolId.isBlank() || messageId.isBlank()) return WebSyncServer.CommandResult(false, "Missing toolId or messageId")
+                    val vm = viewModelProvider()
+                    val match = vm.pendingApprovals.value.firstOrNull { it.toolCall.id == toolId }
+                        ?: return WebSyncServer.CommandResult(false, "Pending approval not found")
+                    scope.launch { vm.cancelUserChoices(match.toolCall, match.messageId) }
+                    WebSyncServer.CommandResult(true)
+                }
 
                 // ---- Projects & IDE Tabs ----
                 "switch_project" -> {
@@ -265,9 +366,28 @@ class WebSyncCommandRouter(
                     IdeDaemonManager.setActiveProject(project)
                     WebSyncServer.CommandResult(true)
                 }
+                "add_project" -> {
+                    val name = payload.optString("name").takeIf { it.isNotBlank() } ?: return WebSyncServer.CommandResult(false, "Missing project name")
+                    val path = payload.optString("path").takeIf { it.isNotBlank() } ?: return WebSyncServer.CommandResult(false, "Missing project path")
+                    IdeDaemonManager.addProject(name, path)
+                    WebSyncServer.CommandResult(true)
+                }
+                "remove_project" -> {
+                    val path = payload.optString("path").takeIf { it.isNotBlank() } ?: return WebSyncServer.CommandResult(false, "Missing project path")
+                    val removed = IdeDaemonManager.removeProject(path)
+                    if (!removed) return WebSyncServer.CommandResult(false, "Project not found")
+                    WebSyncServer.CommandResult(true)
+                }
                 "select_tab" -> {
                     val path = payload.optString("path").takeIf { it.isNotBlank() }
                     IdeDaemonManager.setActiveTabPath(path)
+                    WebSyncServer.CommandResult(true)
+                }
+                "open_tab" -> {
+                    val path = payload.optString("path").takeIf { it.isNotBlank() } ?: return WebSyncServer.CommandResult(false, "Missing tab path")
+                    val name = payload.optString("name").takeIf { it.isNotBlank() } ?: path
+                    val content = payload.optString("content").ifBlank { "" }
+                    IdeDaemonManager.openOrSelectTab(path, name, content)
                     WebSyncServer.CommandResult(true)
                 }
                 "close_tab" -> {

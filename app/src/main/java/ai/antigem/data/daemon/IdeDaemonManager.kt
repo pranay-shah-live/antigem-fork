@@ -145,6 +145,35 @@ object IdeDaemonManager {
         }
     }
 
+    /** Add a custom project to the in-memory project list. */
+    fun addProject(name: String, path: String) {
+        val key = ai.antigem.data.remote.HostFileUri.folderKey(path)
+        if (_projects.value.any { ai.antigem.data.remote.HostFileUri.folderKey(it.path) == key }) return
+        val item = ProjectItem(name = name, path = path, isCustom = true)
+        _projects.value = _projects.value + item
+        scope.launch {
+            IdeApiClient.addSavedProject(path, name)
+        }
+    }
+
+    /** Remove a custom project from the in-memory project list by path. */
+    fun removeProject(path: String): Boolean {
+        val key = ai.antigem.data.remote.HostFileUri.folderKey(path)
+        val current = _projects.value
+        val updated = current.filterNot { ai.antigem.data.remote.HostFileUri.folderKey(it.path) == key }
+        if (updated.size == current.size) return false
+        _projects.value = updated
+        if (_activeProject.value?.path == path) {
+            _activeProject.value = updated.firstOrNull()
+            prefs?.edit()?.putString("active_proj_name", updated.firstOrNull()?.name.orEmpty())
+                ?.putString("active_proj_path", updated.firstOrNull()?.path.orEmpty())?.apply()
+        }
+        scope.launch {
+            IdeApiClient.removeSavedProject(path)
+        }
+        return true
+    }
+
     fun setActiveTabPath(path: String?) {
         _activeTabPath.value = path
     }
