@@ -37,6 +37,8 @@ class WebSyncStateCoordinator(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val seqCounter = AtomicLong(0L)
+    private val eventBuffer = ArrayDeque<Pair<Long, String>>(200)
+    private val eventBufferLock = Any()
 
     private val settingsRegistry = WebSyncSettingsRegistry(application)
     private val viewModel: ChatViewModel by lazy { ChatViewModelHolder.get(application) }
@@ -262,8 +264,14 @@ class WebSyncStateCoordinator(
                 client.sendText(JSONObject().put("type", "pong").toString())
             }
             "hello" -> {
-                scope.launch {
-                    client.sendText(buildSnapshotJson().toString())
+                val lastSeq = msg.optLong("lastSeq", 0L)
+                val replayed = if (lastSeq > 0L) replayEventsSince(lastSeq) else null
+                if (replayed != null) {
+                    replayed.forEach { client.sendText(it) }
+                } else {
+                    scope.launch {
+                        client.sendText(buildSnapshotJson().toString())
+                    }
                 }
             }
             "cmd" -> {
@@ -283,6 +291,17 @@ class WebSyncStateCoordinator(
         }
     }
 
+    private fun replayEventsSince(lastSeq: Long): List<String>? {
+        val currentSeq = seqCounter.get()
+        if (lastSeq > currentSeq) return null
+        if (lastSeq == currentSeq) return emptyList()
+        synchronized(eventBufferLock) {
+            val oldest = eventBuffer.firstOrNull()?.first ?: return null
+            if (lastSeq + 1 < oldest) return null
+            return eventBuffer.filter { it.first > lastSeq }.map { it.second }
+        }
+    }
+
     private fun broadcastEvent(topic: String, payload: JSONObject) {
         if (server.activeClientCount.value == 0) return
         val seq = seqCounter.incrementAndGet()
@@ -292,6 +311,11 @@ class WebSyncStateCoordinator(
             put("topic", topic)
             put("payload", payload)
         }
-        server.broadcastText(envelope.toString())
+        val raw = envelope.toString()
+        synchronized(eventBufferLock) {
+            if (eventBuffer.size >= 200) eventBuffer.removeFirst()
+            eventBuffer.addLast(seq to raw)
+        }
+        server.broadcastText(raw)
     }
 }

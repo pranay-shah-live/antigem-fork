@@ -372,6 +372,19 @@ object AgyVoiceCall {
             }
             return true
         }
+        _state.update { st ->
+            val nextKey = (st.lines.lastOrNull()?.key ?: 0L) + 1L
+            val nextSeq = (st.lines.lastOrNull()?.seq ?: 0) + 1
+            st.copy(
+                lines = (st.lines + Line(
+                    nextKey,
+                    Role.USER,
+                    nextSeq,
+                    "Command not sent: voice session disconnected and no active chat.",
+                    interim = false
+                )).takeLast(40)
+            )
+        }
         return false
     }
 
