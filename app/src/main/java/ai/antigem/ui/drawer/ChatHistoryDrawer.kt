@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AppShortcut
@@ -190,16 +191,21 @@ fun ChatHistoryDrawer(
         }
     }
 
+    val context = LocalContext.current
+    val snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
+
     fun requestBatchShare() {
+        val ctx = context
+        val snackbar = snackbarHostState
         drawerScope.launch(Dispatchers.IO) {
             for (id in selectedIds.toList()) {
                 val conv = convById[id] ?: continue
                 ConversationShareHelper.shareConversation(
-                    context = context,
+                    context = ctx,
                     conversationId = id,
                     title = conv.title,
                     loadAgentMessages = claudeActions?.takeIf { conv.agent != ai.antigem.domain.model.AgentKind.AGY }?.let { a -> suspend { a.loadMessages(id) } },
-                    snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
+                    snackbarHostState = snackbar
                 )
             }
             exitSelectionMode()
@@ -207,16 +213,18 @@ fun ChatHistoryDrawer(
     }
 
     fun requestBatchExport(format: ConversationExportHelper.ExportFormat) {
+        val ctx = context
+        val snackbar = snackbarHostState
         drawerScope.launch(Dispatchers.IO) {
             for (id in selectedIds.toList()) {
                 val conv = convById[id] ?: continue
                 ConversationExportHelper.exportConversation(
-                    context = context,
+                    context = ctx,
                     conversationId = id,
                     title = conv.title,
                     loadAgentMessages = claudeActions?.takeIf { conv.agent != ai.antigem.domain.model.AgentKind.AGY }?.let { a -> suspend { a.loadMessages(id) } },
                     format = format,
-                    snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
+                    snackbarHostState = snackbar
                 )
             }
             exitSelectionMode()
@@ -240,7 +248,6 @@ fun ChatHistoryDrawer(
         kotlinx.coroutines.delay(3500)
         isInitialGracePeriod = false
     }
-    val context = LocalContext.current
     // the Ubuntu chroot in use: the Exit dialog asks whether it stops too (preset from its exit setting)
     val chrootInUse = remember(showExitConfirmDialog) { ai.antigem.data.local.chroot.ChrootManager.isActiveNow() }
     var stopChrootOnExit by remember(showExitConfirmDialog) {
@@ -337,7 +344,7 @@ fun ChatHistoryDrawer(
     }
 
     // not grouped by workspace: date sections (Pinned, Today, Yesterday, …); worked out again each time the sidebar opens
-    val chatSections = remember(topLevelChats, pinnedIds, isOpen) { dateSections(topLevelChats, pinnedIds) }
+    val chatSections = remember(topLevelChats, pinnedIds, isOpen) { dateSections(topLevelChats, pinnedIds.toSet()) }
 
     // grouped by workspace: pinned chats get their own "Pinned" group above the workspaces
     val grouped = remember(topLevelChats, pinnedIds) {

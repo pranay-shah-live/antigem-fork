@@ -752,11 +752,8 @@ fun SettingsDialog(
                     SettingsSection.WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(cardBg = cardBg, cardBorder = cardBorder)
 
                     SettingsSection.NETWORK_INTERCEPTOR -> ai.antigem.ui.settings.NetcapSettingsScreen(
-                        onOpenPage = { onOpenNetworkInspector(); onDismiss() },
-                        onOpenCapture = {
-                            onOpenNetworkInspector()
-                            onDismiss()
-                        }
+                        cardBg = cardBg,
+                        cardBorder = cardBorder
                     )
 
                     SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(onChanged = onRefreshMcpServers)
