@@ -49,7 +49,7 @@
 > Verify whether any are handled inside `WebSyncStateCoordinator` before implementing; otherwise add handlers + client buttons.
 
 ### Cleanup / correctness
-- Stale "Phase 3 / Phase 4" comments: `WebSyncManager.kt:13` and the `WebSyncServer.kt:628` placeholder text still say UI "will be mounted in Phase 4" though assets are already served — update wording.
+- Stale "Phase 3 / Phase 4" comments: `WebSyncServer.kt:628` placeholder text said UI "will be mounted in Phase 4" though assets are already served — wording updated to "is mounted". `WebSyncManager.kt:13` had no Phase 4 wording (only a KDoc reference).
 - `WebSyncManager` KDoc references an "upcoming" settings UI that already exists (`WebSyncScreen`).
 
 ### Hardening / not yet evidenced

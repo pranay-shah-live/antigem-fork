@@ -33,6 +33,8 @@
     <!-- ADB Connect: turns Wireless debugging back on by itself. Only the shell user can grant it (pm grant through adb,
          Shizuku or root); nothing else uses it -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- Network Interceptor: bind the VPN service so the netcap engine can capture selected apps' traffic -->
+    <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
 
     <!-- Signature-level private permissions to protect internal Termux and API receivers/services -->
     <permission
@@ -265,6 +267,44 @@
         <receiver
             android:name=".data.netcap.NetcapPausedReceiver"
             android:exported="false" />
+
+        <!-- Its home-screen icon (off by default: Settings > Network Interceptor) -->
+        <activity-alias
+            android:name=".InterceptorAlias"
+            android:targetActivity=".InterceptorActivity"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/interceptor_name"
+            android:theme="@style/Theme.Gemini"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter android:priority="1">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Network Interceptor: a VPN only for the apps the user picks; their traffic goes to the netcap engine -->
+        <service
+            android:name="ai.antigem.data.netcap.NetcapVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Network Interceptor: captures the traffic of apps the user picked, for debugging" />
+        </service>
+
+        <!-- Network Interceptor: shows Android's VPN permission dialog -->
+        <activity
+            android:name="ai.antigem.data.netcap.NetcapConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Approve / Deny / Reply on the "a chat needs you" and "chat finished" notifications -->
         <receiver

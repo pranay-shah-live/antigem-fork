@@ -145,7 +145,9 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
     val deviceHeaders = if (deviceId.isNotBlank()) mapOf("X-Device-Id" to deviceId) else emptyMap()
     val bridge = ai.antigem.data.remote.AndroidLocalBridgeServer
     fun local(name: String, path: String) = McpDraft(name = name, url = "http://127.0.0.1:${bridge.DEFAULT_PORT}$path", headers = lines(deviceHeaders))
-    val presets = listOf(
+    val netcapOn by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
+    val presets = listOfNotNull(
+        if (netcapOn) OpenCodeMcpPreset(L.netcap.preset.title, L.netcap.preset.subtitle, Icons.Outlined.NetworkCheck, ai.antigem.theme.AppColors.accentTeal, local(bridge.NETWORK_MCP_NAME, "/network")) else null,
         OpenCodeMcpPreset(L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, ClaudeTerracotta, null),
         OpenCodeMcpPreset(L.common.pluginDeveloper, L.opencode.mcp.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, GeminiPurple, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
         OpenCodeMcpPreset(L.common.miniAppDeveloper, L.opencode.mcp.buildTestSignMiniApps, Icons.Outlined.Apps, GeminiBlue, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),

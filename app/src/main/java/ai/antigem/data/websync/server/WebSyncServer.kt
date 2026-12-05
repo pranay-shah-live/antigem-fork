@@ -625,7 +625,7 @@ class WebSyncServer private constructor(context: Context) {
                 <body style="font-family:system-ui;background:#0e1116;color:#e6edf3;display:grid;place-items:center;height:100vh;margin:0">
                   <div style="text-align:center;max-width:440px;padding:24px">
                     <h2>AntiGem Web Sync Gateway Ready</h2>
-                    <p style="opacity:.75">Backend gateway is active on port ${_boundPort.value}. Desktop web UI bundle (assets/web-sync/) will be mounted in Phase 4.</p>
+                    <p style="opacity:.75">Backend gateway is active on port ${_boundPort.value}. Desktop web UI bundle (assets/web-sync/) is mounted.</p>
                   </div>
                 </body></html>
             """.trimIndent()

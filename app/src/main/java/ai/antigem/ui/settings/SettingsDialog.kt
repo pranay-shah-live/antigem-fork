@@ -116,6 +116,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
     CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
     WEB_SYNC({ "Web Sync" }, { "Control this phone's chats and agents from a desktop browser" }),
+    NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
     WEBVIEW_EXTENSIONS({ L.settings.dialog.customAntigemPlugins }, { L.settings.dialog.installAndManagePluginsMcpTools }),
     SLASH_COMMANDS({ L.settings.dialog.slashCommands }, { L.settings.dialog.yourOwnCommandsAndWhatThey }),
     MCP({ L.settings.dialog.mcpServers }, { L.settings.dialog.modelContextProtocolToolsIntegrations }),
@@ -750,6 +751,14 @@ fun SettingsDialog(
 
                     SettingsSection.WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(cardBg = cardBg, cardBorder = cardBorder)
 
+                    SettingsSection.NETWORK_INTERCEPTOR -> ai.antigem.ui.settings.NetcapSettingsScreen(
+                        onOpenPage = { onOpenNetworkInspector(); onDismiss() },
+                        onOpenCapture = {
+                            onOpenNetworkInspector()
+                            onDismiss()
+                        }
+                    )
+
                     SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(onChanged = onRefreshMcpServers)
 
                     SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
@@ -1160,6 +1169,8 @@ private fun MainSettingsMenu(
         when { !webSyncEnabled -> L.common.off; webSyncClients > 0 -> "$webSyncClients connected"; else -> L.common.on },
         if (webSyncClients > 0) QuotaGreen else null)
 
+    val netcapRow = row(SettingsSection.NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck, c.accentIndigo)
+
     // STEM & diagrams: whether the render bundle is installed
     val stemContext = LocalContext.current
     remember { ai.antigem.data.render.RenderBundle.init(stemContext) }
@@ -1211,7 +1222,8 @@ private fun MainSettingsMenu(
                         else -> "AntiGem"
                     } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
                 pcRow,
-                webSyncRow
+                webSyncRow,
+                netcapRow
             ),
             listOfNotNull(
                 row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {

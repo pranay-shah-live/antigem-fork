@@ -39,7 +39,9 @@ enum class AppViewMode {
     /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
     RUN,
     /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE
+    PRIVATE_SPACE,
+    /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
+    NETWORK
 } 
 
 class MainActivity : ComponentActivity() {
@@ -138,6 +140,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
         resetTerminalLauncherOnce()
         ai.antigem.data.preferences.TerminalLauncherManager.restoreTerminalActivity(this)
+        ai.antigem.data.netcap.NetcapFeature.init(this)
+        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
         ai.antigem.data.jarvis.JarvisController.attach(application, chatViewModel)
         // Jarvis over other apps (Settings → Jarvis → Screen & look → Float over other apps)
@@ -268,6 +272,11 @@ class MainActivity : ComponentActivity() {
                         "RUN" -> {
                             previousViewMode = currentViewMode
                             currentViewMode = AppViewMode.RUN
+                        }
+
+                        "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
+                            previousViewMode = currentViewMode
+                            currentViewMode = AppViewMode.NETWORK
                         }
                     }
                     chatViewModel.consumeRequestedViewMode()
@@ -802,6 +811,7 @@ class MainActivity : ComponentActivity() {
                                         "files" -> AppViewMode.FILES
                                         "run" -> AppViewMode.RUN
                                         "private" -> AppViewMode.PRIVATE_SPACE
+                                        "network" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else null
                                         else -> null
                                     }
                                     when {
@@ -873,6 +883,12 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToPrivateSpace = {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.PRIVATE_SPACE
+                                    },
+                                    onNavigateToNetwork = {
+                                        if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
+                                            previousViewMode = currentViewMode
+                                            currentViewMode = AppViewMode.NETWORK
+                                        }
                                     },
                                     onNavigateBack = switcherNavigateBack,
                                     onPositionSaved = { x, y ->

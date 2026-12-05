@@ -329,7 +329,14 @@ class AndroidLocalBridgeServer private constructor() {
                         handleMcpHttp(McpEndpoint.JEV, method, body, out)
                     }
                     path == "/network" -> {
-                        sendResponse(out, 404, "application/json", "{\"error\":\"network_mcp not available\"}")
+                        val ctx = appContext
+                        if (ctx == null) {
+                            sendResponse(out, 503, "application/json", "{\"error\":\"App context not ready\"}")
+                        } else {
+                            val (code, type, text) = ai.antigem.data.netcap.NetcapManager.proxyMcp(ctx, method, body)
+                            if (code == 202 && text.isEmpty()) sendResponse(out, 202, "application/json", "")
+                            else sendResponse(out, code, type, text)
+                        }
                     }
                     path == "/api/health" -> {
                         val res = JSONObject().apply {
