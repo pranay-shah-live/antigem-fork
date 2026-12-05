@@ -494,7 +494,8 @@ object AndroidAutomation {
         return metrics.widthPixels to metrics.heightPixels
     }
 
-    private fun foreground(svc: AutomationAccessibilityService, t: Target = MAIN): String {
+    private fun foreground(svc: AutomationAccessibilityService?, t: Target = MAIN): String {
+        svc ?: return ""
         if (t.virtual) return "In front on the virtual screen: ${frontPackage(svc, t) ?: "nothing (no app open there)"}"
         val pkg = mainRoot(svc)?.packageName ?: svc.foregroundPackage
         return "In front: ${pkg ?: "unknown"}"
@@ -504,26 +505,26 @@ object AndroidAutomation {
      * The phone's own screen's active window. While the virtual screen runs, Android's "active window" can be on it
      * (the display used last), so then it's taken from display 0's windows.
      */
-    private fun mainRoot(svc: AutomationAccessibilityService): AccessibilityNodeInfo? {
-        if (!VScreen.state.value.running || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return svc.rootInActiveWindow
+    private fun mainRoot(svc: AutomationAccessibilityService?): AccessibilityNodeInfo? {
+        if (!VScreen.state.value.running || Build.VERSION.SDK_INT < Build.VERSION_CODES.R || svc == null) return svc?.rootInActiveWindow
         val windows = windowsOn(svc, Display.DEFAULT_DISPLAY)
         val w = windows.firstOrNull { it.isActive } ?: windows.firstOrNull { it.isFocused }
             ?: windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
         return w?.root ?: svc.rootInActiveWindow?.takeIf { it.window?.displayId == Display.DEFAULT_DISPLAY }
     }
 
-    private fun frontPackage(svc: AutomationAccessibilityService, t: Target): String? =
-        if (!t.virtual) (mainRoot(svc)?.packageName?.toString() ?: svc.foregroundPackage)
-        else topAppRoot(svc, t.displayId)?.packageName?.toString() ?: svc.foregroundPackage(t.displayId)
+    private fun frontPackage(svc: AutomationAccessibilityService?, t: Target): String? =
+        if (!t.virtual) (mainRoot(svc)?.packageName?.toString() ?: svc?.foregroundPackage)
+        else topAppRoot(svc, t.displayId)?.packageName?.toString() ?: svc?.foregroundPackage(t.displayId)
 
     /** Windows on [displayId], top first (Android 11+). */
-    private fun windowsOn(svc: AutomationAccessibilityService, displayId: Int): List<android.view.accessibility.AccessibilityWindowInfo> {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
+    private fun windowsOn(svc: AutomationAccessibilityService?, displayId: Int): List<android.view.accessibility.AccessibilityWindowInfo> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || svc == null) return emptyList()
         return svc.windowsOnAllDisplays.get(displayId).orEmpty().sortedByDescending { it.layer }
     }
 
     /** The topmost app window's content on [displayId]. */
-    private fun topAppRoot(svc: AutomationAccessibilityService, displayId: Int): AccessibilityNodeInfo? {
+    private fun topAppRoot(svc: AutomationAccessibilityService?, displayId: Int): AccessibilityNodeInfo? {
         val windows = windowsOn(svc, displayId)
         return windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }?.root
             ?: windows.firstNotNullOfOrNull { it.root }
