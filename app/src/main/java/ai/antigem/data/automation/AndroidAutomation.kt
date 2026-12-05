@@ -362,19 +362,19 @@ object AndroidAutomation {
         return text(if (msg.isBlank()) tree else "$msg\n\n$tree")
     }
 
-    private suspend fun runSteps(context: Context, svc: AutomationAccessibilityService, args: JSONObject): JSONObject {
+    private suspend fun runSteps(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target = MAIN): JSONObject {
         val steps = args.optJSONArray("steps") ?: return error("Missing 'steps' array.")
         val log = mutableListOf<String>()
         for (i in 0 until steps.length()) {
             val step = steps.optJSONObject(i) ?: return error("Step $i is not an object.")
             val action = step.optString("action").lowercase()
             val res = when (action) {
-                "launch" -> launchApp(context, step)
-                "wait" -> waitFor(svc, step)
-                "tap" -> tap(svc, step)
-                "type" -> typeText(svc, step)
-                "scroll" -> scroll(context, svc, step)
-                "back", "home" -> globalAction(svc, action)
+                "launch" -> launchApp(context, step, t)
+                "wait" -> waitFor(svc, step, t)
+                "tap" -> tap(svc, step, t)
+                "type" -> typeText(svc, step, t)
+                "scroll" -> scroll(context, svc, step, t)
+                "back", "home" -> globalAction(svc, action, t)
                 else -> return error("Step $i: unknown action '$action'")
             }
             val msg = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
@@ -397,6 +397,8 @@ object AndroidAutomation {
     private val allowedWhilePrivateSpace = setOf("android_get_status", "android_get_device_info", "android_version", "android_list_apps")
 
     suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
+        notReadyMessage(context)?.let { return error(it) }
+        val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         // AntiGem's Private Space on screen (on its own or beside another app): tools may not read, picture or work the screen
         if (name !in allowedWhilePrivateSpace && ai.antigem.data.privatespace.PrivateSpace.pageOpen) {
             return error("AntiGem's Private Space is open on screen (maybe beside another app). While it is visible, phone-control tools can't read, capture or control the screen or run shell commands. Ask the user to leave the Private Space page first.")
@@ -413,14 +415,14 @@ object AndroidAutomation {
         } else MAIN
         return runCatching {
             when (name) {
-                "android_get_status" -> status(context)
+                "android_get_status" -> status(context, svc)
                 "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
                 "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000), t))
                 "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t)
                 "android_tap" -> maybeWithTree(svc, args, tap(svc, args, t))
                 "android_type_text" -> maybeWithTree(svc, args, typeText(svc, args, t))
                 "android_scroll" -> maybeWithTree(svc, args, scroll(context, svc, args, t))
-                "android_run_steps" -> runSteps(context, svc, args)
+                "android_run_steps" -> runSteps(context, svc, args, t)
                 "android_swipe" -> {
                     val x1 = args.getDouble("x1").toFloat(); val y1 = args.getDouble("y1").toFloat()
                     val x2 = args.getDouble("x2").toFloat(); val y2 = args.getDouble("y2").toFloat()
@@ -1077,6 +1079,18 @@ object AndroidAutomation {
     }
 
     private fun openIntent(context: Context, args: JSONObject, t: Target = MAIN): JSONObject {
+        val intent = Intent(args.optString("action").ifBlank { Intent.ACTION_VIEW })
+        args.optString("uri").ifBlank { args.optString("url") }.ifBlank { null }?.let { intent.data = Uri.parse(it) }
+        args.optString("package").ifBlank { args.optString("package_name") }.ifBlank { null }?.let { intent.setPackage(it) }
+        if (intent.action == Intent.ACTION_VIEW && intent.data == null) return error("ACTION_VIEW needs a uri.")
+        return try {
+            startActivityBestEffort(context, intent)
+            text("Started.")
+        } catch (e: android.content.ActivityNotFoundException) {
+            error("No app can handle that intent.")
+        }
+    }
+
     private suspend fun launchApp(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
         val name = args.optString("name").trim()
         val pkg = args.optString("package").trim().ifBlank {

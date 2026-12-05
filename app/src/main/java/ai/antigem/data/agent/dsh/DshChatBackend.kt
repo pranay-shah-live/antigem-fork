@@ -94,6 +94,9 @@ class DshChatBackend(
 
     override val kind = AgentKind.DSH
 
+    private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
+
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     override val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
     override val currentConversation: StateFlow<Conversation?> = store.currentConversation.asStateFlow()
