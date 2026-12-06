@@ -59,14 +59,13 @@ modifier = Modifier.searchableSetting(SettingsSection.TERMINAL, L.a.b.title)
    - Preserve `pranay-shah-live/antigem-fork` URLs in `AppUpdateManager.kt`, `AppUpdateDialog.kt`, `CrashActivity.kt`, and `SettingsDialog.kt`.
 
 4. **Critical Fork-Only Features to Protect**
-   - **Web Sync**: `data/websync/*`, `ui/websync/*`, `assets/web-sync/*`, `web-sync-ui/*`, `antigem.local` mDNS
+   - **Core Identity & Updater**: `antigem.ai` package ID (`app/build.gradle.kts`, `termux-am-build/build.gradle.kts`, `TermuxRelocation.kt` including `ai.antigem` -> `antigem.ai` rewrite), `pranay-shah-live/antigem-fork` URLs & debug-build updater (`AppUpdateManager.kt`, `AppUpdateDialog.kt`, `CrashActivity.kt`, `SettingsDialog.kt`), telemetry stripped
+   - **Web Sync**: `data/websync/*`, `ui/websync/*`, `assets/web-sync/*`, `web-sync-ui/*`
    - **JEV (System-1) Integration**: `data/jev/*`, `data/agent/jev/*`, `TrajectoryEngine.initJevOrchestrator`, `AndroidLocalBridgeServer` `/jev`
    - **Persistent Overlay Window**: `FloatingChatOverlayService.kt`
-   - **Jarvis & Voice Call Upgrades**: `JarvisService.kt` (screen-locked wake lock), `AgyVoiceCall.kt` / `AgyVoiceCallUi.kt` (typed command input, `UserTranscript`, disconnect feedback), two-level language/voice dropdowns
-   - **Custom Notification System & Background Alerts**: `data/attention/*` (`AgentNotifier.kt`, `AttentionHub.kt`, `AttentionActionReceiver.kt`)
-   - **Android Automation, Shizuku & Browser/CDP**: `AndroidAutomation.kt` (`android_run_steps`, `maybeWithTree`, 1-shot assistant tools), `ShizukuShell.kt` (universal Shizuku fork detection), CDP/browser MCP secret key protection
-   - **Providers, Terminal & Settings UX**: Codex 3rd-party OpenAI-compatible provider, `opencode` terminal wrapper, REA install terminal visibility, `SettingsSearchIndex`, "Restart server" button, shared theme wallpaper, clickable inline code file paths, user prompts in sidebar chat search, telemetry stripped
-   - **Netcap**: Ensure `netcap` files and `/network` MCP bridge are not accidentally deleted
+   - **Jarvis & Voice Call Upgrades**: `allowAgentWhenLocked` (`JarvisPreferences.kt`, `JarvisController.kt`, `JarvisMcp.kt`, `JarvisSettingsScreen.kt`), `JarvisFloating.kt` (`SOFT_INPUT_ADJUST_RESIZE`), `AgyVoiceCall.sendText()` (`UserTranscript` + disconnect feedback), `AgyVoiceCallUi.kt` typed command bar, `AgyVoiceBubble.kt`, two-level language/voice dropdowns (`JarvisVoice.deviceVoiceInfos()`, `JarvisSettingsScreen.kt`)
+   - **Android Automation & Shizuku**: `AndroidAutomation.kt` (`android_run_steps`, `maybeWithTree`, 9 one-shot tools) + `AutomationNotificationListenerService.kt`, `ShizukuShell.kt` (universal Shizuku fork detection)
+   - **UX**: Top-of-page "Restart server" button (`ServersSettingsScreen.kt`), clickable inline code file paths (`MarkdownContent.kt`), user prompts in sidebar inline chat search (`ChatSearchCache.kt`, `ChatHistoryDrawer.kt`)
 
 5. **Conflict Resolution Rule**
    - Whenever any new upstream commit conflicts with or threatens to overwrite any protected fork feature, **inform the user** and find a way to import the new commit without overwriting the fork's feature—combining both so they can coexist.
