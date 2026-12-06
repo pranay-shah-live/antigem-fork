@@ -42,7 +42,9 @@ import ai.antigem.data.vscreen.VScreenNotice
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
 import java.io.ByteArrayOutputStream
+import java.io.StringReader
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -66,6 +68,8 @@ object AndroidAutomation {
         "android_get_notifications / android_reply_notification for WhatsApp/Gmail/app notifications (batch-triage 5+ items with `jev_batch` / `jev_ask`), " +
         "android_launch_app / android_open_intent / android_list_apps for apps and deep links, and android_get_device_info / android_get_status for phone state. " +
         "All of these non-UI tools work even when the Accessibility service is off. " +
+        "Screen tools (tap, swipe, type, keys, screenshots) go through ADB, Shizuku or root (`input`, `screencap`) when it is available, " +
+        "and through the Accessibility service otherwise; the UI tree comes from the Accessibility service when it is on, else from `uiautomator dump`. " +
         "Only when no 1-shot tool covers the task: prefer `android_get_ui_tree(format='compact')` + `android_tap(element_id)` / `android_type_text` / `android_scroll` " +
         "over `android_screenshot` + raw coordinates (ids are only valid for the latest tree; use screenshots only for unlabelled canvases/WebViews). " +
         "VERIFICATION: NEVER mark a UI action (Play, Update, Send) complete without verifying the resulting state on screen or via audio/status. " +
@@ -86,6 +90,12 @@ object AndroidAutomation {
 
     /** Elements of the latest android_get_ui_tree, by id. */
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
+
+    /** Bounds of the elements of the latest tree read through `uiautomator dump` (shell), by id. */
+    private val shellElements = ConcurrentHashMap<String, Rect>()
+
+    /** For each element of a shell tree, the bounds of the nearest scrollable around it. */
+    private val shellScroll = ConcurrentHashMap<String, Rect>()
 
     // Torch state comes from CameraManager's callback; the lock lets a tool wait for the phone's answer.
     private val torchLock = ReentrantLock()
@@ -124,13 +134,14 @@ object AndroidAutomation {
 
     fun canTakeScreenshots(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
-    /** Why the MCP can't be used yet, or null when it can. */
+    /** Why the Accessibility service can't be used, or null when it runs (AndroidAutomation.call also accepts shell access). */
     fun notReadyMessage(context: Context): String? = when {
         isServiceRunning() -> null
         isServiceEnabledInSettings(context) -> "Android Automation's accessibility service is turned on but not running. " +
             "Ask the user to turn \"AntiGem Android Automation\" off and on again in Android Settings → Accessibility, then reconnect this MCP server."
         else -> "Android Automation is not set up. Ask the user to open AntiGem → Settings → Android Automation and grant the permissions there " +
-            "(the Accessibility service; on Android 13+ they may first need App info → ⋮ → Allow restricted settings). Then reconnect this MCP server."
+            "(the Accessibility service; on Android 13+ they may first need App info → ⋮ → Allow restricted settings), or to set up " +
+            "ADB, Shizuku or Root in AntiGem → Settings → ADB Connect (that drives the screen without Accessibility). Then reconnect this MCP server."
     }
 
     fun openAccessibilitySettings(context: Context) {
@@ -374,27 +385,27 @@ object AndroidAutomation {
     private fun error(message: String) = text(message).put("isError", true)
     private fun staleElement(id: String) = error("Element $id isn't in the latest UI tree (the screen changed). Call android_get_ui_tree again.")
 
-    private suspend fun maybeWithTree(svc: AutomationAccessibilityService, args: JSONObject, result: JSONObject): JSONObject {
+    private suspend fun maybeWithTree(svc: AutomationAccessibilityService?, args: JSONObject, t: Target, result: JSONObject): JSONObject {
         if (result.optBoolean("isError") || !args.optBoolean("include_tree", false)) return result
-        svc.awaitIdle()
+        settle(svc, t)
         val msg = result.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
-        val tree = uiTree(svc, null, false, 150)
-        return text(if (msg.isBlank()) tree else "$msg\n\n$tree")
+        val current = tree(svc, null, false, 150, t)
+        return text(if (msg.isBlank()) current else "$msg\n\n$current")
     }
 
-    private suspend fun runSteps(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target = MAIN): JSONObject {
+    private suspend fun runSteps(context: Context, svc: AutomationAccessibilityService?, args: JSONObject, t: Target = MAIN, shell: Boolean): JSONObject {
         val steps = args.optJSONArray("steps") ?: return error("Missing 'steps' array.")
         val log = mutableListOf<String>()
         for (i in 0 until steps.length()) {
             val step = steps.optJSONObject(i) ?: return error("Step $i is not an object.")
             val action = step.optString("action").lowercase()
             val res = when (action) {
-                "launch" -> launchApp(context, step, t)
-                "wait" -> waitFor(svc, step, t)
-                "tap" -> tap(svc, step, t)
-                "type" -> typeText(svc, step, t)
-                "scroll" -> scroll(context, svc, step, t)
-                "back", "home" -> globalAction(svc, action, t)
+                "launch" -> launchApp(context, svc, step, t, shell)
+                "wait" -> waitFor(context, svc, step, t, shell)
+                "tap" -> tap(svc, step, t, shell)
+                "type" -> typeText(svc, step, t, shell)
+                "scroll" -> scroll(context, svc, step, t, shell)
+                "back", "home" -> globalAction(svc, action, t, shell)
                 else -> return error("Step $i: unknown action '$action'")
             }
             val msg = res.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
@@ -403,8 +414,8 @@ object AndroidAutomation {
         }
         val summary = log.joinToString("\n")
         if (!args.optBoolean("include_tree", true)) return text(summary)
-        svc.awaitIdle()
-        return text("$summary\n\n${uiTree(svc, null, false, 150)}")
+        settle(svc, t)
+        return text("$summary\n\n${tree(svc, null, false, 150, t)}")
     }
 
     // ---------------- calls ----------------
@@ -435,43 +446,50 @@ object AndroidAutomation {
         }
         // tools that don't use the Accessibility service run even while it is turned off
         apiCall(context, name, args)?.let { return it }
-        notReadyMessage(context)?.let { return error(it) }
-        val svc = AutomationAccessibilityService.instance ?: return error("Accessibility service not running")
+        val svc = AutomationAccessibilityService.instance
+        // ADB, Shizuku or root sends the touches and keys, takes screenshots and (without Accessibility) reads the tree
+        val shell = DeviceAccess.notReadyMessage() == null
+        if (svc == null && !shell) return error(notReadyMessage(context) ?: "Accessibility service not running")
         val virtualOn = VScreen.isEnabled(context)
         if (name == "android_virtual_screen" && !virtualOn) {
             return error("The virtual screen is turned off. The user can turn it on in AntiGem → Settings → Android Automation → Virtual screen.")
         }
-        // screen tools work on the virtual screen while it is turned on, unless screen = main
-        val t = if (virtualOn && name in screenTools && !args.optString("screen").equals("main", true)) {
+        if (name == "android_virtual_screen" && svc == null) {
+            return error("The virtual screen needs the Accessibility service. ${notReadyMessage(context)}")
+        }
+        // screen tools work on the virtual screen while it is turned on, unless screen = main (it needs Accessibility to run)
+        val t = if (virtualOn && svc != null && name in screenTools && !args.optString("screen").equals("main", true)) {
             val s = VScreen.ensureRunning(context).getOrElse { return error(it.message ?: "The virtual screen couldn't start.") }
             VScreen.markUsed()
             Target(s.displayId)
         } else MAIN
+        // the virtual screen is read and driven through the Accessibility service; the shell path is the phone's screen
+        if (t.virtual && svc == null) return error("Screen tools on the virtual screen need the Accessibility service. ${notReadyMessage(context)}")
         return runCatching {
             when (name) {
-                "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000), t))
-                "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t)
-                "android_tap" -> maybeWithTree(svc, args, tap(svc, args, t))
-                "android_type_text" -> maybeWithTree(svc, args, typeText(svc, args, t))
-                "android_scroll" -> maybeWithTree(svc, args, scroll(context, svc, args, t))
-                "android_run_steps" -> runSteps(context, svc, args, t)
+                "android_get_ui_tree" -> text(tree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000), t))
+                "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t, shell)
+                "android_tap" -> maybeWithTree(svc, args, t, tap(svc, args, t, shell))
+                "android_type_text" -> maybeWithTree(svc, args, t, typeText(svc, args, t, shell))
+                "android_scroll" -> maybeWithTree(svc, args, t, scroll(context, svc, args, t, shell))
+                "android_run_steps" -> runSteps(context, svc, args, t, shell)
                 "android_swipe" -> {
                     val x1 = args.getDouble("x1").toFloat(); val y1 = args.getDouble("y1").toFloat()
                     val x2 = args.getDouble("x2").toFloat(); val y2 = args.getDouble("y2").toFloat()
-                    if (!swipeOn(svc, t, x1, y1, x2, y2, args.optLong("duration_ms", 300))) return error("The swipe was cancelled (the screen may be off or locked).")
-                    svc.awaitIdle(displayId = t.displayId)
+                    if (!swipeOn(svc, t, x1, y1, x2, y2, args.optLong("duration_ms", 300), shell)) return error("The swipe was cancelled (the screen may be off or locked).")
+                    settle(svc, t)
                     text("Swiped. ${foreground(svc, t)}")
                 }
-                "android_global_action" -> globalAction(svc, args.getString("action"), t)
-                "android_launch_app" -> launchApp(context, svc, args, t)
-                "android_open_intent" -> openIntent(context, svc, args, t)
-                "android_wait_for" -> waitFor(svc, args, t)
-                "android_press_key" -> pressKey(svc, args.getString("key"), t)
-                "android_virtual_screen" -> virtualScreen(context, svc, args)
+                "android_global_action" -> globalAction(svc, args.getString("action"), t, shell)
+                "android_launch_app" -> launchApp(context, svc, args, t, shell)
+                "android_open_intent" -> openIntent(context, svc, args, t, shell)
+                "android_wait_for" -> waitFor(context, svc, args, t, shell)
+                "android_press_key" -> pressKey(svc, args.getString("key"), t, shell)
+                "android_virtual_screen" -> virtualScreen(context, svc ?: return error("The virtual screen needs the Accessibility service."), args)
                 else -> error("Unknown tool $name")
             }
         }.getOrElse { error("$name failed: ${it.message ?: it.javaClass.simpleName}") }
-            .also { if (t.virtual) VScreenNotice.update(context, frontPackage(svc, t)) }
+            .also { if (t.virtual && svc != null) VScreenNotice.update(context, frontPackage(svc, t)) }
     }
 
     /**
@@ -514,13 +532,6 @@ object AndroidAutomation {
                 else -> error("Unknown tool $name")
             }
         }.getOrElse { error("$name failed: ${it.message ?: it.javaClass.simpleName}") }
-    }
-
-    /** Runs [block] when the accessibility service is running; else returns [notReadyMessage]. */
-    private suspend fun withAccessibility(context: Context, block: suspend (AutomationAccessibilityService) -> JSONObject): JSONObject {
-        notReadyMessage(context)?.let { return error(it) }
-        val svc = AutomationAccessibilityService.instance ?: return error("Accessibility service not running")
-        return block(svc)
     }
 
     /** Runs [block] when the picked device access (ADB, Shizuku or root) can run commands now; else says why not. */
@@ -585,18 +596,35 @@ object AndroidAutomation {
         return s.logicalWidth to s.logicalHeight
     }
 
-    /** A swipe (or, with equal points, a touch held for [ms]) on the targeted screen. */
-    private suspend fun swipeOn(svc: AutomationAccessibilityService, t: Target, x1: Float, y1: Float, x2: Float, y2: Float, ms: Long): Boolean {
-        if (t.virtual) {
-            runCatching { return VScreen.swipe(x1, y1, x2, y2, ms) }
-            // helper gone: accessibility can still touch that display
-        }
-        return svc.gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, ms, t.displayId)
+    /** A short pause after an action when there is no Accessibility service to wait for the screen to settle. */
+    private suspend fun settle(svc: AutomationAccessibilityService?, t: Target = MAIN) {
+        if (svc != null) svc.awaitIdle(displayId = t.displayId) else delay(150)
     }
 
-    private fun status(context: Context, svc: AutomationAccessibilityService?): JSONObject {
+    /** Quotes [value] for `/system/bin/sh`. */
+    private fun shQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+    /**
+     * A swipe (or, with equal points, a touch held for [ms]) on the targeted screen: `input swipe` through ADB, Shizuku
+     * or root when [shell] is set, else the Accessibility service's gesture. The virtual screen goes through its helper.
+     */
+    private suspend fun swipeOn(svc: AutomationAccessibilityService?, t: Target, x1: Float, y1: Float, x2: Float, y2: Float, ms: Long, shell: Boolean): Boolean {
+        if (t.virtual) {
+            runCatching { return VScreen.swipe(x1, y1, x2, y2, ms) }
+            // helper gone: shell or accessibility can still touch that display
+        }
+        if (shell) {
+            val display = if (t.virtual) "-d ${t.displayId} " else ""
+            if (DeviceAccess.shell("input ${display}swipe ${x1.toInt()} ${y1.toInt()} ${x2.toInt()} ${y2.toInt()} $ms", 15).exitCode == 0) return true
+        }
+        if (svc != null) return svc.gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, ms, t.displayId)
+        return false
+    }
+
+    private suspend fun status(context: Context, svc: AutomationAccessibilityService?): JSONObject {
         val (w, h) = screenSize(context)
         val access = DeviceAccess.describe()
+        val shell = DeviceAccess.notReadyMessage() == null
         val power = context.getSystemService(PowerManager::class.java)
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         return text(JSONObject().apply {
@@ -609,8 +637,14 @@ object AndroidAutomation {
             put("notification_listener", AutomationNotificationListenerService.instance != null)
             put("foreground_package", svc?.let { mainRoot(it)?.packageName ?: it.foregroundPackage } ?: JSONObject.NULL)
             put("foreground_activity", svc?.foregroundClass ?: JSONObject.NULL)
-            put("screenshots", if (canTakeScreenshots()) "yes" else "through ${DeviceAccess.mode.value.label} (Android 10 and older)")
+            put("screenshots", if (shell || canTakeScreenshots()) "yes" else "through ${DeviceAccess.mode.value.label} (Android 10 and older)")
             put("shell_access", access)
+            put("screen_control", when {
+                shell && svc != null -> "$access first, accessibility for reading"
+                shell -> "$access (accessibility off)"
+                svc != null -> "accessibility"
+                else -> "none"
+            })
             if (VScreen.isEnabled(context) && svc != null) put("virtual_screen", virtualStatus(svc))
         }.toString(2))
     }
@@ -881,6 +915,8 @@ object AndroidAutomation {
 
     private fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String {
         elements.clear()
+        shellElements.clear()
+        shellScroll.clear()
         elementDisplay.clear()
         val roots = if (t.virtual) {
             var windows = windowsOn(svc, t.displayId)
@@ -952,6 +988,126 @@ object AndroidAutomation {
 
     private fun screenSizeText(): String = VScreen.state.value.let { "${it.logicalWidth}x${it.logicalHeight} px" }
 
+    /** The UI tree: through the Accessibility service when it runs, else through `uiautomator dump` (shell). */
+    private suspend fun tree(svc: AutomationAccessibilityService?, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String =
+        if (svc != null) uiTree(svc, filter, allWindows, max, t) else shellTree(filter, max, t)
+
+    /** The raw XML of the phone's screen through `uiautomator dump`, or null when shell can't read it (or for the virtual screen). */
+    private suspend fun shellDumpXml(t: Target): String? {
+        if (t.virtual) return null // uiautomator dump reads the main display only
+        val file = "/data/local/tmp/antigem-ui.xml"
+        val res = DeviceAccess.shell("uiautomator dump $file >/dev/null 2>&1 && cat $file; rm -f $file", 30)
+        val xml = res.output
+        return if (xml.contains("<hierarchy")) xml.substring(xml.indexOf('<')) else null
+    }
+
+    /** The UI tree through `uiautomator dump`, for when the Accessibility service is off. */
+    private suspend fun shellTree(filter: String?, max: Int, t: Target): String {
+        val xml = shellDumpXml(t)
+        if (xml == null) {
+            // no tree: old ids must not tap stale spots
+            elements.clear()
+            shellElements.clear()
+            shellScroll.clear()
+            elementDisplay.clear()
+            return "The screen couldn't be read through shell (uiautomator dump failed: the screen may be off, locked or showing a secure window)."
+        }
+        return parseUiAutomatorXml(xml, filter, max, t)
+    }
+
+    private fun parseBounds(value: String?): Rect? {
+        val match = Regex("\\[(-?\\d+),(-?\\d+)]\\[(-?\\d+),(-?\\d+)]").find(value ?: return null) ?: return null
+        val (l, t, r, b) = match.destructured
+        return Rect(l.toInt(), t.toInt(), r.toInt(), b.toInt())
+    }
+
+    /**
+     * Lists a `uiautomator dump` in the same shape as [uiTree] and keeps its ids, bounds and nearest scrollable, so tap,
+     * type and scroll work by element id without the Accessibility service.
+     */
+    private fun parseUiAutomatorXml(xml: String, filter: String?, max: Int, t: Target): String {
+        elements.clear()
+        shellElements.clear()
+        shellScroll.clear()
+        elementDisplay.clear()
+        val out = StringBuilder()
+        var count = 0
+        var truncated = false
+        val parser = android.util.Xml.newPullParser()
+        try {
+            parser.setInput(StringReader(xml))
+        } catch (e: Exception) {
+            return "Couldn't read the UI tree: ${e.message ?: e.javaClass.simpleName}"
+        }
+        var depth = 0
+        val scrolls = ArrayDeque<Rect?>()
+        var event: Int
+        while (true) {
+            event = try { parser.next() } catch (e: Exception) { break }
+            if (event == XmlPullParser.END_DOCUMENT) break
+            if (event == XmlPullParser.START_TAG) {
+                if (parser.name != "node") continue
+                depth++
+                val label = parser.getAttributeValue(null, "text")?.trim().orEmpty()
+                val desc = parser.getAttributeValue(null, "content-desc")?.trim().orEmpty()
+                val hint = parser.getAttributeValue(null, "hint")?.trim().orEmpty()
+                val className = parser.getAttributeValue(null, "class").orEmpty()
+                val resId = parser.getAttributeValue(null, "resource-id")?.substringAfter(":id/").orEmpty()
+                val clickable = parser.getAttributeValue(null, "clickable") == "true"
+                val longClickable = parser.getAttributeValue(null, "long-clickable") == "true"
+                val editable = className.endsWith("EditText")
+                val scrollable = parser.getAttributeValue(null, "scrollable") == "true"
+                val checkable = parser.getAttributeValue(null, "checkable") == "true"
+                val checked = parser.getAttributeValue(null, "checked") == "true"
+                val selected = parser.getAttributeValue(null, "selected") == "true"
+                val focused = parser.getAttributeValue(null, "focused") == "true"
+                val enabled = parser.getAttributeValue(null, "enabled") != "false"
+                val password = parser.getAttributeValue(null, "password") == "true"
+                val bounds = parseBounds(parser.getAttributeValue(null, "bounds"))
+                val nearestScroll = if (scrollable && bounds != null) Rect(bounds) else scrolls.lastOrNull()
+                scrolls.addLast(nearestScroll)
+                val matches = filter == null || listOf(label, desc, hint, resId).any { it.contains(filter, true) }
+                val actionable = clickable || longClickable || scrollable || checkable || editable
+                if (bounds != null && (actionable || label.isNotEmpty() || desc.isNotEmpty()) && matches) {
+                    if (count >= max) truncated = true else {
+                        val id = "e${++count}"
+                        shellElements[id] = Rect(bounds)
+                        nearestScroll?.let { shellScroll[id] = Rect(it) }
+                        elementDisplay[id] = t.displayId
+                        out.append("  ".repeat(depth)).append('[').append(id).append("] ")
+                            .append(className.substringAfterLast('.').ifEmpty { "View" })
+                        if (label.isNotEmpty()) out.append(" \"").append(label.take(120).replace('\n', ' ')).append('"')
+                        if (desc.isNotEmpty() && desc != label) out.append(" desc=\"").append(desc.take(120).replace('\n', ' ')).append('"')
+                        if (hint.isNotEmpty() && hint != label) out.append(" hint=\"").append(hint.take(60)).append('"')
+                        if (resId.isNotEmpty()) out.append(" id=").append(resId)
+                        out.append(" @").append(bounds.centerX()).append(',').append(bounds.centerY())
+                        out.append(" [").append(bounds.left).append(',').append(bounds.top).append(',').append(bounds.right).append(',').append(bounds.bottom).append(']')
+                        val flags = buildList {
+                            if (clickable) add("clickable")
+                            if (longClickable) add("long-clickable")
+                            if (editable) add("editable")
+                            if (scrollable) add("scrollable")
+                            if (checkable) add(if (checked) "checked" else "unchecked")
+                            if (selected) add("selected")
+                            if (focused) add("focused")
+                            if (!enabled) add("disabled")
+                            if (password) add("password")
+                        }
+                        if (flags.isNotEmpty()) out.append(' ').append(flags.joinToString(","))
+                        out.append('\n')
+                    }
+                }
+            } else if (event == XmlPullParser.END_TAG && parser.name == "node") {
+                depth--
+                if (scrolls.isNotEmpty()) scrolls.removeLast()
+            }
+        }
+        out.insert(0, "Window: shell (uiautomator dump)\n")
+        if (count == 0) out.append(if (filter != null) "No elements match \"$filter\".\n" else "No readable elements; try android_screenshot.\n")
+        if (truncated) out.append("…more elements not shown; use filter or max_elements.\n")
+        return out.toString()
+    }
+
     private fun windowType(type: Int) = when (type) {
         android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION -> "app"
         android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "keyboard"
@@ -967,72 +1123,149 @@ object AndroidAutomation {
 
     // ---------------- actions ----------------
 
-    private suspend fun tapAt(svc: AutomationAccessibilityService, x: Float, y: Float, long: Boolean, t: Target = MAIN): Boolean =
-        if (t.virtual) swipeOn(svc, t, x, y, x, y, if (long) 700 else 50)
-        else svc.gesture(Path().apply { moveTo(x, y) }, if (long) 700 else 60)
+    private suspend fun tapAt(svc: AutomationAccessibilityService?, x: Float, y: Float, long: Boolean, t: Target = MAIN, shell: Boolean = false): Boolean =
+        if (t.virtual) swipeOn(svc, t, x, y, x, y, if (long) 700 else 50, shell)
+        else if (shell) {
+            val cmd = if (long) "input swipe ${x.toInt()} ${y.toInt()} ${x.toInt()} ${y.toInt()} 700"
+                else "input tap ${x.toInt()} ${y.toInt()}"
+            DeviceAccess.shell(cmd, 15).exitCode == 0 || svc?.gesture(Path().apply { moveTo(x, y) }, if (long) 700 else 60) == true
+        } else svc?.gesture(Path().apply { moveTo(x, y) }, if (long) 700 else 60) == true
 
-    private suspend fun tap(svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+    /** The bounds of element [id] from the latest tree, read either through Accessibility or through shell. */
+    private fun elementBounds(id: String): Rect? =
+        elements[id]?.takeIf { it.refresh() }?.let { node -> Rect().also { node.getBoundsInScreen(it) } } ?: shellElements[id]
+
+    private suspend fun tap(svc: AutomationAccessibilityService?, args: JSONObject, t: Target, shell: Boolean): JSONObject {
         val long = args.optBoolean("long_press")
         val (id, node) = element(args)
         val what: String
         if (id != null) {
-            node ?: return staleElement(id)
-            val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-            val target = generateSequence(node) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable }
-            if (target?.performAction(action) != true) {
-                // Not clickable through accessibility (custom views, games): touch its center instead
-                val r = Rect().also { node.getBoundsInScreen(it) }
-                if (!tapAt(svc, r.exactCenterX(), r.exactCenterY(), long, Target(elementDisplay[id] ?: t.displayId))) return error("Couldn't tap $id (the screen may be off or locked).")
+            val on = Target(elementDisplay[id] ?: t.displayId)
+            val clickable = node?.let { n -> generateSequence(n) { it.parent }.firstOrNull { if (long) it.isLongClickable else it.isClickable } }
+            // shell first: a real touch on the middle of the element (the nearest clickable one)
+            if (shell || node == null) {
+                val bounds = clickable?.let { Rect().also { r -> it.getBoundsInScreen(r) } } ?: elementBounds(id) ?: return staleElement(id)
+                if (!tapAt(svc, bounds.exactCenterX(), bounds.exactCenterY(), long, on, shell)) return error("Couldn't tap $id (the screen may be off or locked).")
+            } else {
+                val action = if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+                if (clickable?.performAction(action) != true) {
+                    // not clickable through accessibility (custom views, games): touch its center instead
+                    val bounds = Rect().also { node.getBoundsInScreen(it) }
+                    if (!tapAt(svc, bounds.exactCenterX(), bounds.exactCenterY(), long, on, shell)) return error("Couldn't tap $id (the screen may be off or locked).")
+                }
             }
             what = id
         } else {
             if (!args.has("x") || !args.has("y")) return error("Give element_id, or x and y.")
             val x = args.getDouble("x").toFloat()
             val y = args.getDouble("y").toFloat()
-            if (!tapAt(svc, x, y, long, t)) return error("The tap was cancelled (the screen may be off or locked).")
+            if (!tapAt(svc, x, y, long, t, shell)) return error("The tap was cancelled (the screen may be off or locked).")
             what = "${x.toInt()},${y.toInt()}"
         }
-        svc.awaitIdle(displayId = t.displayId)
+        settle(svc, t)
         return text("${if (long) "Long-pressed" else "Tapped"} $what. ${foreground(svc, t)}")
     }
 
-    private suspend fun typeText(svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+    private fun focusField(svc: AutomationAccessibilityService?, t: Target): AccessibilityNodeInfo? =
+        if (svc == null) null
+        else if (t.virtual) windowsOn(svc, t.displayId).firstNotNullOfOrNull { w -> w.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+        else mainRoot(svc)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+
+    private suspend fun typeText(svc: AutomationAccessibilityService?, args: JSONObject, t: Target, shell: Boolean): JSONObject {
         val (id, node) = element(args)
-        if (id != null && node == null) return staleElement(id)
-        val focusRoot = if (t.virtual) windowsOn(svc, t.displayId).firstNotNullOfOrNull { w -> w.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
-            else mainRoot(svc)?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val target = node ?: focusRoot
+        if (id != null && node == null && shellElements[id] == null) return staleElement(id)
+        if (node != null && !node.isEditable) return error("$id is not a text field.")
+        val text = args.getString("text")
+        val append = args.optBoolean("append")
+        val submit = args.optBoolean("submit")
+        // shell first: `input text` types into the focused field, and can only send plain ASCII
+        if (shell && !t.virtual && text.isNotEmpty() && text.all { it.code in 0x20..0x7e }) {
+            if (id == null && svc != null && focusField(svc, t)?.isEditable != true) return error("No text field is focused. Tap one first, or pass its element_id.")
+            if (id != null) {
+                node?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                if (node == null || !node.isFocused) {
+                    val bounds = node?.let { n -> Rect().also { n.getBoundsInScreen(it) } } ?: shellElements[id] ?: return staleElement(id)
+                    tapAt(svc, bounds.exactCenterX(), bounds.exactCenterY(), false, Target(elementDisplay[id] ?: t.displayId), shell)
+                }
+            }
+            if (!append && svc != null) {
+                // `input text` adds at the cursor: empty the field first
+                val field = node ?: focusField(svc, t)
+                if (field != null && field.isEditable) field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                })
+            } else if (append) {
+                // append at the end of the text, like the accessibility path does
+                DeviceAccess.shell("input keyevent 123", 10) // KEYCODE_MOVE_END
+            }
+            val res = DeviceAccess.shell("input text ${shQuote(text.replace(" ", "%s"))}", 20)
+            if (res.exitCode != 0) return error("Typing through shell failed: ${res.output.trim().ifBlank { "input text failed" }}")
+            var note = if (!append && svc == null) " (added: without the Accessibility service the old text can't be cleared first)" else ""
+            if (submit) note += if (DeviceAccess.shell("input keyevent 66", 15).exitCode == 0) " Submitted." else " Couldn't press enter; tap the send/search button instead."
+            settle(svc, t)
+            return text("Typed.$note ${foreground(svc, t)}")
+        }
+        val s = svc ?: return error("Typing \"$text\" needs the Accessibility service: shell `input text` can only send plain ASCII.")
+        val target = node ?: focusField(s, t)
             ?: return error("No text field is focused. Tap one first, or pass its element_id.")
         if (!target.isEditable) return error("${id ?: "The focused element"} is not a text field.")
         val showingHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && target.isShowingHintText
-        val existing = if (args.optBoolean("append") && !showingHint) target.text?.toString().orEmpty() else ""
+        val existing = if (append && !showingHint) target.text?.toString().orEmpty() else ""
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + args.getString("text"))
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + text)
         })
         if (!ok) return error("The field didn't accept text. Try tapping it first, or android_adb_shell with `input text`.")
         var note = ""
-        if (args.optBoolean("submit")) {
+        if (submit) {
             val submitted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 target.performAction(AccessibilityAction.ACTION_IME_ENTER.id)
             note = when {
                 submitted -> " Submitted."
                 t.virtual -> if (runCatching { VScreen.key(KeyEvent.KEYCODE_ENTER) }.getOrDefault(false)) " Pressed enter." else " Couldn't press enter; tap the send/search button instead."
-                DeviceAccess.shell("input keyevent 66", 15).exitCode == 0 -> " Pressed enter."
+                shell && DeviceAccess.shell("input keyevent 66", 15).exitCode == 0 -> " Pressed enter."
                 else -> " Couldn't press enter (needs Android 11+ or shell access: ADB, Shizuku or root); tap the send/search button instead."
             }
         }
-        svc.awaitIdle(displayId = t.displayId)
+        settle(svc, t)
         return text("Typed.$note ${foreground(svc, t)}")
     }
 
-    private suspend fun scroll(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+    /** The start and end points of a swipe inside [bounds] that scrolls its content [direction]. */
+    private fun scrollPoints(bounds: Rect, direction: String, d: Float): FloatArray {
+        val h = bounds.height() * d / 2
+        val w = bounds.width() * d / 2
+        val cx = bounds.exactCenterX()
+        val cy = bounds.exactCenterY()
+        return when (direction) {
+            "down" -> floatArrayOf(cx, cy + h, cx, cy - h)
+            "up" -> floatArrayOf(cx, cy - h, cx, cy + h)
+            "right" -> floatArrayOf(cx + w, cy, cx - w, cy)
+            else -> floatArrayOf(cx - w, cy, cx + w, cy)
+        }
+    }
+
+    private suspend fun scroll(context: Context, svc: AutomationAccessibilityService?, args: JSONObject, t: Target, shell: Boolean): JSONObject {
         val direction = args.getString("direction").lowercase()
+        val distance = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
         val (id, node) = element(args)
         if (id != null) {
+            val on = Target(elementDisplay[id] ?: t.displayId)
+            val scrollable = node?.let { n -> generateSequence(n) { it.parent }.firstOrNull { it.isScrollable } }
+            val bounds = scrollable?.let { Rect().also { r -> it.getBoundsInScreen(r) } } ?: shellScroll[id]
+            if (bounds == null) {
+                if (node == null && shellElements[id] == null) return staleElement(id)
+                return error("$id isn't inside anything scrollable. Omit element_id to swipe instead.")
+            }
+            if (shell || svc == null) {
+                // shell first: swipe inside the scrollable like a finger would
+                val p = scrollPoints(bounds, direction, distance)
+                if (!swipeOn(svc, on, p[0], p[1], p[2], p[3], 350, shell)) return error("The scroll was cancelled (the screen may be off or locked).")
+                settle(svc, on)
+                return text("Scrolled $direction.")
+            }
             node ?: return staleElement(id)
-            val scrollable = generateSequence(node) { it.parent }.firstOrNull { it.isScrollable }
-                ?: return error("$id isn't inside anything scrollable. Omit element_id to swipe instead.")
+            val s = scrollable ?: return error("$id isn't inside anything scrollable. Omit element_id to swipe instead.")
             val specific = when (direction) {
                 "up" -> AccessibilityAction.ACTION_SCROLL_UP
                 "down" -> AccessibilityAction.ACTION_SCROLL_DOWN
@@ -1040,35 +1273,51 @@ object AndroidAutomation {
                 else -> AccessibilityAction.ACTION_SCROLL_RIGHT
             }
             val generic = if (direction == "down" || direction == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            val ok = scrollable.performAction(specific.id) || scrollable.performAction(generic)
-            svc.awaitIdle(displayId = t.displayId)
+            val ok = s.performAction(specific.id) || s.performAction(generic)
+            settle(svc, on)
             return if (ok) text("Scrolled $direction.") else error("It can't scroll $direction any further.")
         }
         val (w, h) = screenSize(context, t)
-        val d = args.optDouble("distance", 0.5).coerceIn(0.1, 0.9).toFloat()
         val cx = w / 2f
         val cy = h / 2f
         // Swipe opposite to the direction of travel: to see content below, the finger moves up
         val (dx, dy) = when (direction) {
-            "down" -> 0f to -h * d / 2
-            "up" -> 0f to h * d / 2
-            "right" -> -w * d / 2 to 0f
-            else -> w * d / 2 to 0f
+            "down" -> 0f to -h * distance / 2
+            "up" -> 0f to h * distance / 2
+            "right" -> -w * distance / 2 to 0f
+            else -> w * distance / 2 to 0f
         }
-        if (!swipeOn(svc, t, cx - dx, cy - dy, cx + dx, cy + dy, 350)) return error("The swipe was cancelled (the screen may be off or locked).")
-        svc.awaitIdle(displayId = t.displayId)
+        if (!swipeOn(svc, t, cx - dx, cy - dy, cx + dx, cy + dy, 350, shell)) return error("The swipe was cancelled (the screen may be off or locked).")
+        settle(svc, t)
         return text("Scrolled $direction.")
     }
 
-    private suspend fun globalAction(svc: AutomationAccessibilityService, action: String, t: Target): JSONObject {
+    private suspend fun globalAction(svc: AutomationAccessibilityService?, action: String, t: Target, shell: Boolean): JSONObject {
         if (t.virtual) when (action) {
             "back" -> {
                 if (!VScreen.key(KeyEvent.KEYCODE_BACK)) return error("Back didn't reach the virtual screen.")
-                svc.awaitIdle(displayId = t.displayId)
+                settle(svc, t)
                 return text("Done: back on the virtual screen. ${foreground(svc, t)}")
             }
             "home" -> return error("The virtual screen has no home screen; open another app with android_launch_app, or close everything with android_virtual_screen stop.")
         }
+        // shell first: the keys and the status bar commands do the same as the global actions
+        if (shell && !t.virtual) {
+            val cmd = when (action) {
+                "back" -> "input keyevent 4"
+                "home" -> "input keyevent 3"
+                "recents" -> "input keyevent 187"
+                "notifications" -> "cmd statusbar expand-notifications"
+                "quick_settings" -> "cmd statusbar expand-settings"
+                "lock_screen" -> "input keyevent 223" // KEYCODE_SLEEP: screen off and locked
+                else -> null
+            }
+            if (cmd != null && DeviceAccess.shell(cmd, 15).exitCode == 0) {
+                settle(svc, t)
+                return text("Done: $action. ${foreground(svc, t)}")
+            }
+        }
+        val s = svc ?: return error("$action needs shell access (ADB, Shizuku or root) or the Accessibility service.")
         val code = when (action) {
             "back" -> AccessibilityService.GLOBAL_ACTION_BACK
             "home" -> AccessibilityService.GLOBAL_ACTION_HOME
@@ -1081,9 +1330,9 @@ object AndroidAutomation {
                 else return error("lock_screen needs Android 9+")
             else -> return error("Unknown action $action")
         }
-        if (!svc.performGlobalAction(code)) return error("Android refused $action.")
-        svc.awaitIdle()
-        return text("Done: $action${if (t.virtual) " (always on the user's main screen)" else ""}. ${foreground(svc)}")
+        if (!s.performGlobalAction(code)) return error("Android refused $action.")
+        s.awaitIdle()
+        return text("Done: $action${if (t.virtual) " (always on the user's main screen)" else ""}. ${foreground(s)}")
     }
 
     private fun launchableApps(context: Context): List<Pair<String, String>> {
@@ -1140,7 +1389,7 @@ object AndroidAutomation {
         }
     }
 
-    private suspend fun launchApp(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+    private suspend fun launchApp(context: Context, svc: AutomationAccessibilityService?, args: JSONObject, t: Target, shell: Boolean): JSONObject {
         val name = args.optString("name").trim()
         val pkg = args.optString("package").trim().ifBlank {
             if (name.isBlank()) return error("Give package or name.")
@@ -1150,14 +1399,24 @@ object AndroidAutomation {
         }
         val intent = context.packageManager.getLaunchIntentForPackage(pkg)
             ?: return error("$pkg isn't installed or can't be opened.")
-        if (t.virtual) return launchVirtual(svc, t, intent, pkg)
+        if (t.virtual) return launchVirtual(svc ?: return error("The virtual screen needs the Accessibility service."), t, intent, pkg)
+        if (shell) {
+            // shell first: `am start` opens it even when Android blocks background activity starts
+            val component = intent.component?.flattenToShortString()
+            val cmd = if (component != null) "am start -W -n $component" else "monkey -p $pkg -c android.intent.category.LAUNCHER 1"
+            val res = DeviceAccess.shell(cmd, 30)
+            if (res.exitCode != 0 || res.output.contains("Error")) return error(res.output.trim().ifBlank { "am start failed" })
+            delay(200)
+            return text("Opened $pkg. ${foreground(svc)}")
+        }
+        val s = svc ?: return error("Opening an app needs shell access (ADB, Shizuku or root) or the Accessibility service.")
         // Started from the accessibility service, which Android lets open activities from the background
-        svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        svc.awaitIdle(500, 4_000)
-        return text("Opened $pkg. ${foreground(svc)}")
+        s.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        s.awaitIdle(500, 4_000)
+        return text("Opened $pkg. ${foreground(s)}")
     }
 
-    private suspend fun openIntent(context: Context, svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+    private suspend fun openIntent(context: Context, svc: AutomationAccessibilityService?, args: JSONObject, t: Target, shell: Boolean): JSONObject {
         val intent = Intent(args.optString("action").ifBlank { Intent.ACTION_VIEW })
         args.optString("uri").ifBlank { args.optString("url") }.ifBlank { null }?.let { intent.data = Uri.parse(it) }
         args.optString("package").ifBlank { args.optString("package_name") }.ifBlank { null }?.let { intent.setPackage(it) }
@@ -1166,8 +1425,22 @@ object AndroidAutomation {
             @Suppress("DEPRECATION")
             val resolved = context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName?.takeIf { it != "android" }
             if (resolved == null && context.packageManager.queryIntentActivities(intent, 0).isEmpty()) return error("No app can handle that intent.")
-            return launchVirtual(svc, t, intent, intent.`package` ?: resolved)
+            return launchVirtual(svc ?: return error("The virtual screen needs the Accessibility service."), t, intent, intent.`package` ?: resolved)
         }
+        if (shell) {
+            // shell first: `am start` starts it even when Android blocks background activity starts
+            val cmd = buildString {
+                append("am start -W")
+                append(" -a ").append(shQuote(intent.action ?: Intent.ACTION_VIEW))
+                intent.data?.let { append(" -d ").append(shQuote(it.toString())) }
+                intent.`package`?.let { append(" -p ").append(shQuote(it)) }
+            }
+            val res = DeviceAccess.shell(cmd, 30)
+            if (res.exitCode != 0 || res.output.contains("Error")) return error(res.output.trim().ifBlank { "am start failed" })
+            delay(200)
+            return text("Started. ${foreground(svc)}")
+        }
+        svc ?: return error("Starting an intent needs shell access (ADB, Shizuku or root) or the Accessibility service.")
         return try {
             startActivityBestEffort(context, intent)
             text("Started.")
@@ -1176,20 +1449,32 @@ object AndroidAutomation {
         }
     }
 
-    private suspend fun waitFor(svc: AutomationAccessibilityService, args: JSONObject, t: Target): JSONObject {
+    private fun xmlText(value: String): String =
+        value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    private suspend fun waitFor(context: Context, svc: AutomationAccessibilityService?, args: JSONObject, t: Target, shell: Boolean): JSONObject {
         val timeout = args.optLong("timeout_ms", 5_000).coerceIn(100, 30_000)
         val wanted = args.optString("text").ifBlank { null }
         if (wanted == null) {
-            svc.awaitIdle(500, timeout, t.displayId)
+            if (svc != null) svc.awaitIdle(500, timeout, t.displayId) else delay(timeout.coerceAtMost(1_500))
             return text("The screen is idle. ${foreground(svc, t)}")
         }
         val gone = args.optBoolean("gone")
         val end = System.currentTimeMillis() + timeout
         while (System.currentTimeMillis() < end) {
-            val roots = if (t.virtual) windowsOn(svc, t.displayId).mapNotNull { it.root }
-                else svc.windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(svc.rootInActiveWindow) }
-            val found = roots.any { root -> root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser } }
-            if (found != gone) return text(if (gone) "\"$wanted\" is gone." else "\"$wanted\" is on screen.")
+            val xml = if (svc == null) shellDumpXml(t) else null
+            val found = if (svc != null) {
+                val roots = if (t.virtual) windowsOn(svc, t.displayId).mapNotNull { it.root }
+                    else svc.windows.mapNotNull { it.root }.ifEmpty { listOfNotNull(svc.rootInActiveWindow) }
+                roots.any { root -> root.findAccessibilityNodeInfosByText(wanted).any { it.isVisibleToUser } }
+            } else {
+                xml != null && xml.contains(xmlText(wanted))
+            }
+            if (found != gone) {
+                // the new tree's ids are usable right away (shell trees only)
+                if (xml != null) parseUiAutomatorXml(xml, null, 300, t)
+                return text(if (gone) "\"$wanted\" is gone." else "\"$wanted\" is on screen.")
+            }
             delay(300)
         }
         return error("Timed out after ${timeout}ms: \"$wanted\" ${if (gone) "is still on screen" else "never appeared"}.")
@@ -1198,7 +1483,7 @@ object AndroidAutomation {
     /** Keys that belong to the phone, not to a screen: they keep going through the main path. */
     private val phoneKeys = Regex("^(VOLUME_.*|POWER|SLEEP|WAKEUP|MEDIA_.*|CAMERA|BRIGHTNESS_.*|MUTE|HEADSETHOOK|CALL|ENDCALL|NOTIFICATION|APP_SWITCH|ASSIST|VOICE_ASSIST|SOFT_SLEEP)$")
 
-    private suspend fun pressKey(svc: AutomationAccessibilityService, key: String, t: Target = MAIN): JSONObject {
+    private suspend fun pressKey(svc: AutomationAccessibilityService?, key: String, t: Target = MAIN, shell: Boolean): JSONObject {
         val name = key.trim().uppercase().removePrefix("KEYCODE_")
         if (!Regex("^[A-Z0-9_]+$").matches(name)) return error("Invalid key \"$key\".")
         if (t.virtual) {
@@ -1207,29 +1492,27 @@ object AndroidAutomation {
             if (code == KeyEvent.KEYCODE_HOME) return error("The virtual screen has no home screen; open another app with android_launch_app.")
             if (!phoneKeys.matches(KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_"))) {
                 if (!VScreen.key(code)) return error("$name didn't reach the virtual screen.")
-                svc.awaitIdle(displayId = t.displayId)
+                settle(svc, t)
                 return text("Pressed $name on the virtual screen. ${foreground(svc, t)}")
             }
             // a phone key: the main path below
         }
-        val notReady = DeviceAccess.notReadyMessage()
-        if (notReady != null) {
-            val svc = AutomationAccessibilityService.instance
-                ?: return error("Pressing $name needs shell access ($notReady) or Accessibility service for BACK/HOME/APP_SWITCH.")
+        if (!shell) {
+            val s = svc ?: return error("Pressing $name needs shell access (ADB, Shizuku or root) or the Accessibility service for BACK/HOME/APP_SWITCH.")
             val global = when (name) {
                 "BACK", "4" -> AccessibilityService.GLOBAL_ACTION_BACK
                 "HOME", "3" -> AccessibilityService.GLOBAL_ACTION_HOME
                 "APP_SWITCH", "187" -> AccessibilityService.GLOBAL_ACTION_RECENTS
-                else -> return error("Pressing $name needs shell access. $notReady")
+                else -> return error("Pressing $name needs shell access. ${DeviceAccess.notReadyMessage()}")
             }
-            svc.performGlobalAction(global)
-        } else {
-            val code = if (name.all(Char::isDigit)) name else "KEYCODE_$name"
-            val result = DeviceAccess.shell("input keyevent $code", 15)
-            if (result.exitCode != 0) return error(result.output.ifBlank { "input keyevent failed" })
+            s.performGlobalAction(global)
+            settle(s)
+            return text("Pressed $name. ${foreground(s)}".trim())
         }
-        val svc = AutomationAccessibilityService.instance
-        svc?.awaitIdle()
+        val code = if (name.all(Char::isDigit)) name else "KEYCODE_$name"
+        val result = DeviceAccess.shell("input keyevent $code", 15)
+        if (result.exitCode != 0) return error(result.output.ifBlank { "input keyevent failed" })
+        settle(svc)
         return text("Pressed $name. ${foreground(svc)}".trim())
     }
 
@@ -1249,17 +1532,19 @@ object AndroidAutomation {
 
     // ---------------- screenshot ----------------
 
-    private suspend fun screenshot(context: Context, svc: AutomationAccessibilityService, maxWidth: Int, quality: Int, t: Target = MAIN): JSONObject {
+    private suspend fun screenshot(context: Context, svc: AutomationAccessibilityService?, maxWidth: Int, quality: Int, t: Target = MAIN, shell: Boolean = false): JSONObject {
         val bitmap: Bitmap = if (t.virtual) {
-            VScreen.screenshot() ?: (if (canTakeScreenshots()) svc.screenshot(t.displayId).getOrNull() else null)
+            VScreen.screenshot() ?: (svc?.let { if (canTakeScreenshots()) it.screenshot(t.displayId).getOrNull() else null })
                 ?: return error("No picture of the virtual screen yet. Try again in a moment.")
-        } else if (canTakeScreenshots()) {
-            svc.screenshot().getOrElse { return error("Screenshot failed: ${it.message}") }
-        } else if (DeviceAccess.notReadyMessage() == null) {
+        } else if (shell) {
+            // shell first: screencap works through ADB, Shizuku and root
             val bytes = DeviceAccess.screencapPng()
-            bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } ?: return error("screencap failed")
-        } else if (canTakeScreenshots()) {
-            return error(notReadyMessage(context) ?: "Accessibility service not running")
+            val shot = bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+            if (shot != null) shot
+            else if (svc != null && canTakeScreenshots()) svc.screenshot().getOrElse { return error("Screenshot failed: ${it.message}") }
+            else return error("Screenshot failed: screencap gave no image (is the screen off or locked?)")
+        } else if (svc != null && canTakeScreenshots()) {
+            svc.screenshot().getOrElse { return error("Screenshot failed: ${it.message}") }
         } else {
             return error("Screenshots need Android 11+ (Accessibility) or shell access. ${DeviceAccess.notReadyMessage()}")
         }
