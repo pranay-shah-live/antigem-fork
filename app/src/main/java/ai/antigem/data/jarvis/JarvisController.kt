@@ -257,6 +257,7 @@ object JarvisController {
         vm = viewModel
         JarvisPreferences.init(app)
         JarvisManagers.init(app)
+        JarvisChatNotes.init(app)
         loadLog()
         JarvisVoice.init(app)
         // the microphone is never open after a restart until the user starts it again
@@ -1299,9 +1300,30 @@ object JarvisController {
     }
 
     /**
+     * "/jarvis …" typed in a normal chat: Jarvis answers in that same chat (see [JarvisGuest]). Returns null when it
+     * took the message (the caller sends nothing to the agent), otherwise [text] unchanged.
+     */
+    fun interceptChatCommand(chatId: String?, text: String): String? {
+        if (!attached || !JarvisPreferences.enabled.value || !JarvisPreferences.inChatEnabled.value) return text
+        if (chatId.isNullOrBlank() || JarvisPreferences.isJarvisChat(chatId) || JarvisManagers.isTextManager(chatId)) return text
+        val question = JarvisGuest.parse(text) ?: return text
+        val trigger = JarvisGuest.trigger()
+        if (question.isEmpty()) {
+            JarvisChatNotes.add(chatId, L.jarvis.inChat.usage(trigger))
+            return null
+        }
+        if (question.equals("stop", ignoreCase = true)) {
+            JarvisGuest.stop(chatId)
+            return null
+        }
+        JarvisGuest.ask(chatId, question)
+        return null
+    }
+
+    /**
      * A message typed into the chat on screen. Returns what to send: for a Jarvis text chat the message with its hidden
-     * Jarvis note (the guide on the first message, then the rules, live context and mission brief), unchanged for any
-     * other chat, or null when Jarvis took it (typed into the voice Jarvis chat: it goes there as a typed turn).
+     * Jarvis note, unchanged for any other chat, or null when Jarvis took it (typed into the voice Jarvis chat: it goes
+     * there as a typed turn).
      */
     fun interceptScreenMessage(chatId: String?, text: String): String? {
         if (!attached || !JarvisPreferences.enabled.value || chatId.isNullOrBlank()) return text
@@ -1521,6 +1543,10 @@ object JarvisController {
             }
             if (JarvisPreferences.isJarvisChat(id)) JarvisPreferences.removeChatId(id)
             if (JarvisTasks.isTask(id)) JarvisTasks.close(id)
+            // a guest's hidden chat and its added replies go with the chat they belonged to
+            JarvisManagers.guestFor(id)?.guestChatId?.takeIf { it.isNotBlank() }?.let { JarvisTasks.close(it) }
+            JarvisManagers.removeGuest(id)
+            JarvisChatNotes.clear(id)
             JarvisManagers.remove(id)
             JarvisDriver.release(id)
         }

@@ -212,6 +212,18 @@ object JarvisPreferences {
     /** Quick switches shown in the Jarvis panel, in order (ids of [ai.antigem.ui.jarvis.QuickSwitch]). */
     val quickPins = pref("quick_pins", "handsfree,voice,send,pause,answers,screen")
 
+    // ---- in-chat (Jarvis called into a normal chat with "/jarvis …", see JarvisGuest)
+    /** Jarvis may be called into any normal chat by typing the trigger. Off by default: nothing changes in a chat. */
+    val inChatEnabled = pref("in_chat_enabled", false)
+    /** The word that calls Jarvis into the chat on screen. */
+    val inChatTrigger = pref("in_chat_trigger", JarvisGuest.DEFAULT_TRIGGER)
+    /** "chat" (the chat's own agent) or "jarvis" (Jarvis' agent from Settings → Jarvis → Agent). */
+    val inChatAgent = pref("in_chat_agent", "chat")
+    /** Read the guest's answers out loud too. */
+    val inChatSpeak = pref("in_chat_speak", false)
+    /** A question typed while Jarvis is still answering: "queue" (send it next) or "refuse" (say it is still working). */
+    val inChatBusy = pref("in_chat_busy", "queue")
+
     // ---- look
     /** "floating" orb or "fullscreen" overlay. */
     val orbStyle = pref("orb_style", "floating")

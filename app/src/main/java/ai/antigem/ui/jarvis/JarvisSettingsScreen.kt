@@ -46,7 +46,7 @@ import ai.antigem.ui.settings.search.searchableSetting
 private val JarvisCyan = Color(0xFF22D3EE)
 
 /** The sections of Settings → Jarvis: each opens on its own page (Settings → Jarvis → section). */
-enum class JarvisSettingsPage { AGENT, PERSONALITY, SETUP, WAKE, LISTEN, VOICE, TASKS, APPROVALS, SCREEN, CHAT }
+enum class JarvisSettingsPage { AGENT, PERSONALITY, SETUP, WAKE, LISTEN, VOICE, TASKS, APPROVALS, SCREEN, CHAT, IN_CHAT }
 
 /**
  * Settings → Jarvis: the on/off switch, then one row per section ([JarvisSettingsPage]); a section opens on its own
@@ -63,6 +63,7 @@ fun JarvisSettingsScreen(cardBg: Color, cardBorder: BorderStroke, onOpen: (Jarvi
     val quiet by P.quietMode.state.collectAsState()
     val policy by P.permissionPolicy.state.collectAsState()
     val voiceSide by P.voiceAssistant.state.collectAsState()
+    val inChat by P.inChatEnabled.state.collectAsState()
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
@@ -151,7 +152,8 @@ fun JarvisSettingsScreen(cardBg: Color, cardBorder: BorderStroke, onOpen: (Jarvi
                     else -> L.jarvis.settings.askEachTime
                 }),
                 row(JarvisSettingsPage.SCREEN, I.Visibility, c.info, L.jarvis.settings.screenLook),
-                row(JarvisSettingsPage.CHAT, I.ChatBubbleOutline, JarvisCyan, L.jarvis.settings.jarvisChat)
+                row(JarvisSettingsPage.CHAT, I.ChatBubbleOutline, JarvisCyan, L.jarvis.settings.jarvisChat),
+                row(JarvisSettingsPage.IN_CHAT, I.QuestionAnswer, c.accentTeal, L.jarvis.settings.jarvisInChat, if (inChat) L.common.on else L.common.off)
             )
         ).filter { it.isNotEmpty() }.forEach { ai.antigem.ui.settings.SettingsRowGroup(it, cardBg) }
     }
@@ -1053,6 +1055,51 @@ fun JarvisSettingsSectionPage(page: JarvisSettingsPage, cardBg: Color, cardBorde
                             SettingsSection.JARVIS_CHAT, L.jarvis.settings.jarvisMemoryJarvisCanEditThis, keywords = "notes remember"
                         ).fillMaxWidth(), minLines = 3, maxLines = 8
                     )
+                }
+            }
+            JarvisSettingsPage.IN_CHAT -> {
+                JCard(cardBg, cardBorder, "") {
+                    val inChat by P.inChatEnabled.state.collectAsState()
+                    SearchableSetting(
+                        SettingsSection.JARVIS_IN_CHAT, L.jarvis.settings.callJarvisIntoAnyChat, hint = L.jarvis.settings.typeTheTriggerInAnyChat,
+                        keywords = "jarvis in chat trigger mention"
+                    ) {
+                        JSwitch(L.jarvis.settings.callJarvisIntoAnyChat, L.jarvis.settings.typeTheTriggerInAnyChat, inChat) { P.inChatEnabled.set(it) }
+                    }
+                    val trigger by P.inChatTrigger.state.collectAsState()
+                    OutlinedTextField(
+                        value = trigger, onValueChange = { P.inChatTrigger.set(it.take(30)) },
+                        label = { Text(L.jarvis.settings.theWordThatCallsJarvis) },
+                        placeholder = { Text(ai.antigem.data.jarvis.JarvisGuest.DEFAULT_TRIGGER, fontSize = 12.sp) },
+                        modifier = Modifier.searchableSetting(
+                            SettingsSection.JARVIS_IN_CHAT, L.jarvis.settings.theWordThatCallsJarvis, keywords = "trigger word command"
+                        ).fillMaxWidth(), singleLine = true
+                    )
+                    JHint(L.jarvis.settings.itWorksLikeSlashSlash)
+                    val guestAgent by P.inChatAgent.state.collectAsState()
+                    Text(
+                        L.jarvis.settings.whichAgentAnswers, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.searchableSetting(
+                            SettingsSection.JARVIS_IN_CHAT, L.jarvis.settings.whichAgentAnswers, keywords = "agent model"
+                        )
+                    )
+                    JChips(listOf("chat" to L.jarvis.settings.thisChatsOwnAgent, "jarvis" to L.jarvis.settings.jarvisOwnAgent), guestAgent) { P.inChatAgent.set(it) }
+                    val speak by P.inChatSpeak.state.collectAsState()
+                    SearchableSetting(
+                        SettingsSection.JARVIS_IN_CHAT, L.jarvis.settings.readTheAnswersOutLoud, hint = L.jarvis.settings.byDefaultTheyAreOnlyShown,
+                        keywords = "voice speak aloud"
+                    ) {
+                        JSwitch(L.jarvis.settings.readTheAnswersOutLoud, L.jarvis.settings.byDefaultTheyAreOnlyShown, speak) { P.inChatSpeak.set(it) }
+                    }
+                    val busy by P.inChatBusy.state.collectAsState()
+                    Text(
+                        L.jarvis.settings.aQuestionTypedWhileJarvis, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.searchableSetting(
+                            SettingsSection.JARVIS_IN_CHAT, L.jarvis.settings.aQuestionTypedWhileJarvis, keywords = "busy queue wait"
+                        )
+                    )
+                    JChips(listOf("queue" to L.jarvis.settings.waitAndSendItNext, "refuse" to L.jarvis.settings.sayItIsStillWorking), busy) { P.inChatBusy.set(it) }
+                    JHint(L.jarvis.settings.theChatStaysANormalChat)
                 }
             }
         }

@@ -310,7 +310,7 @@ object JarvisTasks {
     }
 
     /** Sends a follow-up, a correction or a new direction to the task. With [interrupt] a running task is stopped first. */
-    suspend fun reply(id: String, message: String, interrupt: Boolean): String {
+    suspend fun reply(id: String, message: String, interrupt: Boolean, brief: String? = null): String {
         val t = find(id) ?: return "No task with that id. Use jarvis_task_list."
         val text = message.trim()
         if (text.isEmpty()) return "The message is empty."
@@ -321,7 +321,8 @@ object JarvisTasks {
             while (isRunningNow(t) && w < 24) { delay(500); w++ }
         }
         // the user's every-message entries allowed for Jarvis go along with each follow-up
-        val outgoing = ai.antigem.data.context.GlobalContext.taskFollowUp(PromptExpansion.expand(text))
+        val outgoing = (if (brief.isNullOrBlank()) "" else PromptExpansion.hidden(brief) + "\n") +
+            ai.antigem.data.context.GlobalContext.taskFollowUp(PromptExpansion.expand(text))
         when (t.agent) {
             AgentKind.LOCAL -> return "Jarvis can't run tasks in the on-device chat."
             AgentKind.DSH -> {
@@ -656,7 +657,10 @@ object JarvisTasks {
                 else -> null
             }
             put(t.copy(reported = true))
-            if (kind != null) JarvisController.onTaskEvent(t, kind, if (kind == "failed") error.orEmpty() else t.result)
+            // a guest's news goes nowhere: a guest is not a chat anybody looks at (JarvisGuest reads the reply itself)
+            if (kind != null && !JarvisManagers.isGuest(t.owner)) {
+                JarvisController.onTaskEvent(t, kind, if (kind == "failed") error.orEmpty() else t.result)
+            }
             if (!t.state.active) {
                 // keep the chat readable, but stop listening to it
                 scope.launch {

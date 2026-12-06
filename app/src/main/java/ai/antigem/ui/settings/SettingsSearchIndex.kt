@@ -128,6 +128,8 @@ object SettingsSearchIndex {
             listOf("jarvis screen", "orb", "screen look")),
         section(SettingsSection.JARVIS_CHAT, Icons.Outlined.Chat, GeminiBlue,
             listOf("jarvis chat", "fresh chat", "live context")),
+        section(SettingsSection.JARVIS_IN_CHAT, Icons.Outlined.QuestionAnswer, GeminiBlue,
+            listOf("jarvis in chat", "jarvis any chat", "jarvis trigger")),
         section(SettingsSection.DIAGNOSTICS, Icons.Outlined.Speed, QuotaAmber,
             listOf("diagnostics", "performance", "network", "logs", "streams")),
         section(SettingsSection.GITHUB, Icons.Outlined.AccountTree, ClaudeTerracotta,

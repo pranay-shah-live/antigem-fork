@@ -772,6 +772,16 @@ fun AssistantMessageFooter(
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // a reply Jarvis added (Jarvis called in with "/jarvis …"): say who wrote it
+            if (message.author == ai.antigem.data.jarvis.JarvisChatNotes.AUTHOR) {
+                Text(
+                    L.jarvis.inChat.jarvis,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
             IconButton(
                 onClick = {
                     if (SafeClipboard.copy(context, "Copied Response", MemoryBlocks.strip(message.content))) Toast.makeText(context, L.components.messageBubble.copiedResponse, Toast.LENGTH_SHORT).show()

@@ -3170,6 +3170,11 @@ fun ChatScreen(
                         ai.antigem.ui.teams.TeamChatMenuDialogs(viewModel)
                     }
 
+                    // Jarvis called into this chat with "/jarvis …": what it is doing right now, and Stop
+                    if (jarvisEnabled && currentConv != null && !isJarvisTextChat) {
+                        ai.antigem.ui.jarvis.JarvisInChatStrip(chatId = currentConv!!.id)
+                    }
+
                     // Jarvis chat: its command strip (mission, teams' tasks, voice replies, autopilot)
                     if (jarvisEnabled && currentConv != null && (isJarvisTextChat || jarvisConversations.any { it.id == currentConv?.id })) {
                         val jarvisToolsMissing = remember(messages) {

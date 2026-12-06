@@ -707,6 +707,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun sendNow(content: String) {
         // The > prefix is kept so the agent can recognize it via its system prompt
         // as a quote from its previous response
+        val jarvis = ai.antigem.data.jarvis.JarvisController
+        val chatId = currentConversation.value?.id
+        // "/jarvis …": Jarvis answers in this very chat (its reply is added by JarvisChatNotes). The agent's own
+        // transcript is never touched, so nothing is sent to it and the message is not expanded.
+        if (jarvis.isAttached && jarvis.interceptChatCommand(chatId, content) == null) {
+            ai.antigem.data.search.ChatSearchCache.onPromptSent(chatId, content)
+            _attachments.value = emptyList()
+            return
+        }
         // Local: only what the user typed reaches the model (no app context, memory, commands or files)
         if (isLocalActive) {
             localBackend.sendMessage(content)
@@ -716,8 +725,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // an Antigravity cloud chat runs in Google's cloud, where these paths mean nothing: its files go with the
         // message itself (AgyChatBackend.sendMessage), so its text gets no file list
         val listed = if (currentConversation.value?.isCloud == true) emptyList() else refs
-        val jarvis = ai.antigem.data.jarvis.JarvisController
-        val chatId = currentConversation.value?.id
         // (EGM's commands tell a Jarvis chat to run the reviewers as task chats)
         val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(chatId))
         val expanded = if (listed.isEmpty()) typed
@@ -1189,7 +1196,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     private val _messages = store.messages
     /** Messages of the chat on screen, from the agent that owns it. */
-    val messages: StateFlow<List<ChatMessage>> = byAgent(_messages, claudeBackend.messages, openCodeBackend.messages, codexBackend.messages, localBackend.messages, dshBackend.messages)
+    /**
+     * The chat's messages: the agent's own, plus Jarvis' replies the app added when Jarvis was called in with
+     * "/jarvis …" ([ai.antigem.data.jarvis.JarvisChatNotes]), oldest first.
+     */
+    val messages: StateFlow<List<ChatMessage>> = combine(
+        store.currentConversation,
+        byAgent(_messages, claudeBackend.messages, openCodeBackend.messages, codexBackend.messages, localBackend.messages, dshBackend.messages),
+        ai.antigem.data.jarvis.JarvisChatNotes.notes
+    ) { conv, list, notes ->
+        val extra = conv?.id?.let { notes[it] }.orEmpty()
+        if (extra.isEmpty()) list else (list + extra).sortedBy { it.createdAt }
+    }
 
     // ==================== PROJECT CHECKPOINTS ====================
 
