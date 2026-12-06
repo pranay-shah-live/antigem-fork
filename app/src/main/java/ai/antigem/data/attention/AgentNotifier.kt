@@ -19,11 +19,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -103,6 +103,15 @@ object AgentNotifier {
         if (!on) AttentionHub.scope.launch { AttentionHub.chats.value.keys.forEach { cancel(TAG_DONE + it) } }
     }
 
+    private val _vibrateNeeds = MutableStateFlow(true)
+    /** A short double buzz when a chat starts waiting for an approval or an answer (Settings → Agents). */
+    val vibrateNeedsYou: StateFlow<Boolean> = _vibrateNeeds.asStateFlow()
+
+    fun setVibrateNeedsYou(on: Boolean) {
+        _vibrateNeeds.value = on
+        prefs?.edit()?.putBoolean("vibrate_needs_you", on)?.apply()
+    }
+
     fun setInAppBanner(on: Boolean) {
         _bannerOn.value = on
         prefs?.edit()?.putBoolean("in_app_banner", on)?.apply()
@@ -130,6 +139,11 @@ object AgentNotifier {
         _banner.value = null
     }
 
+    /** Dismisses the banner only if it is still the one with [key] (a swipe must not remove a newer banner). */
+    fun dismissBanner(key: Long) {
+        _banner.value?.takeIf { it.key == key }?.let { _banner.compareAndSet(it, null) }
+    }
+
     private val _workingLine = MutableStateFlow<String?>(null)
     /** "Working: <chat>" / "2 chats working" for the app's ongoing notification; null when no chat works. */
     val workingLine: StateFlow<String?> = _workingLine.asStateFlow()
@@ -145,8 +159,21 @@ object AgentNotifier {
     val petEvents: SharedFlow<PetEvent> = _petEvents.asSharedFlow()
 
     private val _waitingChats = MutableStateFlow(0)
-    /** How many chats wait for the user (an approval or an answer): the pets' badge. */
+    /** How many chats wait for the user (an approval or an answer): the pets' badge. Teams' Needs-you items count too. */
     val waitingChats: StateFlow<Int> = _waitingChats.asStateFlow()
+    @Volatile private var genericWaiting = 0
+    @Volatile private var teamWaiting = 0
+
+    /** Teams (docs/teams/07-pets.md § 2): its Needs-you count joins the pet's badge. */
+    fun setTeamWaiting(n: Int) {
+        teamWaiting = n
+        _waitingChats.value = genericWaiting + teamWaiting
+    }
+
+    /** Teams' news for the pet (a reply or result for the user while the app is open, something that needs the user). */
+    fun teamPet(cue: PetCue, line: String) {
+        _petEvents.tryEmit(PetEvent(cue, line))
+    }
 
     /**
      * The chat a double-tap on the pet opens: the one waiting for the user the longest, else the one working that
@@ -199,7 +226,6 @@ object AgentNotifier {
     private var prev: Map<String, ChatState> = emptyMap()
     private val announced = HashSet<String>()
     private val endSeen = HashMap<String, Long>()
-    private var bannerJob: Job? = null
     private var bannerKey = 0L
 
     @Synchronized
@@ -214,6 +240,7 @@ object AgentNotifier {
             _needsYou.value = p.getBoolean("notify_needs_you", true)
             _finished.value = p.getBoolean("notify_finished", true)
             _bannerOn.value = p.getBoolean("in_app_banner", true)
+            _vibrateNeeds.value = p.getBoolean("vibrate_needs_you", true)
         }
         AttentionHub.scope.launch { AttentionHub.chats.collect { onChats(it) } }
         AttentionHub.scope.launch {
@@ -242,7 +269,8 @@ object AgentNotifier {
         endSeen.keys.retainAll(now.keys)
         prev = now
         updateWorkingLine(now)
-        _waitingChats.value = now.values.count { it.isWaiting && eligible(it) }
+        genericWaiting = now.values.count { it.isWaiting && eligible(it) }
+        _waitingChats.value = genericWaiting + teamWaiting
     }
 
     private fun key(chat: String, item: String) = chat + "\u0000" + item
@@ -259,7 +287,11 @@ object AgentNotifier {
             return
         }
         if (!eligible(c)) return
-        if (fresh.isNotEmpty() && fresh.first().since >= startedAt) petCue(c, PetCue.NEEDS_YOU, visible, open)
+        if (fresh.isNotEmpty() && fresh.first().since >= startedAt) {
+            petCue(c, PetCue.NEEDS_YOU, visible, open)
+            // on any screen, even this chat's: the user may be reading something else while it waits
+            if (_vibrateNeeds.value) buzzNeeds()
+        }
         if (fresh.isEmpty()) {
             // one of several was answered: the notification shows the next, quietly
             if (!visible && needsOn) postNeeds(c, alert = false)
@@ -270,6 +302,16 @@ object AgentNotifier {
             // a request that waited from before the app started is in the chat list already: no banner for it
             visible -> if (bannerOn && fresh.first().since >= startedAt) showBanner(c, BannerKind.NEEDS, fresh.first())
             needsOn -> postNeeds(c, alert = true)
+        }
+    }
+
+    /** Two short pulses, so it does not feel like the single "chat finished" buzz (ChatCompletionMonitor). */
+    @Suppress("DEPRECATION")
+    private fun buzzNeeds() {
+        runCatching {
+            val v = app.getSystemService(Vibrator::class.java) ?: return
+            val pattern = longArrayOf(0, 40, 90, 40)
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pattern, -1)) else v.vibrate(pattern, -1)
         }
     }
 
@@ -304,6 +346,8 @@ object AgentNotifier {
     /** A chat the user has in the chat list, not one Jarvis runs (Jarvis tells about its own). */
     private fun eligible(c: ChatState): Boolean {
         if (JarvisPreferences.isJarvisChat(c.id) || JarvisTasks.isTask(c.id) || JarvisManagers.isTextManager(c.id)) return false
+        // a Teams member's chat: Teams tells the user itself (docs/teams/06-notifications.md)
+        if (ai.antigem.data.agent.HiddenChats.isQuiet(c.id)) return false
         return titleOf(c) != null
     }
 
@@ -360,6 +404,10 @@ object AgentNotifier {
 
     // ------------------------------------------------------------------ banner
 
+    /**
+     * No timer: a banner stays until the user swipes it away, closes it, opens it, goes to that chat, its request is
+     * answered, a newer banner takes its place or the app goes to the background.
+     */
     private fun showBanner(c: ChatState, kind: BannerKind, item: Item?) {
         val cur = _banner.value
         // a request of another chat stays up; a "finished" does not push it away
@@ -368,11 +416,6 @@ object AgentNotifier {
         val text = if (item != null) describe(item) else endedText(c)
         val k = ++bannerKey
         _banner.value = Banner(c.id, c.agent, title, kind, text, item, item != null && AttentionHub.canAnswerOutside(c, item), k)
-        bannerJob?.cancel()
-        if (kind != BannerKind.NEEDS) bannerJob = AttentionHub.scope.launch {
-            delay(7000)
-            if (_banner.value?.key == k) _banner.value = null
-        }
     }
 
     // ------------------------------------------------------------------ notifications

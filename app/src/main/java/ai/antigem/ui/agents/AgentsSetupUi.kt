@@ -62,6 +62,8 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.SearchableSetting
 
 private data class AgentOption(val agent: AgentKind, val title: String, val description: String)
 
@@ -270,27 +272,31 @@ fun AgentsSettingsPage(
         }
         Spacer(Modifier.height(12.dp))
         val vibrateOnDone by ai.antigem.data.agent.ChatCompletionMonitor.vibrate.collectAsState()
+        val vibrateNeedsYou by ai.antigem.data.attention.AgentNotifier.vibrateNeedsYou.collectAsState()
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                Modifier
-                    .toggleRowSemantics(vibrateOnDone, { ai.antigem.data.agent.ChatCompletionMonitor.setVibrate(it) })
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(L.agents.setupUi.vibrateWhenAChatFinishes, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        L.agents.setupUi.oneLightBuzzWhenAChat,
-                        fontSize = 12.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Column {
+                SearchableSetting(
+                    SettingsSection.AGENTS, L.agents.setupUi.vibrateWhenAChatFinishes, hint = L.agents.setupUi.oneLightBuzzWhenAChat,
+                    keywords = "buzz haptic done", jarvis = "vibrate_when_chat_done"
+                ) {
+                    VibrateRow(
+                        L.agents.setupUi.vibrateWhenAChatFinishes, L.agents.setupUi.oneLightBuzzWhenAChat,
+                        vibrateOnDone, { ai.antigem.data.agent.ChatCompletionMonitor.setVibrate(it) }
                     )
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = vibrateOnDone, onCheckedChange = { ai.antigem.data.agent.ChatCompletionMonitor.setVibrate(it) }, modifier = Modifier.mergedIntoRow())
+                SearchableSetting(
+                    SettingsSection.AGENTS, L.agents.setupUi.vibrateWhenAChatNeedsYou, hint = L.agents.setupUi.twoShortBuzzesWhenAChat,
+                    keywords = "buzz haptic question approval"
+                ) {
+                    VibrateRow(
+                        L.agents.setupUi.vibrateWhenAChatNeedsYou, L.agents.setupUi.twoShortBuzzesWhenAChat,
+                        vibrateNeedsYou, { ai.antigem.data.attention.AgentNotifier.setVibrateNeedsYou(it) }
+                    )
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -331,5 +337,23 @@ fun AgentsApplyingDialog() {
                 }
             }
         }
+    }
+}
+
+/** One switch row of the Settings → Agents vibration card. */
+@Composable
+private fun VibrateRow(title: String, info: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .toggleRowSemantics(checked, onChange)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(info, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.mergedIntoRow())
     }
 }

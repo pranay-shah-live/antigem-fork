@@ -17,18 +17,22 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /*
- * The Pet Store: pets published in GitHub repositories (SantoshKurmi/antigem_pets built in, plus any the user adds by
+ * The Pet Store: pets published in GitHub repositories (antigem/antigem_pets built in, plus any the user adds by
  * link). Each repository has an index.json (tools/build.py in antigem_pets writes it) listing every pet with its store
  * picture and its zip; downloads are pinned to the commit that holds them and checked against their SHA-256, then go
  * through the normal pack import. A pet shows Update when the store's zip differs from the one installed from it.
  * Lists are fetched only when the store opens (or Refresh), and kept for offline viewing.
  */
 object PetStore {
-    const val DEFAULT_REPO = "SantoshKurmi/antigem_pets"
+    const val DEFAULT_REPO = "antigem/antigem_pets"
+    /** The built-in store's name before it moved to the antigem organization: pets installed then saved this one. */
+    private const val OLD_DEFAULT_REPO = "SantoshKurmi/antigem_pets"
     private const val INDEX_FORMAT = "antigem-pet-index"
     private const val MAX_INDEX = 4L * 1024 * 1024
     private val COMMIT = Regex("^[0-9a-f]{40}$")
     private val REPO = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
+    /** A file path in a community pet's repository: plain URL-safe names, no "..". */
+    private val COMMUNITY_PATH = Regex("^[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$")
 
     /** One place pets come from: a GitHub repository (and branch / folder) or an index.json link. */
     data class Source(
@@ -230,6 +234,11 @@ object PetStore {
         val commit = p.optString("commit").lowercase().takeIf { COMMIT.matches(it) }.orEmpty()
         val preview = p.optString("preview")
         val previewCommit = p.optString("preview_commit").lowercase().takeIf { COMMIT.matches(it) }.orEmpty()
+        // A community pet (antigem_pets community/<id>.json): its files are in its maker's repository, always read at
+        // the reviewed commit (never a branch), and the zip is still checked against sha256 before it is imported.
+        val upstream = p.optString("repo").takeIf { it.isNotEmpty() }
+        if (upstream != null && (!REPO.matches(upstream) || commit.isEmpty() || !COMMUNITY_PATH.matches(zip))) return null
+        fun upstreamUrl(file: String) = "https://raw.githubusercontent.com/$upstream/$commit/$file"
         fun strings(k: String) = p.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty()
         val authors = p.optJSONArray("authors")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } } }.orEmpty()
         return Entry(
@@ -245,9 +254,13 @@ object PetStore {
             animations = p.optInt("animations"),
             frames = p.optInt("frames"),
             states = strings("states"),
-            previewUrl = if (preview.isBlank() || preview.contains("..")) "" else s.fileUrl(preview, previewCommit),
-            zipUrl = s.fileUrl(zip, commit),
-            zipFallbackUrl = s.fileUrl(zip, ""),
+            previewUrl = when {
+                preview.isBlank() || preview.contains("..") -> ""
+                upstream != null -> if (COMMUNITY_PATH.matches(preview)) upstreamUrl(preview) else ""
+                else -> s.fileUrl(preview, previewCommit)
+            },
+            zipUrl = if (upstream != null) upstreamUrl(zip) else s.fileUrl(zip, commit),
+            zipFallbackUrl = if (upstream != null) upstreamUrl(zip) else s.fileUrl(zip, ""),
             size = p.optLong("size"),
             sha256 = sha,
             link = p.optString("source").takeIf { it.startsWith("https://") } ?: s.page,
@@ -260,7 +273,8 @@ object PetStore {
 
     fun stateOf(e: Entry, packs: List<PackInfo>): State {
         val p = packs.firstOrNull { it.id == e.id } ?: return State.GET
-        if (p.storeSource != e.source.key) return State.OTHER
+        val sameSource = p.storeSource == e.source.key || (e.source.builtIn && p.storeSource.equals(OLD_DEFAULT_REPO, ignoreCase = true))
+        if (!sameSource) return State.OTHER
         return if (p.storeSha == e.sha256) State.INSTALLED else State.UPDATE
     }
 

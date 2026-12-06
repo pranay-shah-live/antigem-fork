@@ -96,6 +96,10 @@ class OpenCodeChatBackend(
 
     private val _state = MutableStateFlow(OpenCodeState.CHECKING)
     val state: StateFlow<OpenCodeState> = _state.asStateFlow()
+
+    /** Set by Teams for a member's chat: the bridge's hidden `crew-…` agent the session is created with. */
+    @Volatile
+    var teamAgent: String? = null
     private val _status = MutableStateFlow<OpenCodeStatus?>(null)
     /** The bridge's last status answer (version, binary, error). */
     val status: StateFlow<OpenCodeStatus?> = _status.asStateFlow()
@@ -723,6 +727,83 @@ class OpenCodeChatBackend(
                 ai.antigem.ui.components.AppToastHelper.showToast(
                     "Jev: ${jevResultText(route.result)}", ai.antigem.ui.components.ChatToastType.INFO
                 )
+                return@launch
+            }
+        }
+        val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
+            val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { L.agent.openCodeChatBackend.attachment }).lines().firstOrNull { it.isNotBlank() } ?: L.agent.openCodeChatBackend.chat
+            first.take(40) + if (first.length > 40) "..." else ""
+        } else conv.title
+        val updated = conv.copy(title = title, updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
+        store.currentConversation.value = updated
+        _isStreaming.value = true
+        _conversationError.value = null
+        val msgId = newId("msg", descending = false)
+        backendScope.launch(worker) {
+            if (attachedId != conv.id) {
+                attachedId = conv.id
+                transcript.reset(conv.id)
+            }
+            // OpenCode was still replying in this chat: the message waits in its queue (its checkpoint is mid-turn)
+            val busy = transcript.isTurnActive
+            // images show as previews, other files sent by the app by name; files by path come from the text's list
+            val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
+            transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in images }.map { it.name }, images)
+            turnStartedAt = System.nanoTime()
+            lastActivityAt = System.currentTimeMillis()
+            startWatchdog()
+            emitNow()
+            if (conv.id !in createdSnapshot()) {
+                localConversations[conv.id] = updated
+                running.add(conv.id)
+                publishConversations()
+                val body = buildJsonObject {
+                    put("id", conv.id)
+                    workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
+                    modelRefJson(_selectedModelId.value, _variant.value)?.let { put("model", it) }
+                    val team = teamAgent
+                    if (team != null) {
+                        // a Teams member: its hidden agent holds the persona and the tool rules; session rules would
+                        // override the agent's, so none are given
+                        put("agent", team)
+                    } else {
+                        if (_agent.value.isNotBlank() && _agent.value != "build") put("agent", _agent.value)
+                        sessionRules(prefs.permissionMode.value, _agent.value)?.let { put("permissions", it) }
+                    }
+                }
+                val r = client.post("/session", body)
+                if (r.isFailure) {
+                    fail(msgId, L.agent.openCodeChatBackend.couldNotStartTheOpencodeChat, r.exceptionOrNull())
+                    return@launch
+                }
+                synchronized(created) { created.add(conv.id) }
+            } else {
+                running.add(conv.id)
+                publishConversations()
+            }
+            // project checkpoint (when on): the files right before OpenCode gets the message
+            if (busy) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
+            else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
+            val files = mutableListOf<JsonObject>()
+            val notes = mutableListOf<String>()
+            for (a in atts) attachmentPart(a, files, notes)
+            val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n")
+            // "/name …" picked from the "/" menu: one of OpenCode's commands runs through its command call (OpenCode
+            // stores the command's own prompt as the message, so the typed one is dropped); a skill is attached
+            val typed = ai.antigem.data.remote.PromptExpansion.collapse(text).trim()
+            val slashName = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(typed)?.groupValues?.get(1)
+            if (slashName != null && slashName in commandNames) {
+                val args = typed.removePrefix("/$slashName").trim()
+                val r = client.post("/session/${conv.id}/command", buildJsonObject {
+                    put("name", slashName)
+                    put("text", (listOf(args) + notes).filter { it.isNotBlank() }.joinToString("\n\n"))
+                    if (files.isNotEmpty()) put("files", JsonArray(files))
+                })
+                if (r.isFailure) fail(msgId, L.agent.openCodeChatBackend.opencodeDidNotRunSlashname(slashName), r.exceptionOrNull())
+                else {
+                    transcript.dropLocal(msgId)
+                    emitNow()
+                }
                 return@launch
             }
             val title = if (conv.title == "New Chat" || conv.title.isBlank()) {

@@ -127,6 +127,16 @@ class CodexChatBackend(
     private val _state = MutableStateFlow(CodexState.CHECKING)
     val state: StateFlow<CodexState> = _state.asStateFlow()
 
+    /**
+     * A Teams member's thread setup (set before its first message): [instructions] become the thread's developer
+     * instructions; [config] (its own `mcp_servers.team` with approval mode "approve") is given on thread/start and again
+     * by a thread/resume before every turn, because Codex keeps config overrides only while the thread is loaded.
+     */
+    data class TeamThreadSetup(val instructions: String, val config: JsonObject)
+
+    @Volatile
+    var teamSetup: TeamThreadSetup? = null
+
     // ---- custom providers (OpenAI Responses-compatible APIs; their models are "@provider/model")
     private val _providers = MutableStateFlow<List<CodexProvider>>(emptyList())
     val providers: StateFlow<List<CodexProvider>> = _providers.asStateFlow()
@@ -940,6 +950,8 @@ class CodexChatBackend(
                     put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
                     put("sandboxPolicy", CodexPreferences.sandboxPolicy(mode))
                     collaborationMode()?.let { put("collaborationMode", it) }
+                    put("serviceName", "AntiGem")
+                    teamSetup?.let { put("developerInstructions", it.instructions); put("config", it.config) }
                 })
                 if (r.isFailure) fail(clientId, L.agent.codexChatBackend.codexDidNotTakeTheMessage, r.exceptionOrNull())
                 // the chat knows the message by its turn id once Codex has it
@@ -1358,6 +1370,7 @@ class CodexChatBackend(
             put("approvalPolicy", CodexPreferences.approvalPolicy(mode))
             put("sandbox", CodexPreferences.sandboxMode(mode))
             put("serviceName", "AntiGem")
+            teamSetup?.let { put("developerInstructions", it.instructions); put("config", it.config) }
         })
         val tid = r.getOrNull().obj().o("thread").str("id")
         if (tid == null) {

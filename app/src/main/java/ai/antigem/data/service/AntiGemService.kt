@@ -35,6 +35,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 
@@ -57,6 +59,8 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private var previousRunningChatIds: Set<String> = emptySet()
     private var hasInitializedTaskTracking: Boolean = false
     private var workingLine: String? = null
+    /** "Teams: 2 working · 1 needs you" while Teams members work or something waits on the user (docs/teams/02-runtime.md). */
+    private var teamsLine: String? = null
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -125,8 +129,23 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         runStartForeground()
         observeTerminalSessions()
         observeWorkingChats()
+        observeTeams()
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
         ai.antigem.data.websync.WebSyncManager.startIfEnabled(this)
+    }
+
+    /** Teams' line: only its text changes this notification (no sound, no new notification), and only when it differs. */
+    private fun observeTeams() {
+        serviceScope.launch {
+            ai.antigem.data.teams.TeamCore.version
+                .map { runCatching { ai.antigem.data.teams.TeamCore.statusLine() }.getOrNull() }
+                .distinctUntilChanged()
+                .collect { line ->
+                    if (line == teamsLine) return@collect
+                    teamsLine = line
+                    updateNotification()
+                }
+        }
     }
 
     private fun observeWorkingChats() {
@@ -317,7 +336,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             (if (currentRunCount > 0) " · $currentRunCount running" else "") +
             (if (webClients > 0) " · $webClients web" else "")
         val baseText = if (wakeLockHeld) L.service.antiGemService.sessiontextWakeLockHeld(sessionText) else sessionText
-        val notificationText = workingLine?.let { "$it · $baseText" } ?: baseText
+        val notificationText = listOfNotNull(workingLine, teamsLine, baseText).joinToString(" · ")
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -361,7 +380,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("AntiGem")
             .setContentText(notificationText)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notif_antigem)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setShowWhen(false)
