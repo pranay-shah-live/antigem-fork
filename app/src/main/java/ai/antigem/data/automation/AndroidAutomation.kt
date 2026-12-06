@@ -484,7 +484,7 @@ object AndroidAutomation {
                 "android_launch_app" -> launchApp(context, svc, args, t, shell)
                 "android_open_intent" -> openIntent(context, svc, args, t, shell)
                 "android_wait_for" -> waitFor(context, svc, args, t, shell)
-                "android_press_key" -> pressKey(svc, args.getString("key"), t, shell)
+                "android_press_key" -> pressKey(context, svc, args.getString("key"), t, shell)
                 "android_virtual_screen" -> virtualScreen(context, svc ?: return error("The virtual screen needs the Accessibility service."), args)
                 else -> error("Unknown tool $name")
             }
@@ -920,8 +920,10 @@ object AndroidAutomation {
         elementDisplay.clear()
         val roots = if (t.virtual) {
             var windows = windowsOn(svc, t.displayId)
-            // a window that just opened is reported a moment later
-            repeat(8) { if (windows.isEmpty()) { Thread.sleep(150); windows = windowsOn(svc, t.displayId) } }
+            // a window that just opened is reported a moment later; skip waiting if no task is running on the virtual display
+            if (windows.isEmpty() && VScreen.tasks().any { it.displayId == t.displayId }) {
+                repeat(8) { if (windows.isEmpty()) { Thread.sleep(150); windows = windowsOn(svc, t.displayId) } }
+            }
             if (allWindows) windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
             else listOfNotNull(topAppRoot(svc, t.displayId)?.let { "${it.packageName}" to it })
         } else if (allWindows) svc.windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
@@ -1483,9 +1485,27 @@ object AndroidAutomation {
     /** Keys that belong to the phone, not to a screen: they keep going through the main path. */
     private val phoneKeys = Regex("^(VOLUME_.*|POWER|SLEEP|WAKEUP|MEDIA_.*|CAMERA|BRIGHTNESS_.*|MUTE|HEADSETHOOK|CALL|ENDCALL|NOTIFICATION|APP_SWITCH|ASSIST|VOICE_ASSIST|SOFT_SLEEP)$")
 
-    private suspend fun pressKey(svc: AutomationAccessibilityService?, key: String, t: Target = MAIN, shell: Boolean): JSONObject {
+    private suspend fun pressKey(context: Context, svc: AutomationAccessibilityService?, key: String, t: Target = MAIN, shell: Boolean): JSONObject {
         val name = key.trim().uppercase().removePrefix("KEYCODE_")
         if (!Regex("^[A-Z0-9_]+$").matches(name)) return error("Invalid key \"$key\".")
+        // Fast-path media keys in-process via AudioManager (avoids ~2s Shizuku input keyevent + settle)
+        val mediaCode = when (name) {
+            "MEDIA_PLAY_PAUSE", "85" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "MEDIA_PLAY", "126" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "MEDIA_PAUSE", "127" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "MEDIA_NEXT", "87" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "MEDIA_PREVIOUS", "88" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "MEDIA_STOP", "86" -> KeyEvent.KEYCODE_MEDIA_STOP
+            "MEDIA_REWIND", "89" -> KeyEvent.KEYCODE_MEDIA_REWIND
+            "MEDIA_FAST_FORWARD", "90" -> KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+            else -> null
+        }
+        if (mediaCode != null) {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, mediaCode))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, mediaCode))
+            return text("Pressed $name. ${foreground(svc)}".trim())
+        }
         if (t.virtual) {
             val code = name.toIntOrNull() ?: KeyEvent.keyCodeFromString("KEYCODE_$name")
             if (code == KeyEvent.KEYCODE_UNKNOWN) return error("Unknown key \"$key\".")
@@ -1512,7 +1532,9 @@ object AndroidAutomation {
         val code = if (name.all(Char::isDigit)) name else "KEYCODE_$name"
         val result = DeviceAccess.shell("input keyevent $code", 15)
         if (result.exitCode != 0) return error(result.output.ifBlank { "input keyevent failed" })
-        settle(svc)
+        if (name !in setOf("VOLUME_UP", "VOLUME_DOWN", "VOLUME_MUTE", "MUTE", "24", "25", "164", "91")) {
+            settle(svc)
+        }
         return text("Pressed $name. ${foreground(svc)}".trim())
     }
 

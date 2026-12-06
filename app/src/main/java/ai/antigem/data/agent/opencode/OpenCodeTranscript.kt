@@ -270,6 +270,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 msg.images = ai.antigem.data.media.InlineMediaStore.stored(images)
                 msg.attachmentNames = files.filter { f -> !(f.str("mime").orEmpty().startsWith("image/") && !f.str("data").isNullOrBlank()) }
                     .mapNotNull { it.str("name") ?: it.str("uri")?.substringAfterLast('/') }
+                if (id !in messages) dropMatchingLocalUser(msg.text)
                 messages[id] = msg
             }
             "assistant" -> {
@@ -370,6 +371,15 @@ class OpenCodeTranscript(var sessionId: String = "") {
         if (messages[id]?.local == true) messages.remove(id)
     }
 
+    /** Drops a pending local user prompt when OpenCode confirms it under a different ID. */
+    private fun dropMatchingLocalUser(text: String) {
+        val trimmed = text.trim()
+        val matchId = messages.entries.firstOrNull { (_, m) ->
+            m.local && m.role == "user" && m.text.trim() == trimmed
+        }?.key
+        if (matchId != null) messages.remove(matchId)
+    }
+
     /** Retries OpenCode scheduled in the current turn (provider busy / rate limited). */
     var retries = 0
         private set
@@ -421,6 +431,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 }
                 val msg = Msg(id, "user", System.currentTimeMillis())
                 msg.text = item.o("payload").str("text").orEmpty()
+                dropMatchingLocalUser(msg.text)
                 messages[id] = msg
             }
             "session.inbox.delivered" -> messages[d.str("inboxID")]?.pending = false
