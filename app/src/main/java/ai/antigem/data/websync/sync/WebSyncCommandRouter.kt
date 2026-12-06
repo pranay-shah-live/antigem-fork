@@ -479,12 +479,17 @@ class WebSyncCommandRouter(
                     val body = payload.optString("body")
                     val pinned = payload.optBoolean("pinned", false)
                     val saved = if (id.isBlank()) {
-                        NotesRepository.create(title = title, body = body, pinned = pinned)
+                        NotesRepository.create(
+                            kind = ai.antigem.data.notes.NoteKind.NOTE,
+                            title = title,
+                            text = body,
+                            pinned = pinned
+                        )
                     } else {
                         NotesRepository.update(id) { existing ->
                             existing.copy(
                                 title = if (payload.has("title")) title else existing.title,
-                                body = if (payload.has("body")) body else existing.body,
+                                text = if (payload.has("body")) body else existing.text,
                                 pinned = if (payload.has("pinned")) pinned else existing.pinned,
                                 updatedAt = System.currentTimeMillis()
                             )

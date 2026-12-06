@@ -160,7 +160,7 @@ object HomeSnapshot {
                 vm.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged()
             ) { convs, pinned, hubOnline -> Triple(convs, pinned, hubOnline) }
             combine(listInputs, vm.enabledAgents, vm.newChatAgent, bump) { l, enabled, def, _ ->
-                Inputs(l.first, l.second, l.third, enabled, def)
+                Inputs(l.first, l.second.toSet(), l.third, enabled, def)
             }
                 .debounce(700)
                 .collect { runCatching { build(app, it) }.onFailure { e -> Log.w(TAG, "build: ${e.message}", e) } }

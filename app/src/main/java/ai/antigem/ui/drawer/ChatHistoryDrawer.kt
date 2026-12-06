@@ -267,7 +267,7 @@ fun ChatHistoryDrawer(
     }
 
     // not grouped by workspace: date sections (Pinned, Today, Yesterday, …); worked out again each time the sidebar opens
-    val chatSections = remember(topLevelChats, pinnedIds, isOpen) { dateSections(topLevelChats, pinnedIds) }
+    val chatSections = remember(topLevelChats, pinnedIds, isOpen) { dateSections(topLevelChats, pinnedIds.toSet()) }
 
     // grouped by workspace: pinned chats get their own "Pinned" group above the workspaces
     val grouped = remember(topLevelChats, pinnedIds) {
