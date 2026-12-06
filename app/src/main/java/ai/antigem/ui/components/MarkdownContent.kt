@@ -2476,6 +2476,44 @@ private fun appendFormattedContent(
     inlineContentMap.putAll(nested.inlineContent)
 }
 
+private val BARE_URL_REGEX = Regex("""https?://[^\s<>\[\]"']+""")
+
+/** Appends plain text while auto-linking bare http/https URLs. */
+private fun appendPlainTextWithUrls(builder: AnnotatedString.Builder, segment: String) {
+    if (!segment.contains("http://", ignoreCase = true) && !segment.contains("https://", ignoreCase = true)) {
+        builder.append(segment)
+        return
+    }
+    var pos = 0
+    for (match in BARE_URL_REGEX.findAll(segment)) {
+        if (match.range.first > pos) {
+            builder.append(segment.substring(pos, match.range.first))
+        }
+        var url = match.value
+        while (url.isNotEmpty() && url.last() in charArrayOf('.', ',', ';', ':', '!', '?', ')')) {
+            if (url.last() == ')' && url.count { it == '(' } >= url.count { it == ')' }) break
+            url = url.dropLast(1)
+        }
+        if (url.isNotEmpty()) {
+            builder.pushLink(LinkAnnotation.Url(url = url))
+            builder.pushStyle(
+                SpanStyle(
+                    color = GeminiBlue,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = TextDecoration.Underline
+                )
+            )
+            builder.append(url)
+            builder.pop()
+            builder.pop()
+        }
+        pos = match.range.first + url.length
+    }
+    if (pos < segment.length) {
+        builder.append(segment.substring(pos))
+    }
+}
+
 private fun buildRichAnnotatedString(
     text: String,
     globalStrikethrough: Boolean = false,
@@ -2503,7 +2541,7 @@ private fun buildRichAnnotatedString(
         val end = matcher.end()
 
         if (start > lastEnd) {
-            builder.append(cleanText.substring(lastEnd, start))
+            appendPlainTextWithUrls(builder, cleanText.substring(lastEnd, start))
         }
 
         val fullMatch = matcher.group()
@@ -2938,7 +2976,7 @@ private fun buildRichAnnotatedString(
     }
 
     if (lastEnd < cleanText.length) {
-        builder.append(cleanText.substring(lastEnd))
+        appendPlainTextWithUrls(builder, cleanText.substring(lastEnd))
     }
 
     if (globalStrikethrough) {
