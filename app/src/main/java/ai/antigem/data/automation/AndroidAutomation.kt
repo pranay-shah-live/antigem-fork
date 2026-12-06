@@ -13,11 +13,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Path
 import android.graphics.Rect
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -44,6 +48,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * android_automation_mcp: lets the model see and drive the phone through the accessibility service,
@@ -56,7 +62,7 @@ object AndroidAutomation {
         "PREFER 1-shot assistant/API tools first instead of shell (`run_command`, `rish`, `android_adb_shell`) or UI-tapping loops: " +
         "NEVER run `adb shell` via `run_command` — use `android_*` MCP tools directly. " +
         "use android_get_schedule for calendar events, android_play_media for music/playback, android_call_contact + android_call_control for calls, " +
-        "android_set_alarm / android_set_timer for alarms and timers, android_open_camera for camera, " +
+        "android_set_alarm / android_set_timer for alarms and timers, android_open_camera for camera, android_torch for the torch/flashlight, " +
         "android_get_notifications / android_reply_notification for WhatsApp/Gmail/app notifications (batch-triage 5+ items with `jev_batch` / `jev_ask`), " +
         "android_launch_app / android_open_intent / android_list_apps for apps and deep links, and android_get_device_info / android_get_status for phone state. " +
         "All of these non-UI tools work even when the Accessibility service is off. " +
@@ -80,6 +86,15 @@ object AndroidAutomation {
 
     /** Elements of the latest android_get_ui_tree, by id. */
     private val elements = ConcurrentHashMap<String, AccessibilityNodeInfo>()
+
+    // Torch state comes from CameraManager's callback; the lock lets a tool wait for the phone's answer.
+    private val torchLock = ReentrantLock()
+    private val torchChanged = torchLock.newCondition()
+    private var torchCamera: String? = null
+    private var torchCallback: CameraManager.TorchCallback? = null
+    private var torchEnabled = false
+    private var torchKnown = false
+
     /** The display each element of the latest tree is on (0 = the phone's screen). */
     private val elementDisplay = ConcurrentHashMap<String, Int>()
 
@@ -332,6 +347,11 @@ object AndroidAutomation {
             emptyList(),
             "mode" to prop("string", "Camera mode: photo (default) or video", listOf("photo", "video"))
         ))
+        put(tool("android_torch",
+            "Turn the phone's torch (flashlight) on or off through the camera flash, then report the state. One call; no screen needed.",
+            emptyList(),
+            "state" to prop("string", "on, off, or toggle (default: toggle)", listOf("on", "off", "toggle"))
+        ))
         put(tool("android_get_notifications",
             "Read active notifications (WhatsApp, Gmail, SMS, etc.) via AntiGem's NotificationListenerService, including message threads and reply keys.",
             emptyList(),
@@ -396,13 +416,27 @@ object AndroidAutomation {
      */
     private val allowedWhilePrivateSpace = setOf("android_get_status", "android_get_device_info", "android_version", "android_list_apps")
 
+    /**
+     * Tools that don't use the Accessibility service: they work even when it is turned off. Everything else reads or
+     * touches the screen and needs it.
+     */
+    private val apiTools = setOf(
+        "android_get_status", "android_get_device_info", "android_list_apps", "android_adb_shell",
+        "android_install_apk", "android_uninstall_app", "android_force_stop_app",
+        "android_get_schedule", "android_play_media", "android_call_contact", "android_call_control",
+        "android_set_alarm", "android_set_timer", "android_open_camera", "android_torch",
+        "android_get_notifications", "android_reply_notification"
+    )
+
     suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
-        notReadyMessage(context)?.let { return error(it) }
-        val svc = AutomationAccessibilityService.instance ?: return error(notReadyMessage(context) ?: "Accessibility service not running")
         // AntiGem's Private Space on screen (on its own or beside another app): tools may not read, picture or work the screen
         if (name !in allowedWhilePrivateSpace && ai.antigem.data.privatespace.PrivateSpace.pageOpen) {
             return error("AntiGem's Private Space is open on screen (maybe beside another app). While it is visible, phone-control tools can't read, capture or control the screen or run shell commands. Ask the user to leave the Private Space page first.")
         }
+        // tools that don't use the Accessibility service run even while it is turned off
+        apiCall(context, name, args)?.let { return it }
+        notReadyMessage(context)?.let { return error(it) }
+        val svc = AutomationAccessibilityService.instance ?: return error("Accessibility service not running")
         val virtualOn = VScreen.isEnabled(context)
         if (name == "android_virtual_screen" && !virtualOn) {
             return error("The virtual screen is turned off. The user can turn it on in AntiGem → Settings → Android Automation → Virtual screen.")
@@ -415,8 +449,6 @@ object AndroidAutomation {
         } else MAIN
         return runCatching {
             when (name) {
-                "android_get_status" -> status(context, svc)
-                "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
                 "android_get_ui_tree" -> text(uiTree(svc, args.optString("filter").ifBlank { null }, args.optBoolean("all_windows"), args.optInt("max_elements", 300).coerceIn(10, 2000), t))
                 "android_screenshot" -> screenshot(context, svc, args.optInt("max_width", 1080).coerceIn(200, 4000), args.optInt("quality", 70).coerceIn(10, 100), t)
                 "android_tap" -> maybeWithTree(svc, args, tap(svc, args, t))
@@ -431,12 +463,28 @@ object AndroidAutomation {
                     text("Swiped. ${foreground(svc, t)}")
                 }
                 "android_global_action" -> globalAction(svc, args.getString("action"), t)
-                "android_list_apps" -> listApps(context, args.optString("filter"))
                 "android_launch_app" -> launchApp(context, svc, args, t)
                 "android_open_intent" -> openIntent(context, svc, args, t)
                 "android_wait_for" -> waitFor(svc, args, t)
                 "android_press_key" -> pressKey(svc, args.getString("key"), t)
                 "android_virtual_screen" -> virtualScreen(context, svc, args)
+                else -> error("Unknown tool $name")
+            }
+        }.getOrElse { error("$name failed: ${it.message ?: it.javaClass.simpleName}") }
+            .also { if (t.virtual) VScreenNotice.update(context, frontPackage(svc, t)) }
+    }
+
+    /**
+     * Runs a tool that doesn't use the Accessibility service (so it works while that service is off), or returns null
+     * when [name] is one of the screen tools.
+     */
+    private suspend fun apiCall(context: Context, name: String, args: JSONObject): JSONObject? {
+        if (name !in apiTools) return null
+        return runCatching {
+            when (name) {
+                "android_get_status" -> status(context, AutomationAccessibilityService.instance)
+                "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
+                "android_list_apps" -> listApps(context, args.optString("filter"))
                 "android_install_apk" -> withShell {
                     val out = DeviceAccess.installApk(args.getString("path")).output.trim()
                     if (out.contains("Success")) text("Installed.\n$out") else error(out.ifBlank { "install failed" })
@@ -460,12 +508,12 @@ object AndroidAutomation {
                 "android_set_alarm" -> setAlarm(context, args)
                 "android_set_timer" -> setTimer(context, args)
                 "android_open_camera" -> openCamera(context, args)
+                "android_torch" -> torch(context, args)
                 "android_get_notifications" -> getNotifications(context, args)
                 "android_reply_notification" -> replyNotification(context, args)
                 else -> error("Unknown tool $name")
             }
         }.getOrElse { error("$name failed: ${it.message ?: it.javaClass.simpleName}") }
-            .also { if (t.virtual) VScreenNotice.update(context, frontPackage(svc, t)) }
     }
 
     /** Runs [block] when the accessibility service is running; else returns [notReadyMessage]. */
@@ -546,7 +594,7 @@ object AndroidAutomation {
         return svc.gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, ms, t.displayId)
     }
 
-    private fun status(context: Context, svc: AutomationAccessibilityService): JSONObject {
+    private fun status(context: Context, svc: AutomationAccessibilityService?): JSONObject {
         val (w, h) = screenSize(context)
         val access = DeviceAccess.describe()
         val power = context.getSystemService(PowerManager::class.java)
@@ -557,13 +605,13 @@ object AndroidAutomation {
             put("screen_px", "${w}x$h")
             put("screen_on", power.isInteractive)
             put("locked", keyguard.isKeyguardLocked)
-            put("accessibility_service", true)
+            put("accessibility_service", svc != null)
             put("notification_listener", AutomationNotificationListenerService.instance != null)
-            put("foreground_package", mainRoot(svc)?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
-            put("foreground_activity", svc.foregroundClass ?: JSONObject.NULL)
+            put("foreground_package", svc?.let { mainRoot(it)?.packageName ?: it.foregroundPackage } ?: JSONObject.NULL)
+            put("foreground_activity", svc?.foregroundClass ?: JSONObject.NULL)
             put("screenshots", if (canTakeScreenshots()) "yes" else "through ${DeviceAccess.mode.value.label} (Android 10 and older)")
             put("shell_access", access)
-            if (VScreen.isEnabled(context)) put("virtual_screen", virtualStatus(svc))
+            if (VScreen.isEnabled(context) && svc != null) put("virtual_screen", virtualStatus(svc))
         }.toString(2))
     }
 
@@ -1605,6 +1653,98 @@ object AndroidAutomation {
             text("Opened camera ($mode).")
         } catch (_: android.content.ActivityNotFoundException) {
             error("No camera app found.")
+        }
+    }
+
+    private fun torch(context: Context, args: JSONObject): JSONObject {
+        val state = args.optString("state", "toggle").trim().lowercase()
+        if (state !in setOf("on", "off", "toggle")) return error("state must be on, off or toggle.")
+        val cm = context.getSystemService(CameraManager::class.java) ?: return error("This phone has no camera service.")
+        val cameraId = torchCameraId(cm) ?: return error("No camera on this phone has a flash, so there is no torch.")
+        trackTorch(cm, cameraId)
+        val wanted = when (state) {
+            "on" -> true
+            "off" -> false
+            else -> awaitTorch(null, 1000)?.let { !it }
+                ?: return error("The torch state couldn't be read (another app may be using the camera). Pass state on or off.")
+        }
+        try {
+            cm.setTorchMode(cameraId, wanted)
+        } catch (e: Exception) {
+            return error("Couldn't turn the torch ${if (wanted) "on" else "off"}: ${e.message ?: e.javaClass.simpleName}")
+        }
+        // the phone reports the new state through the callback; give it a moment so the answer is real
+        val actual = awaitTorch(wanted, 1500) ?: wanted
+        return text(if (actual) "Torch is on." else "Torch is off.")
+    }
+
+    /** The camera id whose flash is the torch: the back camera with a flash, else any camera with one. */
+    private fun torchCameraId(cm: CameraManager): String? {
+        val withFlash = cm.cameraIdList.filter { id ->
+            runCatching { cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }.getOrDefault(false)
+        }
+        return withFlash.firstOrNull { id ->
+            runCatching { cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }.getOrDefault(false)
+        } ?: withFlash.firstOrNull()
+    }
+
+    /** Registers one TorchCallback per camera id, on its own thread, so a tool can wait for the state without blocking the main thread. */
+    private fun trackTorch(cm: CameraManager, cameraId: String) {
+        torchLock.lock()
+        try {
+            if (torchCamera == cameraId && torchCallback != null) return
+            torchCamera = cameraId
+            torchKnown = false
+        } finally {
+            torchLock.unlock()
+        }
+        val thread = HandlerThread("antigem-torch").apply { start() }
+        val target = cameraId
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                if (cameraId != target) return
+                torchLock.lock()
+                try {
+                    torchEnabled = enabled
+                    torchKnown = true
+                    torchChanged.signalAll()
+                } finally {
+                    torchLock.unlock()
+                }
+            }
+
+            override fun onTorchModeUnavailable(cameraId: String) {
+                if (cameraId != target) return
+                torchLock.lock()
+                try {
+                    torchKnown = false
+                    torchChanged.signalAll()
+                } finally {
+                    torchLock.unlock()
+                }
+            }
+        }
+        cm.registerTorchCallback(callback, Handler(thread.looper))
+        torchLock.lock()
+        try {
+            torchCallback = callback
+        } finally {
+            torchLock.unlock()
+        }
+    }
+
+    /** The torch state, or waits up to [timeoutMs] for it to be known (and, when [wanted] is set, to match it). Null when unknown. */
+    private fun awaitTorch(wanted: Boolean?, timeoutMs: Long): Boolean? {
+        torchLock.lock()
+        try {
+            var left = timeoutMs
+            while (!torchKnown || (wanted != null && torchEnabled != wanted)) {
+                if (left <= 0) break
+                left = torchChanged.await(left, TimeUnit.MILLISECONDS)
+            }
+            return if (torchKnown) torchEnabled else null
+        } finally {
+            torchLock.unlock()
         }
     }
 
