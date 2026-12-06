@@ -460,6 +460,8 @@ antigem/
 └── version.json           # Version and changelog used by the in-app updater
 ```
 
+**Your own package name, app name or icon:** the package name must be exactly 10 characters, the length of `com.termux`, or the Linux terminal and the agents break. What to change and why: [docs/change-package-name-and-icon.md](docs/change-package-name-and-icon.md).
+
 ---
 
 ## Related projects
