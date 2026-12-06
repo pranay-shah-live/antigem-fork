@@ -496,14 +496,6 @@
                 android:value="Network Interceptor: captures the traffic of apps the user picked, for debugging" />
         </service>
 
-        <!-- Network Interceptor: shows Android's VPN permission dialog -->
-        <activity
-            android:name="ai.antigem.data.netcap.NetcapConsentActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
         <!-- Keeps the draggable, resizable floating app window alive while other apps are in front. -->
         <service
             android:name=".ui.bubble.FloatingChatOverlayService"

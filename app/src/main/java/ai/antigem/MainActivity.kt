@@ -745,6 +745,7 @@ class MainActivity : ComponentActivity() {
 
                                 // Network Interceptor page: composed once opened, then kept (the list, filters and scroll stay); the
                                 // capture bubble and the capture notification open it
+                                val networkActive by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
                                 var hasEverOpenedNetwork by remember { mutableStateOf(false) }
                                 // switched off: the page goes away (back to the chat if it was showing)
                                 LaunchedEffect(networkActive) {
