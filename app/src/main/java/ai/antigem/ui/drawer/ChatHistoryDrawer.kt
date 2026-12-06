@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AppShortcut
@@ -165,89 +164,13 @@ fun ChatHistoryDrawer(
     var showSigningInProgressDialog by remember { mutableStateOf(false) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
     var conversationToDelete by remember { mutableStateOf<Conversation?>(null) }
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
-    var batchDeleteConfirm by remember { mutableStateOf(false) }
-    var batchDeleteIds by remember { mutableStateOf(emptyList<String>()) }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
-
-    val drawerScope = rememberCoroutineScope()
-    val convById = remember(conversations) { conversations.associateBy { it.id } }
-
-    fun exitSelectionMode() {
-        selectionMode = false
-        selectedIds = emptySet()
-    }
-
-    fun requestBatchArchive() {
-        drawerScope.launch {
-            for (id in selectedIds.toList()) {
-                val conv = convById[id] ?: continue
-                if (claudeActions != null && !conv.readOnly) {
-                    claudeActions.archive(id, !conv.archived)
-                }
-            }
-            exitSelectionMode()
-        }
-    }
-
-    val context = LocalContext.current
-    val snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
-
-    fun requestBatchShare() {
-        val ctx = context
-        val snackbar = snackbarHostState
-        drawerScope.launch(Dispatchers.IO) {
-            for (id in selectedIds.toList()) {
-                val conv = convById[id] ?: continue
-                ConversationShareHelper.shareConversation(
-                    context = ctx,
-                    conversationId = id,
-                    title = conv.title,
-                    loadAgentMessages = claudeActions?.takeIf { conv.agent != ai.antigem.domain.model.AgentKind.AGY }?.let { a -> suspend { a.loadMessages(id) } },
-                    snackbarHostState = snackbar
-                )
-            }
-            exitSelectionMode()
-        }
-    }
-
-    fun requestBatchExport(format: ConversationExportHelper.ExportFormat) {
-        val ctx = context
-        val snackbar = snackbarHostState
-        drawerScope.launch(Dispatchers.IO) {
-            for (id in selectedIds.toList()) {
-                val conv = convById[id] ?: continue
-                ConversationExportHelper.exportConversation(
-                    context = ctx,
-                    conversationId = id,
-                    title = conv.title,
-                    loadAgentMessages = claudeActions?.takeIf { conv.agent != ai.antigem.domain.model.AgentKind.AGY }?.let { a -> suspend { a.loadMessages(id) } },
-                    format = format,
-                    snackbarHostState = snackbar
-                )
-            }
-            exitSelectionMode()
-        }
-    }
-
-    fun requestBatchDelete() {
-        val deletableIds = selectedIds.filter { id ->
-            val conv = convById[id] ?: return@filter false
-            !(conv.readOnly && conv.isRunning)
-        }
-        if (deletableIds.isEmpty()) {
-            exitSelectionMode()
-            return@requestBatchDelete
-        }
-        batchDeleteIds = deletableIds
-        batchDeleteConfirm = true
-    }
 
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(3500)
         isInitialGracePeriod = false
     }
+    val context = LocalContext.current
     // the Ubuntu chroot in use: the Exit dialog asks whether it stops too (preset from its exit setting)
     val chrootInUse = remember(showExitConfirmDialog) { ai.antigem.data.local.chroot.ChrootManager.isActiveNow() }
     var stopChrootOnExit by remember(showExitConfirmDialog) {
@@ -692,22 +615,6 @@ fun ChatHistoryDrawer(
         DeleteChatDialog(target, onDismiss = { conversationToDelete = null }, onDelete = onDeleteConversation)
     }
 
-    if (batchDeleteConfirm) {
-        BatchDeleteDialog(
-            selectedCount = batchDeleteIds.size,
-            onDismiss = { batchDeleteConfirm = false; batchDeleteIds = emptyList() },
-            onConfirm = {
-                val idsToDelete = batchDeleteIds
-                batchDeleteConfirm = false
-                batchDeleteIds = emptyList()
-                idsToDelete.forEach { id ->
-                    onDeleteConversation(id)
-                }
-                exitSelectionMode()
-            }
-        )
-    }
-
     // the theme's wallpaper in the sidebar too (TEST, see ThemeExtras): drawn behind a see-through sheet, cut to its
     // shape. The pages' shared picture (the left part of the same full-screen wallpaper), not one of its own.
     val sidebarWallpaper = ai.antigem.theme.hasThemeWallpaper()
@@ -971,7 +878,6 @@ fun ChatHistoryDrawer(
                                 ai.antigem.domain.model.AgentKind.OPENCODE -> L.drawer.chatHistoryDrawer.opencode
                                 ai.antigem.domain.model.AgentKind.CODEX -> L.common.codex
                                 ai.antigem.domain.model.AgentKind.LOCAL -> L.common.onDevice
-                                ai.antigem.domain.model.AgentKind.DSH -> L.common.deepseekHarness
                             }
                             add(agent to label)
                         }
@@ -1145,20 +1051,6 @@ fun ChatHistoryDrawer(
                             userScrollEnabled = chatListBounce.userScrollEnabled,
                             overscrollEffect = chatListBounce.overscrollEffect
                         ) {
-                            if (selectionMode && selectedIds.isNotEmpty()) {
-                                item(key = "selection_bar") {
-                                    SelectionBar(
-                                        selectedCount = selectedIds.size,
-                                        onDelete = { requestBatchDelete() },
-                                        onArchive = { requestBatchArchive() },
-                                        showArchive = claudeActions != null,
-                                        onShare = { requestBatchShare() },
-                                        onExportMarkdown = { requestBatchExport(ConversationExportHelper.ExportFormat.MARKDOWN) },
-                                        onExportHtml = { requestBatchExport(ConversationExportHelper.ExportFormat.HTML) },
-                                        onDone = { exitSelectionMode() }
-                                    )
-                                }
-                            }
                             if (!groupByWorkspace) chatSections.forEachIndexed { sectionIndex, (section, sectionChats) ->
                                 item(key = "sec_${section.name}", contentType = "section") {
                                     DateSectionHeader(section, first = sectionIndex == 0)
@@ -1167,7 +1059,7 @@ fun ChatHistoryDrawer(
                                     buildVisibleChatTree(sectionChats, subagentsByParent, expandedParentIds)
                                 items(visibleTree, key = { it.conv.id }) { item ->
                                     val conv = item.conv
-                                    val isSelected = conv.id == currentConversationId || conv.id in selectedIds
+                                    val isSelected = conv.id == currentConversationId
                                     val activeInst = activeInstances.find { it.conversationId == conv.id }
                                     val isActivelyRunning = conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY)
                                     val isScheduledOrBackground =
@@ -1205,15 +1097,6 @@ fun ChatHistoryDrawer(
                                         claudeActions = claudeActions,
                                         onTerminateInstance = { inst, title ->
                                             instanceToTerminate = inst to title
-                                        },
-                                        isInSelectionMode = selectionMode,
-                                        onToggleSelection = { id ->
-                                            selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                                            if (selectedIds.isEmpty()) selectionMode = false
-                                        },
-                                        onEnterSelectionMode = { id ->
-                                            selectionMode = true
-                                            selectedIds = selectedIds + id
                                         }
                                     )
                                 }
@@ -1293,7 +1176,7 @@ fun ChatHistoryDrawer(
                                         buildVisibleChatTree(displayChats, subagentsByParent, expandedParentIds)
                                     items(groupTree, key = { it.conv.id }) { item ->
                                         val conv = item.conv
-                                        val isSelected = conv.id == currentConversationId || conv.id in selectedIds
+                                        val isSelected = conv.id == currentConversationId
                                         val activeInst = activeInstances.find { it.conversationId == conv.id }
                                         val isActivelyRunning = conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY)
                                         val isScheduledOrBackground =
@@ -1331,15 +1214,6 @@ fun ChatHistoryDrawer(
                                             claudeActions = claudeActions,
                                             onTerminateInstance = { inst, title ->
                                                 instanceToTerminate = inst to title
-                                            },
-                                            isInSelectionMode = selectionMode,
-                                            onToggleSelection = { id ->
-                                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                                                if (selectedIds.isEmpty()) selectionMode = false
-                                            },
-                                            onEnterSelectionMode = { id ->
-                                                selectionMode = true
-                                                selectedIds = selectedIds + id
                                             }
                                         )
                                     }
@@ -1789,13 +1663,7 @@ private fun ChatHistoryItemRow(
     onTogglePin: (() -> Unit)? = null,
     claudeActions: ClaudeDrawerActions? = null,
     /** The user prompt that matched the sidebar search, shown under the title. */
-    promptHit: String? = null,
-    /** When true, taps toggle selection instead of opening the chat; long press enters selection mode. */
-    isInSelectionMode: Boolean = false,
-    /** Toggles this chat's selection. */
-    onToggleSelection: (String) -> Unit = {},
-    /** Enters selection mode and selects this chat. */
-    onEnterSelectionMode: (String) -> Unit = {}
+    promptHit: String? = null
 ) {
     val isSubagent = depth > 0
     val startPadding = if (isSubagent) (12 + (depth * 14)).dp else 0.dp
@@ -1804,10 +1672,11 @@ private fun ChatHistoryItemRow(
         isScheduledOrBackground -> ai.antigem.theme.AppColors.warning
         else -> null
     }
+    // the chat's actions: a long press on the row opens them in a sheet (no ⋮ button on each row)
+    var showActions by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
     val hasActions = conversationHasActions(conv)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // a Teams member's chat (one the user opened): the member's face and name instead of the agent's chat icon
-    val member = if (isSubagent || isJarvis) null else ai.antigem.data.teams.TeamCore.memberOfListedChat(conv.id)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1827,20 +1696,12 @@ private fun ChatHistoryItemRow(
                 onLongClick = if (hasActions) {
                     {
                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        if (isInSelectionMode) {
-                            onToggleSelection(conv.id)
-                        } else {
-                            onEnterSelectionMode(conv.id)
-                        }
+                        showActions = true
                     }
                 } else null,
                 onClick = {
                     Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
-                    if (isInSelectionMode) {
-                        onToggleSelection(conv.id)
-                    } else {
-                        onSelectConversation(conv.id)
-                    }
+                    onSelectConversation(conv.id)
                 }
             )
             .padding(
@@ -1860,7 +1721,6 @@ private fun ChatHistoryItemRow(
                         ai.antigem.domain.model.AgentKind.OPENCODE -> ai.antigem.ui.components.OpenCodeAccent
                         ai.antigem.domain.model.AgentKind.CODEX -> ai.antigem.ui.components.CodexAccent
                         ai.antigem.domain.model.AgentKind.LOCAL -> ai.antigem.ui.components.LocalAccent
-                        ai.antigem.domain.model.AgentKind.DSH -> ai.antigem.ui.components.DshAccent
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                     modifier = Modifier.size(15.dp)
@@ -1883,10 +1743,7 @@ private fun ChatHistoryItemRow(
                 val isOpenCodeChat = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE
                 val isCodexChat = conv.agent == ai.antigem.domain.model.AgentKind.CODEX
                 val isLocalChat = conv.agent == ai.antigem.domain.model.AgentKind.LOCAL
-                val isDshChat = conv.agent == ai.antigem.domain.model.AgentKind.DSH
-                if (member != null) {
-                    ai.antigem.ui.teams.MemberFace(member, 19.dp)
-                } else if (isJarvis) {
+                if (isJarvis) {
                     ai.antigem.ui.jarvis.JarvisBotIcon(19.dp, ai.antigem.ui.jarvis.Cyan.copy(alpha = if (isSelected) 1f else 0.85f))
                 } else Icon(
                     // an Antigravity cloud chat (Remote Agents) shows a cloud
@@ -1898,7 +1755,6 @@ private fun ChatHistoryItemRow(
                         isOpenCodeChat -> ai.antigem.ui.components.OpenCodeAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isCodexChat -> ai.antigem.ui.components.CodexAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isLocalChat -> ai.antigem.ui.components.LocalAccent.copy(alpha = if (isSelected) 1f else 0.85f)
-                        isDshChat -> ai.antigem.ui.components.DshAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         // an Antigravity chat stays white when selected (the theme accent read as another agent's colour)
                         isSelected -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -2045,126 +1901,32 @@ private fun ChatHistoryItemRow(
             )
             Spacer(modifier = Modifier.width(4.dp))
         }
-
-        if (isSelected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
     }
-}
 
-/** Shows the count of selected chats and batch action buttons while selection mode is active. */
-@Composable
-private fun SelectionBar(
-    selectedCount: Int,
-    onDelete: () -> Unit,
-    onArchive: () -> Unit,
-    showArchive: Boolean,
-    onShare: () -> Unit,
-    onExportMarkdown: () -> Unit,
-    onExportHtml: () -> Unit,
-    onDone: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "$selectedCount selected",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
+    // kept by the row (not the sheet): a share or export started from the sheet goes on after the sheet closes
+    val scope = rememberCoroutineScope()
+
+    if (showRename && claudeActions != null) {
+        RenameChatDialog(conv, claudeActions, onDismiss = { showRename = false })
+    }
+
+    if (showActions) {
+        ChatActionsSheet(
+            title = displayName,
+            groups = chatActionGroups(
+                conv = conv,
+                scope = scope,
+                isPinned = isPinned,
+                onTogglePin = onTogglePin,
+                claudeActions = claudeActions,
+                onForkConversation = onForkConversation,
+                onRequestDelete = onRequestDelete,
+                onRename = { showRename = true },
+                onClose = { showActions = false }
+            ),
+            onDismiss = { showActions = false }
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = onDelete,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(L.common.delete, fontSize = 12.5.sp)
-            }
-            if (showArchive) {
-                Button(
-                    onClick = onArchive,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(L.drawer.chatHistoryDrawer.archive, fontSize = 12.5.sp)
-                }
-            }
-            Button(
-                onClick = onShare,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(L.common.share, fontSize = 12.5.sp)
-            }
-            Button(
-                onClick = onExportMarkdown,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(L.drawer.chatHistoryDrawer.exportMarkdownMd, fontSize = 12.5.sp)
-            }
-            Button(
-                onClick = onExportHtml,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(L.drawer.chatHistoryDrawer.exportStandaloneHtml, fontSize = 12.5.sp)
-            }
-            Button(
-                onClick = onDone,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-            ) {
-                Text(L.common.close, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
     }
-}
-
-/** Single confirmation dialog for deleting all selected chats at once. */
-@Composable
-private fun BatchDeleteDialog(
-    selectedCount: Int,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(L.drawer.chatHistoryDrawer.deleteConversation, fontWeight = FontWeight.SemiBold) },
-                text = {
-                    Text(
-                        text = "Delete $selectedCount conversations?",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onDismiss()
-                    onConfirm()
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
-            ) {
-                Text(L.common.delete, fontWeight = FontWeight.SemiBold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(L.common.cancel)
-            }
-        }
-    )
 }
 
 /** A chat has a menu (sidebar long press, chat header ⋮) unless it is a read-only chat of another agent than Claude Code. */
@@ -2532,8 +2294,6 @@ fun ChatHeaderActionsMenu(
                 )
             }
         }
-        // Teams: hand this chat to a member
-        ai.antigem.ui.teams.TeamChatMenuItems(conv = conv, onClose = onDismiss)
     }
 }
 
