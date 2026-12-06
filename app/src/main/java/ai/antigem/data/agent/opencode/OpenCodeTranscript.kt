@@ -270,7 +270,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 msg.images = ai.antigem.data.media.InlineMediaStore.stored(images)
                 msg.attachmentNames = files.filter { f -> !(f.str("mime").orEmpty().startsWith("image/") && !f.str("data").isNullOrBlank()) }
                     .mapNotNull { it.str("name") ?: it.str("uri")?.substringAfterLast('/') }
-                if (id !in messages) dropMatchingLocalUser(msg.text)
+                if (id !in messages) dropMatchingLocalUser(msg.text, created)
                 messages[id] = msg
             }
             "assistant" -> {
@@ -372,13 +372,21 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     /** Drops a pending local user prompt when OpenCode confirms it under a different ID. */
-    private fun dropMatchingLocalUser(text: String) {
+    private fun dropMatchingLocalUser(text: String, created: Long) {
         val trimmed = text.trim()
-        val matchId = messages.entries.firstOrNull { (_, m) ->
-            m.local && m.role == "user" && m.text.trim() == trimmed
-        }?.key
+        // Local prompts are stamped when sent; older stored messages with identical text must not consume them.
+        // OpenCode confirms a prompt shortly after it is sent, so only match a nearby pending prompt.
+        val matchId = messages.entries
+            .filter { (_, m) ->
+                m.local && m.pending && m.role == "user" && m.text.trim() == trimmed &&
+                    created >= m.created && created - m.created <= LOCAL_PROMPT_MATCH_WINDOW_MS
+            }
+            .minByOrNull { (_, m) -> m.created }
+            ?.key
         if (matchId != null) messages.remove(matchId)
     }
+
+    private val LOCAL_PROMPT_MATCH_WINDOW_MS = 60_000L
 
     /** Retries OpenCode scheduled in the current turn (provider busy / rate limited). */
     var retries = 0
@@ -429,9 +437,10 @@ class OpenCodeTranscript(var sessionId: String = "") {
                     existing.pending = false
                     return false
                 }
-                val msg = Msg(id, "user", System.currentTimeMillis())
+                val created = System.currentTimeMillis()
+                val msg = Msg(id, "user", created)
                 msg.text = item.o("payload").str("text").orEmpty()
-                dropMatchingLocalUser(msg.text)
+                dropMatchingLocalUser(msg.text, created)
                 messages[id] = msg
             }
             "session.inbox.delivered" -> messages[d.str("inboxID")]?.pending = false
