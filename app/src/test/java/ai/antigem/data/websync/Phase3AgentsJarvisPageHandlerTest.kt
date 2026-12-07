@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -222,7 +223,12 @@ class Phase3AgentsJarvisPageHandlerTest {
             rotateMaxMessages = 0,
             carryOver = true,
             currentChatMessages = 3,
-            memory = "Prefers concise updates"
+            memory = "Prefers concise updates",
+            inChatEnabled = true,
+            inChatTrigger = "/jarvis",
+            inChatAgent = "chat",
+            inChatSpeak = false,
+            inChatBusy = "queue"
         )
         var jarvisNewSessionCalls = 0
         var jarvisVoiceTestCalls = 0
@@ -558,6 +564,11 @@ class Phase3AgentsJarvisPageHandlerTest {
         override fun setJarvisCarryOver(on: Boolean) { jarvisState = jarvisState.copy(carryOver = on) }
         override fun newJarvisSession() { jarvisNewSessionCalls++ }
         override fun setJarvisMemory(memory: String) { jarvisState = jarvisState.copy(memory = memory) }
+        override fun setJarvisInChatEnabled(on: Boolean) { jarvisState = jarvisState.copy(inChatEnabled = on) }
+        override fun setJarvisInChatTrigger(trigger: String) { jarvisState = jarvisState.copy(inChatTrigger = trigger) }
+        override fun setJarvisInChatAgent(agent: String) { jarvisState = jarvisState.copy(inChatAgent = agent) }
+        override fun setJarvisInChatSpeak(on: Boolean) { jarvisState = jarvisState.copy(inChatSpeak = on) }
+        override fun setJarvisInChatBusy(mode: String) { jarvisState = jarvisState.copy(inChatBusy = mode) }
     }
 
     private fun allItems(page: JsonObject): List<JsonObject> =
@@ -593,7 +604,7 @@ class Phase3AgentsJarvisPageHandlerTest {
             "CODEX_PAGE:ACCOUNT", "CODEX_PAGE:USAGE", "CODEX_PAGE:PROVIDERS", "CODEX_PAGE:PERMISSIONS", "CODEX_PAGE:MCP", "CODEX_PAGE:PLUGINS", "CODEX_PAGE:SKILLS",
             "JARVIS",
             "JARVIS_AGENT", "JARVIS_PERSONALITY", "JARVIS_SETUP", "JARVIS_WAKE", "JARVIS_LISTEN",
-            "JARVIS_VOICE", "JARVIS_TASKS", "JARVIS_APPROVALS", "JARVIS_SCREEN", "JARVIS_CHAT"
+            "JARVIS_VOICE", "JARVIS_TASKS", "JARVIS_APPROVALS", "JARVIS_SCREEN", "JARVIS_CHAT", "JARVIS_IN_CHAT"
         )
 
         canonicalPages.forEach { pageId ->
@@ -844,5 +855,48 @@ class Phase3AgentsJarvisPageHandlerTest {
         val newSessionRes = handler.handleAction("JARVIS_CHAT", "jarvis_new_session", null, null, null)
         assertTrue(newSessionRes.ok)
         assertEquals(1, adapter.jarvisNewSessionCalls)
+    }
+
+    @Test
+    fun jarvisInChatPageReadsWritesAndValidates() = runTest {
+        val adapter = FakeAdapter()
+        val handler = Phase3AgentsJarvisPageHandler(adapter)
+
+        // The Jarvis main page links the new sub-page
+        val mainPage = handler.buildPage("JARVIS")!!
+        val mainItems = allItems(mainPage)
+        val inChatLink = mainItems.first { it["id"]!!.jsonPrimitive.content == "JARVIS_IN_CHAT" }
+        assertEquals("page", inChatLink["kind"]!!.jsonPrimitive.content)
+        assertEquals("On", inChatLink["badge"]!!.jsonPrimitive.content)
+
+        // The page renders the five in-chat controls
+        val page = handler.buildPage("JARVIS_IN_CHAT")!!
+        assertEquals("JARVIS_IN_CHAT", page["id"]!!.jsonPrimitive.content)
+        val items = allItems(page)
+        val ids = items.map { it["id"]!!.jsonPrimitive.content }
+        assertTrue(ids.containsAll(listOf(
+            "jarvis_in_chat_enabled", "jarvis_in_chat_trigger", "jarvis_in_chat_agent",
+            "jarvis_in_chat_speak", "jarvis_in_chat_busy"
+        )))
+        assertTrue(items.first { it["id"]!!.jsonPrimitive.content == "jarvis_in_chat_enabled" }["value"]!!.jsonPrimitive.boolean)
+        assertEquals("chat", items.first { it["id"]!!.jsonPrimitive.content == "jarvis_in_chat_agent" }["value"]!!.jsonPrimitive.content)
+
+        // Toggle, trigger (trimmed), agent, speak, busy — with invalid options rejected
+        assertTrue(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_enabled", null, JsonPrimitive(false)).ok)
+        assertFalse(adapter.jarvisState.inChatEnabled)
+
+        assertTrue(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_trigger", null, JsonPrimitive("  /ask  ")).ok)
+        assertEquals("/ask", adapter.jarvisState.inChatTrigger)
+
+        assertFalse(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_agent", null, JsonPrimitive("other")).ok)
+        assertTrue(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_agent", null, JsonPrimitive("jarvis")).ok)
+        assertEquals("jarvis", adapter.jarvisState.inChatAgent)
+
+        assertTrue(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_speak", null, JsonPrimitive(true)).ok)
+        assertTrue(adapter.jarvisState.inChatSpeak)
+
+        assertFalse(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_busy", null, JsonPrimitive("wait")).ok)
+        assertTrue(handler.handleChange("JARVIS_IN_CHAT", "jarvis_in_chat_busy", null, JsonPrimitive("refuse")).ok)
+        assertEquals("refuse", adapter.jarvisState.inChatBusy)
     }
 }

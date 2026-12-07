@@ -44,10 +44,6 @@ class WebSyncSettingsPageBuilder(
             handler.buildPage(canonical)?.let { return it }
         }
 
-        if (canonical == "COMMANDS") {
-            return buildCommandsLinkPage()
-        }
-
         if (isClaudePage(canonical)) {
             return buildClaudeFallbackPage(canonical)
         }
@@ -83,15 +79,6 @@ class WebSyncSettingsPageBuilder(
 
         handlers.firstOrNull { it.supports(canonical) }?.let { handler ->
             return handler.handleAction(canonical, itemId, rowId, actionId, values)
-        }
-
-        if (canonical == "COMMANDS") {
-            return WebSyncActionResult(
-                ok = false,
-                message = "Manage command and permission settings in the Commands & Permissions category.",
-                level = "info",
-                refreshPage = false
-            )
         }
 
         if (isClaudePage(canonical) || itemId.startsWith("claude.")) {
@@ -136,15 +123,6 @@ class WebSyncSettingsPageBuilder(
             return handler.handleChange(canonical, itemId, rowId, value)
         }
 
-        if (canonical == "COMMANDS") {
-            return WebSyncActionResult(
-                ok = false,
-                message = "Manage command and permission settings in the Commands & Permissions category.",
-                level = "info",
-                refreshPage = false
-            )
-        }
-
         if (isClaudePage(canonical)) {
             return WebSyncPageSchema.androidOnly(
                 "Claude Code",
@@ -158,31 +136,6 @@ class WebSyncSettingsPageBuilder(
             level = "error",
             refreshPage = false
         )
-    }
-
-    private fun buildCommandsLinkPage(): JsonObject {
-        val sections = listOf(
-            WebSyncPageSchema.section(
-                id = "commands_links",
-                title = "Commands & Permissions",
-                description = "Command auto-execution, terminal sandbox, and permission settings are managed in the Commands & Permissions category.",
-                items = listOf(
-                    WebSyncPageSchema.pageItem(
-                        id = "cat:Commands & Permissions",
-                        label = "Commands & Permissions",
-                        description = "Configure command auto-execution, terminal sandbox, and permissions",
-                        icon = "security"
-                    ),
-                    WebSyncPageSchema.pageItem(
-                        id = "ANTIGRAVITY",
-                        label = "Back to Antigravity",
-                        description = "Return to Antigravity settings",
-                        icon = "rocket_launch"
-                    )
-                )
-            )
-        )
-        return WebSyncPageSchema.page("COMMANDS", "Commands & Permissions", sections)
     }
 
     private fun buildClaudeFallbackPage(canonicalId: String): JsonObject {
@@ -248,7 +201,8 @@ class WebSyncSettingsPageBuilder(
             Phase1InfoPageHandler(application),
             Phase2ContextPageHandler(application),
             Phase3AgentsJarvisPageHandler(application, viewModelProvider),
-            Phase4ToolsDevicePageHandler(application, viewModelProvider)
+            Phase4ToolsDevicePageHandler(application, viewModelProvider),
+            Phase5CommandsPageHandler(application, viewModelProvider)
         )
 
         private val SUBPAGE_ENUM_PREFIXES = setOf(

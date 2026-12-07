@@ -36,6 +36,7 @@ import ai.antigem.data.websync.sync.Phase1InfoPageHandler
 import ai.antigem.data.websync.sync.Phase2ContextPageHandler
 import ai.antigem.data.websync.sync.Phase3AgentsJarvisPageHandler
 import ai.antigem.data.websync.sync.Phase4ToolsDevicePageHandler
+import ai.antigem.data.websync.sync.Phase5CommandsPageHandler
 import ai.antigem.data.websync.sync.WebSyncActionResult
 import ai.antigem.data.websync.sync.WebSyncPageSchema
 import ai.antigem.data.websync.sync.WebSyncSettingsPageBuilder
@@ -447,7 +448,12 @@ class WebSyncSettingsIntegrationTest {
             rotateMaxMessages = 0,
             carryOver = true,
             currentChatMessages = 0,
-            memory = ""
+            memory = "",
+            inChatEnabled = false,
+            inChatTrigger = "/jarvis",
+            inChatAgent = "chat",
+            inChatSpeak = false,
+            inChatBusy = "queue"
         )
 
         override suspend fun getAgentsState() = Phase3AgentsJarvisPageHandler.AgentsState(
@@ -666,6 +672,11 @@ class WebSyncSettingsIntegrationTest {
         override fun setJarvisCarryOver(on: Boolean) = Unit
         override fun newJarvisSession() = Unit
         override fun setJarvisMemory(memory: String) = Unit
+        override fun setJarvisInChatEnabled(on: Boolean) { jarvisState = jarvisState.copy(inChatEnabled = on) }
+        override fun setJarvisInChatTrigger(trigger: String) { jarvisState = jarvisState.copy(inChatTrigger = trigger) }
+        override fun setJarvisInChatAgent(agent: String) { jarvisState = jarvisState.copy(inChatAgent = agent) }
+        override fun setJarvisInChatSpeak(on: Boolean) { jarvisState = jarvisState.copy(inChatSpeak = on) }
+        override fun setJarvisInChatBusy(mode: String) { jarvisState = jarvisState.copy(inChatBusy = mode) }
     }
 
     private class FakePhase4Adapter : Phase4ToolsDevicePageHandler.Adapter {
@@ -857,6 +868,65 @@ class WebSyncSettingsIntegrationTest {
         override suspend fun petStoreInstall(key: String): Result<String> = Result.success("ok")
     }
 
+    private class FakePhase5Adapter : Phase5CommandsPageHandler.Adapter {
+        var autoExecution = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+        var fileAccess = "AGENT_SETTING_POLICY_ASK"
+        var artifactReview = "ARTIFACT_REVIEW_MODE_ALWAYS"
+        var sandboxEnabled = false
+        var requireApprovalForFileEdits = false
+        var approvalScope = "PERMISSION_SCOPE_ONCE"
+        var daemonConnected = true
+
+        override suspend fun getCommandsState() = Phase5CommandsPageHandler.CommandsState(
+            autoExecution = autoExecution,
+            fileAccess = fileAccess,
+            artifactReview = artifactReview,
+            sandboxEnabled = sandboxEnabled,
+            requireApprovalForFileEdits = requireApprovalForFileEdits,
+            approvalScope = approvalScope,
+            daemonConnected = daemonConnected
+        )
+
+        override suspend fun setSecurityPreset(autoExecution: String, fileAccess: String): Boolean {
+            if (!daemonConnected) return false
+            this.autoExecution = autoExecution
+            this.fileAccess = fileAccess
+            return true
+        }
+
+        override suspend fun setAutoExecution(policy: String): Boolean {
+            autoExecution = policy
+            return true
+        }
+
+        override suspend fun setFileAccess(policy: String): Boolean {
+            if (!daemonConnected) return false
+            fileAccess = policy
+            return true
+        }
+
+        override suspend fun setArtifactReviewMode(mode: String): Boolean {
+            if (!daemonConnected) return false
+            artifactReview = mode
+            return true
+        }
+
+        override suspend fun setSandboxEnabled(on: Boolean): Boolean {
+            sandboxEnabled = on
+            return true
+        }
+
+        override suspend fun setRequireApprovalForFileEdits(on: Boolean): Boolean {
+            requireApprovalForFileEdits = on
+            return true
+        }
+
+        override suspend fun setApprovalScope(scope: String): Boolean {
+            approvalScope = scope
+            return true
+        }
+    }
+
     // ------------------------------------------------------------------ Helpers
 
     private val phase1CanonicalPages = listOf(
@@ -878,7 +948,7 @@ class WebSyncSettingsIntegrationTest {
         "CODEX_PAGE:PERMISSIONS", "CODEX_PAGE:MCP", "CODEX_PAGE:PLUGINS", "CODEX_PAGE:SKILLS",
         "JARVIS",
         "JARVIS_AGENT", "JARVIS_PERSONALITY", "JARVIS_SETUP", "JARVIS_WAKE", "JARVIS_LISTEN",
-        "JARVIS_VOICE", "JARVIS_TASKS", "JARVIS_APPROVALS", "JARVIS_SCREEN", "JARVIS_CHAT"
+        "JARVIS_VOICE", "JARVIS_TASKS", "JARVIS_APPROVALS", "JARVIS_SCREEN", "JARVIS_CHAT", "JARVIS_IN_CHAT"
     )
 
     private val phase4CanonicalPages = listOf(
@@ -887,7 +957,8 @@ class WebSyncSettingsIntegrationTest {
         "REA", "REA_GROUPS", "ANDROID_DEV", "PETS", "PET_EDIT", "PET_STORE"
     )
 
-    private val allCanonicalPages = phase1CanonicalPages + phase2CanonicalPages + phase3CanonicalPages + phase4CanonicalPages
+    private val allCanonicalPages =
+        phase1CanonicalPages + phase2CanonicalPages + phase3CanonicalPages + phase4CanonicalPages + "COMMANDS"
 
     private fun createWiredBuilder(): Triple<WebSyncSettingsPageBuilder, FakeAdapters, Application> {
         val app = object : Application() {}
@@ -895,6 +966,7 @@ class WebSyncSettingsIntegrationTest {
         val p2 = FakePhase2Adapter()
         val p3 = FakePhase3Adapter()
         val p4 = FakePhase4Adapter()
+        val p5 = FakePhase5Adapter()
         val builder = WebSyncSettingsPageBuilder(
             application = app,
             viewModelProvider = null,
@@ -902,17 +974,19 @@ class WebSyncSettingsIntegrationTest {
                 Phase1InfoPageHandler(app, p1),
                 Phase2ContextPageHandler(app, p2),
                 Phase3AgentsJarvisPageHandler(p3),
-                Phase4ToolsDevicePageHandler(p4)
+                Phase4ToolsDevicePageHandler(p4),
+                Phase5CommandsPageHandler(p5)
             )
         )
-        return Triple(builder, FakeAdapters(p1, p2, p3, p4), app)
+        return Triple(builder, FakeAdapters(p1, p2, p3, p4, p5), app)
     }
 
     private data class FakeAdapters(
         val p1: FakePhase1Adapter,
         val p2: FakePhase2Adapter,
         val p3: FakePhase3Adapter,
-        val p4: FakePhase4Adapter
+        val p4: FakePhase4Adapter,
+        val p5: FakePhase5Adapter
     )
 
     private fun assertNoActionKindAnywhere(element: JsonElement, context: String) {

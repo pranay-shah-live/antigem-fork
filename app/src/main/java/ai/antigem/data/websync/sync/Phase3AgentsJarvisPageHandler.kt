@@ -24,6 +24,7 @@ import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.attention.AgentNotifier
 import ai.antigem.data.jarvis.JarvisController
+import ai.antigem.data.jarvis.JarvisGuest
 import ai.antigem.data.jarvis.JarvisPhrases
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisSkill
@@ -66,7 +67,7 @@ import kotlin.coroutines.resume
  * - `ANTIGRAVITY`, `AGY_CLI`, `AGY_CLOUD`, `AGY_VOICE`
  * - `OPENCODE`, `OPENCODE_PAGE:*` (`SERVER`, `DEFAULTS`, `PROVIDERS`, `MCP`, `SKILLS`)
  * - `CODEX`, `CODEX_PAGE:*` (`ACCOUNT`, `USAGE`, `PROVIDERS`, `PERMISSIONS`, `MCP`, `PLUGINS`, `SKILLS`)
- * - `JARVIS` + all 10 `JARVIS_*` sub-pages
+ * - `JARVIS` + all 11 `JARVIS_*` sub-pages (`JARVIS_IN_CHAT` is "call Jarvis from any chat")
  */
 class Phase3AgentsJarvisPageHandler(
     private val adapter: Adapter
@@ -99,7 +100,8 @@ class Phase3AgentsJarvisPageHandler(
         "JARVIS_TASKS",
         "JARVIS_APPROVALS",
         "JARVIS_SCREEN",
-        "JARVIS_CHAT"
+        "JARVIS_CHAT",
+        "JARVIS_IN_CHAT"
     )
 
     // ------------------------------------------------------------------ testable adapter & models
@@ -427,7 +429,12 @@ class Phase3AgentsJarvisPageHandler(
         val rotateMaxMessages: Int,
         val carryOver: Boolean,
         val currentChatMessages: Int,
-        val memory: String
+        val memory: String,
+        val inChatEnabled: Boolean,
+        val inChatTrigger: String,
+        val inChatAgent: String,
+        val inChatSpeak: Boolean,
+        val inChatBusy: String
     )
 
     data class DeviceVoiceOption(
@@ -620,6 +627,11 @@ class Phase3AgentsJarvisPageHandler(
         fun setJarvisCarryOver(on: Boolean)
         fun newJarvisSession()
         fun setJarvisMemory(memory: String)
+        fun setJarvisInChatEnabled(on: Boolean)
+        fun setJarvisInChatTrigger(trigger: String)
+        fun setJarvisInChatAgent(agent: String)
+        fun setJarvisInChatSpeak(on: Boolean)
+        fun setJarvisInChatBusy(mode: String)
     }
 
     // ------------------------------------------------------------------ Page building
@@ -656,6 +668,7 @@ class Phase3AgentsJarvisPageHandler(
             "JARVIS_APPROVALS" -> buildJarvisApprovalsPage()
             "JARVIS_SCREEN" -> buildJarvisScreenPage()
             "JARVIS_CHAT" -> buildJarvisChatPage()
+            "JARVIS_IN_CHAT" -> buildJarvisInChatPage()
             else -> null
         }
     }
@@ -2000,6 +2013,15 @@ class Phase3AgentsJarvisPageHandler(
             add(WebSyncPageSchema.pageItem("JARVIS_APPROVALS", "Approvals", "Approvals by voice and app setting", icon = "security", badge = policyBadge))
             add(WebSyncPageSchema.pageItem("JARVIS_SCREEN", "Screen & Look", "Screen on, orb size & custom avatar", icon = "palette"))
             add(WebSyncPageSchema.pageItem("JARVIS_CHAT", "Jarvis Chat", "Live context, rotation & memory", icon = "chat"))
+            add(
+                WebSyncPageSchema.pageItem(
+                    "JARVIS_IN_CHAT",
+                    "In-Chat",
+                    "Call Jarvis from any chat by typing the trigger",
+                    icon = "forum",
+                    badge = if (st.inChatEnabled) "On" else "Off"
+                )
+            )
         }
         return WebSyncPageSchema.page(
             id = "JARVIS",
@@ -2684,6 +2706,60 @@ class Phase3AgentsJarvisPageHandler(
         )
     }
 
+    private suspend fun buildJarvisInChatPage(): JsonObject {
+        val st = adapter.getJarvisState()
+        val items = listOf(
+            WebSyncPageSchema.toggleItem(
+                id = "jarvis_in_chat_enabled",
+                label = "Call Jarvis into any chat",
+                value = st.inChatEnabled,
+                description = "Type the trigger at the start of a message to bring Jarvis in, like /jarvis"
+            ),
+            WebSyncPageSchema.textItem(
+                id = "jarvis_in_chat_trigger",
+                label = "The word that calls Jarvis",
+                value = st.inChatTrigger,
+                description = "Works like a slash command. Blank uses ${JarvisGuest.DEFAULT_TRIGGER}.",
+                placeholder = JarvisGuest.DEFAULT_TRIGGER
+            ),
+            WebSyncPageSchema.selectItem(
+                id = "jarvis_in_chat_agent",
+                label = "Which agent answers",
+                value = st.inChatAgent,
+                description = "The guest can borrow this chat's agent or use Jarvis' own",
+                options = listOf(
+                    SettingOptionData("chat", "This chat's own agent"),
+                    SettingOptionData("jarvis", "Jarvis' own agent")
+                )
+            ),
+            WebSyncPageSchema.toggleItem(
+                id = "jarvis_in_chat_speak",
+                label = "Read the answers out loud",
+                value = st.inChatSpeak,
+                description = "Off = the answer is only shown in the chat"
+            ),
+            WebSyncPageSchema.selectItem(
+                id = "jarvis_in_chat_busy",
+                label = "A question typed while Jarvis is answering",
+                value = st.inChatBusy,
+                options = listOf(
+                    SettingOptionData("queue", "Wait and send it next"),
+                    SettingOptionData("refuse", "Say it is still working")
+                )
+            ),
+            WebSyncPageSchema.infoItem(
+                id = "jarvis_in_chat_note",
+                label = "How it behaves",
+                value = "The chat stays a normal chat: Jarvis' answer appears in it and the chat's own agent keeps working as before."
+            )
+        )
+        return WebSyncPageSchema.page(
+            id = "JARVIS_IN_CHAT",
+            title = "Jarvis — In-Chat",
+            sections = listOf(WebSyncPageSchema.section("jarvis_in_chat_sec", "In-Chat", items))
+        )
+    }
+
     // ------------------------------------------------------------------ Actions
 
     override suspend fun handleAction(
@@ -3316,6 +3392,7 @@ class Phase3AgentsJarvisPageHandler(
             "JARVIS_APPROVALS" -> handleJarvisApprovalsChange(itemId, value)
             "JARVIS_SCREEN" -> handleJarvisScreenChange(itemId, value)
             "JARVIS_CHAT" -> handleJarvisChatChange(itemId, value)
+            "JARVIS_IN_CHAT" -> handleJarvisInChatChange(itemId, value)
             else -> WebSyncActionResult(ok = false, message = "Unknown setting '$itemId' on $pageId", refreshPage = false)
         }
     }
@@ -3767,6 +3844,42 @@ class Phase3AgentsJarvisPageHandler(
         }
         "jarvis_carry_over" -> { adapter.setJarvisCarryOver(value.boolVal()); WebSyncActionResult(ok = true, message = "Updated") }
         "jarvis_memory" -> { adapter.setJarvisMemory(value.strVal().take(4000)); WebSyncActionResult(ok = true, message = "Jarvis memory saved") }
+        else -> WebSyncActionResult(ok = false, message = "Unknown setting: $itemId", refreshPage = false)
+    }
+
+    private fun handleJarvisInChatChange(itemId: String, value: JsonElement?): WebSyncActionResult = when (itemId) {
+        "jarvis_in_chat_enabled" -> {
+            adapter.setJarvisInChatEnabled(value.boolVal())
+            WebSyncActionResult(ok = true, message = if (value.boolVal()) "Jarvis can be called into chats" else "Jarvis stays out of chats")
+        }
+        "jarvis_in_chat_trigger" -> {
+            val trigger = value.strVal().trim().take(30)
+            adapter.setJarvisInChatTrigger(trigger)
+            WebSyncActionResult(
+                ok = true,
+                message = if (trigger.isBlank()) "Blank trigger — ${JarvisGuest.DEFAULT_TRIGGER} is used" else "Trigger set to $trigger"
+            )
+        }
+        "jarvis_in_chat_agent" -> {
+            val mode = value.strVal().lowercase()
+            if (mode !in setOf("chat", "jarvis")) {
+                return WebSyncActionResult(ok = false, message = "Pick 'chat' or 'jarvis'", refreshPage = false)
+            }
+            adapter.setJarvisInChatAgent(mode)
+            WebSyncActionResult(ok = true, message = "Updated")
+        }
+        "jarvis_in_chat_speak" -> {
+            adapter.setJarvisInChatSpeak(value.boolVal())
+            WebSyncActionResult(ok = true, message = "Updated")
+        }
+        "jarvis_in_chat_busy" -> {
+            val mode = value.strVal().lowercase()
+            if (mode !in setOf("queue", "refuse")) {
+                return WebSyncActionResult(ok = false, message = "Pick 'queue' or 'refuse'", refreshPage = false)
+            }
+            adapter.setJarvisInChatBusy(mode)
+            WebSyncActionResult(ok = true, message = "Updated")
+        }
         else -> WebSyncActionResult(ok = false, message = "Unknown setting: $itemId", refreshPage = false)
     }
 
@@ -4676,7 +4789,12 @@ class Phase3AgentsJarvisPageHandler(
                 rotateMaxMessages = P.rotateMaxMessages.value,
                 carryOver = P.carryOver.value,
                 currentChatMessages = P.currentChatMessages.value,
-                memory = P.memory.value
+                memory = P.memory.value,
+                inChatEnabled = P.inChatEnabled.value,
+                inChatTrigger = P.inChatTrigger.value,
+                inChatAgent = P.inChatAgent.value,
+                inChatSpeak = P.inChatSpeak.value,
+                inChatBusy = P.inChatBusy.value
             )
         }
 
@@ -4828,6 +4946,12 @@ class Phase3AgentsJarvisPageHandler(
             }
         }
         override fun setJarvisMemory(memory: String) = JarvisPreferences.memory.set(memory)
+
+        override fun setJarvisInChatEnabled(on: Boolean) = JarvisPreferences.inChatEnabled.set(on)
+        override fun setJarvisInChatTrigger(trigger: String) = JarvisPreferences.inChatTrigger.set(trigger)
+        override fun setJarvisInChatAgent(agent: String) = JarvisPreferences.inChatAgent.set(agent)
+        override fun setJarvisInChatSpeak(on: Boolean) = JarvisPreferences.inChatSpeak.set(on)
+        override fun setJarvisInChatBusy(mode: String) = JarvisPreferences.inChatBusy.set(mode)
 
         private fun <T> CancellableContinuation<T>.resumeIfActive(value: T) {
             if (isActive) resume(value)

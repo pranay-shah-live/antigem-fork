@@ -111,10 +111,17 @@ class WebSyncSettingsRegistry(context: Context) {
             description = "Approval policy for agent terminal commands",
             type = SettingType.ENUM,
             options = listOf("OFF", "AUTO", "EAGER"),
-            read = { it.commandAutoExecutionPolicy.first() },
+            read = { prefs ->
+                // the daemon stores CASCADE_COMMANDS_AUTO_EXECUTION_*; the web UI shows the short token
+                val raw = prefs.commandAutoExecutionPolicy.first()
+                listOf("OFF", "AUTO", "EAGER").firstOrNull { raw.endsWith("_$it", ignoreCase = true) } ?: "OFF"
+            },
             write = { prefs, v ->
-                val s = v.toString().uppercase()
-                if (s in listOf("OFF", "AUTO", "EAGER")) { prefs.setCommandAutoExecutionPolicy(s); true } else false
+                val token = v.toString().uppercase().removePrefix("CASCADE_COMMANDS_AUTO_EXECUTION_")
+                if (token in listOf("OFF", "AUTO", "EAGER", "PROCEED")) {
+                    prefs.setCommandAutoExecutionPolicy("CASCADE_COMMANDS_AUTO_EXECUTION_$token")
+                    true
+                } else false
             }
         ),
         SettingDescriptor(
@@ -213,9 +220,26 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Default Approval Scope",
             description = "Default scope when approving tool or command requests",
             type = SettingType.ENUM,
-            options = listOf("ONCE", "SESSION", "ALWAYS"),
-            read = { it.defaultApprovalScope.first() },
-            write = { prefs, v -> prefs.setDefaultApprovalScope(v.toString()); true }
+            options = listOf("ONCE", "SESSION", "PROJECT", "ALWAYS"),
+            read = { prefs ->
+                val raw = prefs.defaultApprovalScope.first()
+                when {
+                    raw.endsWith("_CONVERSATION", ignoreCase = true) -> "SESSION"
+                    raw.endsWith("_PROJECT", ignoreCase = true) -> "PROJECT"
+                    raw.endsWith("_GLOBAL", ignoreCase = true) || raw.endsWith("_PERMANENT", ignoreCase = true) -> "ALWAYS"
+                    else -> "ONCE"
+                }
+            },
+            write = { prefs, v ->
+                val daemonValue = when (v.toString().uppercase()) {
+                    "ONCE" -> "PERMISSION_SCOPE_ONCE"
+                    "SESSION" -> "PERMISSION_SCOPE_CONVERSATION"
+                    "PROJECT" -> "PERMISSION_SCOPE_PROJECT"
+                    "ALWAYS" -> "PERMISSION_SCOPE_GLOBAL"
+                    else -> null
+                }
+                if (daemonValue != null) { prefs.setDefaultApprovalScope(daemonValue); true } else false
+            }
         ),
         SettingDescriptor(
             key = "context_window_limit",
