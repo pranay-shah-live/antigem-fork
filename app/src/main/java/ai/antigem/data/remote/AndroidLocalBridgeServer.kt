@@ -200,6 +200,7 @@ class AndroidLocalBridgeServer private constructor() {
             File(context.filesDir, "home/.gemini/antigravity/mcp_config.json"),
             File(context.filesDir, "home/.claude.json"),
             File(context.filesDir, "home/.config/opencode/opencode.json"),
+            File(context.filesDir, "home/.antigem_bridge/opencode/opencode.json"),
             File(context.filesDir, "home/.codex/config.toml"),
             File(context.filesDir, "home/.dsh/config.json")
         )
