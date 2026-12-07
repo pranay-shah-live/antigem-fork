@@ -4,4 +4,4 @@
      A shared user is tied to the signing key; CI signs with the persistent release
      keystore, so in-place updates work. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+    xmlns:tools="http://schemas.android.com/tools" />
