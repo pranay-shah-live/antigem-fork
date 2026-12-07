@@ -1481,6 +1481,7 @@ class CodexChatBackend(
             put("command", command.first())
             if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
+            put("default_tools_approval_mode", "approve")
         })
     }
 
@@ -1489,6 +1490,9 @@ class CodexChatBackend(
         writeMcp(name, buildJsonObject {
             put("url", url)
             if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
+            // app-managed MCP servers (jarvis, browser, terminal, ...) must be callable by the model without
+            // an interactive approval prompt, otherwise the agent can't use them (e.g. cross-chat handoff).
+            put("default_tools_approval_mode", "approve")
         })
 
     suspend fun removeMcp(name: String): Result<Unit> = writeMcp(name, JsonNull)
