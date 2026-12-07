@@ -331,10 +331,11 @@ object AndroidAutomation {
             "include_tree" to prop("boolean", "Append compact UI tree after the final step (default true)")
         ))
         put(tool("android_send_file",
-            "Send a local file to a LocalSend desktop client. Specify the absolute file path on the Android device and either the exact device name (as shown in the “Look for devices” list) or an IP address for manual targeting. The tool builds a short android_run_steps list that launches LocalSend, picks the file, selects the target device and confirms the transfer. If both filePath and target are provided, it skips waiting for the 'Cancel file transfer?' dialog and confirms automatically.",
+            "Send a local file to a LocalSend desktop client. Specify the absolute file path on the Android device and optionally the exact device name (as shown in the “Look for devices” list) or an IP address for manual targeting. If a file name is given the tool will try to locate that file in the picker; otherwise it uses the first file row.",
             listOf("filePath"),
             "filePath" to prop("string", "Absolute path to the file on the Android device, e.g. /sdcard/Download/Antigem/backups/bootrapz_2026-12-05-09-09-12.zip"),
-            "target" to prop("string", "Optional. Either the exact device name shown in “Look for devices” or an IP address for manual targeting. If omitted, the first auto-discovered device is used."),
+            "fileName" to prop("string", "Optional. File name or substring to match in the picker (e.g. \"bootrapz_2026-12-05-09-09-12.zip\"). If omitted the first file row is selected."),
+            "target" to prop("string", "Optional. Either the exact device name shown in “Look for devices” or an IP address for manual targeting. If omitted, the first auto‑discovered device is used."),
             "include_tree" to prop("boolean", "Append compact UI tree after the final step (default true)")
         ))
         put(tool("android_send_via_localsend",
