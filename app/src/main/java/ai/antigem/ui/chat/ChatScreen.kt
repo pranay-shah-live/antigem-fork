@@ -5289,7 +5289,6 @@ private fun ChatTopBar(
             containerColor = MaterialTheme.colorScheme.background
         )
     )
-=======
 /**
  * The chat's item keys → places, for its text selection: built on the first lookup after the feed changed (so only while
  * text is selected), not on every streamed word.
