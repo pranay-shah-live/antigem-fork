@@ -57,8 +57,15 @@ class Phase1InfoPageHandlerTest {
         var updateCheckResult: Result<AppUpdateInfo?> = Result.success(null)
         var forceCheckPassed: Boolean? = null
 
+        // Adapter exposes Java-style setNetworkInspectorEnabled()/setFloatingNetworkInspectorEnabled(); the
+        // backing properties keep their own JVM names so the two don't collide.
+        @get:kotlin.jvm.JvmName("networkInspectorEnabledState")
+        @set:kotlin.jvm.JvmName("setNetworkInspectorEnabledState")
         var networkInspectorEnabled = false
+        @get:kotlin.jvm.JvmName("floatingNetworkInspectorEnabledState")
+        @set:kotlin.jvm.JvmName("setFloatingNetworkInspectorEnabledState")
         var floatingNetworkInspectorEnabled = false
+        @set:kotlin.jvm.JvmName("setFloatingDiagnosticsEnabledState")
         var floatingDiagnosticsEnabled = false
         var netStats = Phase1InfoPageHandler.NetworkInspectorStats(capturedCount = 4, activeStreamsCount = 1)
         var diagSnapshot = DiagnosticsSnapshot(

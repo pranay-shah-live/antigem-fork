@@ -37,16 +37,28 @@ import org.junit.Test
 class Phase2ContextPageHandlerTest {
 
     private class FakeAdapter : Phase2ContextPageHandler.Adapter {
+        // Adapter exposes Java-style getX()/setX(); the backing properties keep their own JVM names so the two
+        // don't collide (Platform declaration clash).
         // Global Context
+        @get:kotlin.jvm.JvmName("builtInEnabledState")
+        @set:kotlin.jvm.JvmName("setBuiltInEnabledState")
         var builtInEnabled: Boolean = true
+        @get:kotlin.jvm.JvmName("runPlaceState")
         var runPlace: GlobalContext.RunPlace = GlobalContext.RunPlace.ANTIGEM
+        @get:kotlin.jvm.JvmName("builtInTextState")
         var builtInText: String = "## Where you run\n- Termux on Android"
         val gcEntries = mutableListOf<GlobalContext.Entry>()
 
         // Agent Memory & History
+        @set:kotlin.jvm.JvmName("setMemoryEnabledState")
         var memoryEnabled: Boolean = true
+        @get:kotlin.jvm.JvmName("memoryAgentsState")
         val memoryAgents = mutableSetOf<AgentKind>().apply { addAll(AgentKind.entries) }
+        @get:kotlin.jvm.JvmName("memoryListLimitState")
+        @set:kotlin.jvm.JvmName("setMemoryListLimitState")
         var memoryListLimit: Int = 10
+        @get:kotlin.jvm.JvmName("saveHistoryState")
+        @set:kotlin.jvm.JvmName("setSaveHistoryState")
         var saveHistory: Boolean = false
         var memoryChangeCount: Int = 0
         var memoryBridgeError: String? = null
@@ -57,11 +69,13 @@ class Phase2ContextPageHandlerTest {
         val historyBodies = mutableMapOf<String, String>()
 
         // Slash Commands
+        @get:kotlin.jvm.JvmName("slashCommandsState")
         val slashCommands = mutableListOf<CustomSlashCommand>()
         val extensions = mutableListOf<BrowserExtension>()
 
         // Project Checkpoints
         var checkpointBridgeError: String? = null
+        @get:kotlin.jvm.JvmName("checkpointSettingsState")
         var checkpointSettings: CheckpointSettings? = CheckpointSettings(
             mode = CheckpointSettings.MODE_SELECTED,
             retentionDays = 30,
@@ -69,6 +83,7 @@ class Phase2ContextPageHandlerTest {
             maxProjectMb = 500,
             maxFileMb = 20
         )
+        @get:kotlin.jvm.JvmName("checkpointProjectsState")
         val checkpointProjects = mutableListOf<CheckpointProjectInfo>()
         val checkpointHistoryByProject = mutableMapOf<String, MutableList<CheckpointSummary>>()
         val restoredCheckpoints = mutableListOf<Pair<String, String>>()

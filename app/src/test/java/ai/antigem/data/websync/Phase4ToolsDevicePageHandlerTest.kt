@@ -164,6 +164,8 @@ class Phase4ToolsDevicePageHandlerTest {
             Result.success(BrowserExtension(id = pluginPath, name = pluginPath, version = "1.0", description = ""))
 
         // Servers
+        // Adapter exposes setRemoteMode(); keep the property setter off that JVM name.
+        @set:kotlin.jvm.JvmName("setRemoteModeState")
         var remoteMode = false
         var bridgeUrl = "http://127.0.0.1:1236"
         var hubUrl = "http://127.0.0.1:1237"
@@ -393,6 +395,7 @@ class Phase4ToolsDevicePageHandlerTest {
 
         // Pets (pure in-memory PetSettings — never calls org.json-backed toJson/fromJson)
         var gemmyOn = true
+        @get:kotlin.jvm.JvmName("petSettingsState")
         var petSettings = PetSettings()
         var packs = mutableListOf(
             PackInfo(

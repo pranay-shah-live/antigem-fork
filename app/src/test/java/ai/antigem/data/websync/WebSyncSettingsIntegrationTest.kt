@@ -171,16 +171,28 @@ class WebSyncSettingsIntegrationTest {
     }
 
     private class FakePhase2Adapter : Phase2ContextPageHandler.Adapter {
+        // Adapter exposes Java-style getX()/setX(); the backing properties keep their own JVM names so the two
+        // don't collide (Platform declaration clash).
+        @get:kotlin.jvm.JvmName("builtInEnabledState")
+        @set:kotlin.jvm.JvmName("setBuiltInEnabledState")
         var builtInEnabled = true
         val gcEntries = mutableListOf<GlobalContext.Entry>()
+        @set:kotlin.jvm.JvmName("setMemoryEnabledState")
         var memoryEnabled = true
+        @get:kotlin.jvm.JvmName("memoryAgentsState")
         val memoryAgents = mutableSetOf(AgentKind.AGY, AgentKind.CLAUDE)
+        @get:kotlin.jvm.JvmName("memoryListLimitState")
+        @set:kotlin.jvm.JvmName("setMemoryListLimitState")
         var memoryListLimit = 10
+        @get:kotlin.jvm.JvmName("saveHistoryState")
+        @set:kotlin.jvm.JvmName("setSaveHistoryState")
         var saveHistory = true
         val memories = mutableListOf<MemoryBridgeClient.Memory>()
         val historyChats = mutableListOf<MemoryBridgeClient.HistoryChat>()
         val historyBodies = mutableMapOf<String, String>()
+        @get:kotlin.jvm.JvmName("slashCommandsState")
         val slashCommands = mutableListOf<CustomSlashCommand>()
+        @get:kotlin.jvm.JvmName("checkpointSettingsState")
         var checkpointSettings: CheckpointSettings? = CheckpointSettings(
             mode = CheckpointSettings.MODE_SELECTED,
             retentionDays = 30,
@@ -188,6 +200,7 @@ class WebSyncSettingsIntegrationTest {
             maxProjectMb = 500,
             maxFileMb = 20
         )
+        @get:kotlin.jvm.JvmName("checkpointProjectsState")
         val checkpointProjects = mutableListOf(
             CheckpointProjectInfo(
                 path = "/storage/emulated/0/MyRepo",
@@ -336,7 +349,9 @@ class WebSyncSettingsIntegrationTest {
     }
 
     private class FakePhase3Adapter : Phase3AgentsJarvisPageHandler.Adapter {
+        @set:kotlin.jvm.JvmName("setEnabledAgentsState")
         var enabledAgents = setOf(AgentKind.AGY, AgentKind.OPENCODE)
+        @set:kotlin.jvm.JvmName("setVibrateDoneState")
         var vibrateDone = true
         var agyActions = mutableListOf<String>()
         var ocMcp = mutableListOf(
@@ -345,6 +360,7 @@ class WebSyncSettingsIntegrationTest {
         var codexMcp = mutableListOf(
             Phase3AgentsJarvisPageHandler.McpServerView("notes_mcp", true, true, "http://127.0.0.1:7890", "", "", "", "connected", null, true)
         )
+        @get:kotlin.jvm.JvmName("jarvisStateValue")
         var jarvisState = Phase3AgentsJarvisPageHandler.JarvisStateSnapshot(
             attached = true,
             enabled = true,
@@ -661,6 +677,7 @@ class WebSyncSettingsIntegrationTest {
                 isEnabled = true
             )
         )
+        @get:kotlin.jvm.JvmName("petSettingsState")
         var petSettings = PetSettings()
         val packs = mutableListOf(
             PackInfo(

@@ -56,18 +56,26 @@ import org.junit.Test
 class Phase3AgentsJarvisPageHandlerTest {
 
     private class FakeAdapter : Adapter {
+        @set:kotlin.jvm.JvmName("setEnabledAgentsState")
         var enabledAgents = setOf(AgentKind.AGY, AgentKind.OPENCODE)
         var dshUnavailableReason: String? = "DeepSeek Harness is not available on x86_64 devices yet."
+        @set:kotlin.jvm.JvmName("setVibrateDoneState")
         var vibrateDone = true
+        @set:kotlin.jvm.JvmName("setVibrateNeedsYouState")
         var vibrateNeedsYou = true
+        @set:kotlin.jvm.JvmName("setNotificationsOnState")
         var notificationsOn = true
+        @set:kotlin.jvm.JvmName("setNotifyNeedsYouState")
         var notifyNeedsYou = true
+        @set:kotlin.jvm.JvmName("setNotifyFinishedState")
         var notifyFinished = true
+        @set:kotlin.jvm.JvmName("setInAppBannerState")
         var inAppBanner = true
 
         var agyCliInstalled = true
         var agySignedIn = true
         var agyHubWs = false
+        @set:kotlin.jvm.JvmName("setAgyWebAccessState")
         var agyWebAccess = false
         var agyAccounts = mutableListOf(
             AgySavedAccount("Personal", "alice@example.com", "oauth", 1000L, 2000L, true),
@@ -108,9 +116,11 @@ class Phase3AgentsJarvisPageHandlerTest {
         var codexLoginUrl: String? = null
         var codexLoginCode: String? = null
         var codexPermMode = CodexPreferences.MODE_AUTO
+        @get:kotlin.jvm.JvmName("codexProvidersState")
         var codexProviders = mutableListOf(
             CodexCustomProviderView("cp-1", "OpenRouter", "https://openrouter.ai/api/v1", true, "sk-or-...42", "", "gpt-5", 1, "gpt-5")
         )
+        @get:kotlin.jvm.JvmName("codexMcpServersState")
         var codexMcpServers = mutableListOf(
             McpServerView("notes_mcp", true, true, "http://127.0.0.1:7890/notes", "", "", "", "connected", null, true, toolCount = 4)
         )
@@ -125,6 +135,7 @@ class Phase3AgentsJarvisPageHandlerTest {
         )
 
         var jarvisSecretKey = "sk-super-secret-tts-key-987654321"
+        @get:kotlin.jvm.JvmName("jarvisStateValue")
         var jarvisState = JarvisStateSnapshot(
             attached = true,
             enabled = true,
