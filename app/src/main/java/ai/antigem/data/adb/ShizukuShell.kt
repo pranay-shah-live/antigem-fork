@@ -21,7 +21,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
-import rikka.shizuku.ShizukuProvider
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.coroutines.resume
@@ -40,6 +39,7 @@ object ShizukuShell {
     const val DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
 
     data class Status(
+        /** The Shizuku app is installed. Not needed when another app (e.g. FolkPatch) runs a Shizuku service. */
         val installed: Boolean = false,
         /**
          * The Shizuku app is installed but frozen, disabled, suspended or hidden: Shizuku counts as off then, even when
@@ -86,16 +86,7 @@ object ShizukuShell {
         refresh()
     }
 
-    fun isInstalled(context: Context = appContext): Boolean =
-        runCatching { Shizuku.pingBinder() }.getOrDefault(false) || appState(context) != AppState.MISSING
-
-    fun getPackageName(context: Context = appContext): String? =
-        shizukuPermission(context)?.packageName
-
-    private fun shizukuPermission(context: Context) =
-        sequenceOf("rikka.shizuku.permission.API_V23", "com.krishna.omnishizuku.permission.API_V23")
-            .mapNotNull { permission -> runCatching { context.packageManager.getPermissionInfo(permission, 0) }.getOrNull() }
-            .firstOrNull()
+    fun isInstalled(context: Context = appContext): Boolean = appState(context) != AppState.MISSING
 
     private enum class AppState { MISSING, OFF, ON }
 
@@ -103,12 +94,11 @@ object ShizukuShell {
     @Suppress("DEPRECATION")
     private fun appState(context: Context): AppState {
         val pm = context.packageManager
-        val pkg = getPackageName(context) ?: PACKAGE
         // hidden (frozen by "hide") apps are only found with MATCH_UNINSTALLED_PACKAGES
-        val info = runCatching { pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull() ?: return AppState.MISSING
+        val info = runCatching { pm.getApplicationInfo(PACKAGE, PackageManager.MATCH_UNINSTALLED_PACKAGES) }.getOrNull() ?: return AppState.MISSING
         if (info.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED == 0) return AppState.MISSING
-        val hidden = runCatching { pm.getApplicationInfo(pkg, 0) }.isFailure
-        val setting = runCatching { pm.getApplicationEnabledSetting(pkg) }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        val hidden = runCatching { pm.getApplicationInfo(PACKAGE, 0) }.isFailure
+        val setting = runCatching { pm.getApplicationEnabledSetting(PACKAGE) }.getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
         val disabled = !info.enabled || setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
             setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER || setting == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED
         val suspended = info.flags and android.content.pm.ApplicationInfo.FLAG_SUSPENDED != 0
@@ -129,7 +119,7 @@ object ShizukuShell {
         val usable = running && !tooOld
         val granted = usable && runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
         _status.value = Status(
-            installed = running || app != AppState.MISSING,
+            installed = app != AppState.MISSING,
             appOff = appOff,
             running = running,
             tooOld = tooOld,
@@ -152,10 +142,9 @@ object ShizukuShell {
 
     /** Opens the Shizuku app; its App info when it is turned off (to turn it on), its download page when it isn't installed. */
     fun openShizuku(context: Context) {
-        val targetPackage = getPackageName(context) ?: PACKAGE
         val intent = when (appState(context)) {
-            AppState.ON -> context.packageManager.getLaunchIntentForPackage(targetPackage)
-            AppState.OFF -> Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", targetPackage, null))
+            AppState.ON -> context.packageManager.getLaunchIntentForPackage(PACKAGE)
+            AppState.OFF -> Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", PACKAGE, null))
             AppState.MISSING -> null
         } ?: Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOAD_URL))
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -165,11 +154,14 @@ object ShizukuShell {
     fun notReadyMessage(): String? {
         refresh()
         val s = _status.value
+        // the service counts, not the app: root managers like FolkPatch run their own Shizuku service without the
+        // Shizuku app, so a missing app only matters when no service answers either
         return when {
-            !s.installed -> "Shizuku is not installed. Install it (${DOWNLOAD_URL}), start it, then grant AntiGem in AntiGem → Settings → ADB Connect → Shizuku."
             s.appOff -> "The Shizuku app is frozen or turned off. Ask the user to turn it back on (unfreeze it) and start Shizuku, or to pick ADB or Root in AntiGem → Settings → ADB Connect."
+            !s.running && !s.installed -> "No Shizuku service found. Install Shizuku (${DOWNLOAD_URL}) and start it, or turn on the Shizuku service of the root manager (e.g. FolkPatch); then allow AntiGem in AntiGem → Settings → ADB Connect → Shizuku."
             !s.running -> "Shizuku is not running. Open the Shizuku app and start it (after every reboot unless the phone is rooted)."
             s.tooOld -> "This Shizuku is too old (before v11). Update Shizuku."
+            !s.granted && !s.installed -> "AntiGem has no Shizuku permission yet. Open AntiGem → Settings → ADB Connect → Shizuku and tap Allow AntiGem; if no dialog appears, allow AntiGem in the authorized apps list of the app that runs the Shizuku service (e.g. FolkPatch)."
             !s.granted -> "AntiGem has no Shizuku permission yet. Open AntiGem → Settings → ADB Connect → Shizuku and tap Grant."
             else -> null
         }
