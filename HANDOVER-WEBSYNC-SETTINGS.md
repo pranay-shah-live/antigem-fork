@@ -41,15 +41,23 @@
 
 ---
 
-## 3. Required CI / Next Steps
+## 3. CI (done — runs on every push to `merge-test`)
 
-Because Termux lacks the Android SDK/`kotlinc` (and `AGENTS.md` forbids local `./gradlew` builds) and `web-sync-ui/node_modules` is not installed locally:
+`.github/workflows/web-sync.yml` (new) has two jobs:
 
-1. **Run Gradle JVM Unit Tests in CI:**
-   ```bash
-   ./gradlew :app:testDebugUnitTest --tests "ai.antigem.data.websync.*"
-   ```
-2. **Typecheck & Rebuild `web-sync-ui` Bundle in CI (updates `app/src/main/assets/web-sync/` before APK packaging):**
-   ```bash
-   npm --prefix web-sync-ui ci && npm --prefix web-sync-ui run typecheck && npm --prefix web-sync-ui run build
-   ```
+1. **Web Sync UI** — `npm --prefix web-sync-ui ci`, `npm --prefix web-sync-ui run typecheck`,
+   `node --test web-sync-ui/tests/webSyncBridge.test.mjs`, `npm --prefix web-sync-ui run build`, then a
+   freshness gate: the build must not change `app/src/main/assets/web-sync` (Gradle never builds that bundle,
+   so the committed one is what ships).
+2. **JVM unit tests** — `./gradlew :app:testDebugUnitTest --tests "ai.antigem.data.websync.*"` (44 tests),
+   with the reports uploaded when it fails.
+
+`.github/workflows/debug.yml` now also runs `npm ci && npm run build` for `web-sync-ui` before `assembleDebug`,
+so a published APK can never carry a stale Web Sync bundle.
+
+**Status:** green on `merge-test` at `b0a93c8c` (both workflows). Getting there required fixing compile errors
+the branch had been carrying (see the `fix(build):` and `test(websync):` commits): `ChatViewModel.messages` was
+a `Flow` declared as `StateFlow`, `Phase3` used `resetsAt`/`policy.value`, `AndroidAutomation.uiTree` called a
+suspend function, `awaitTorch` assigned a boolean to a `Long`, and the test fakes' properties collided with the
+Adapter's Java-style `getX()/setX()` JVM signatures.
+
