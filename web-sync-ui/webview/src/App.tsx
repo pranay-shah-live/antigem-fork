@@ -186,7 +186,7 @@ function Toasts() {
             />
             <span class="toast-text">{t.message}</span>
             {t.dismissKey ? (
-              <button class="text-btn small" onClick={() => dismissAgain(t.dismissKey)}>
+              <button class="text-btn small" onClick={() => dismissAgain(t.dismissKey!)}>
                 Don't show again
               </button>
             ) : null}

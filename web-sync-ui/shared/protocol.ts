@@ -1168,7 +1168,7 @@ export type HostToView =
   | { type: 'conversations'; conversations: Conversation[] }
   | { type: 'chat'; conversationId: string | null; patch: ChatPatch }
   | { type: 'models'; state: ModelsState }
-  | { type: 'toast'; level: 'info' | 'warning' | 'error'; message: string }
+  | { type: 'toast'; level: 'info' | 'warning' | 'error'; message: string; dismissKey?: string }
   | { type: 'insertText'; text: string }
   | { type: 'attachments'; reqId: string; attachments: ChatAttachment[] }
   | { type: 'fileSearchResult'; reqId: string; files: FileSuggestion[] }

@@ -130,7 +130,7 @@ function patchSettingValue(pageId: string, itemId: string, value: unknown) {
     if (it.kind === 'toggle') it.value = !!value;
     else if (it.kind === 'select' || it.kind === 'text') it.value = String(value);
     else if (it.kind === 'checklist' && Array.isArray(value)) it.values = value.map(String);
-    else it.value = value;
+    else (it as { value: unknown }).value = value;
   });
 }
 

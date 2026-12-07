@@ -179,11 +179,18 @@ android {
         // the version.json the updater reads follows this build's branch: merge-test builds read merge-test,
         // standalone builds read standalone (so the debug and release tracks never cross-update)
         val updateVersionUrl = try {
-            val branch = "git rev-parse --abbrev-ref HEAD".execute().inputStream.readText().trim()
-            when (branch) {
-                "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
-                "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
-                else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+            val process = ProcessBuilder(listOf("git", "rev-parse", "--abbrev-ref", "HEAD"))
+                .redirectError(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            val branch = process.inputStream.bufferedReader().readText().trim()
+            if (process.waitFor() == 0) {
+                when (branch) {
+                    "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
+                    "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+                    else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+                }
+            } else {
+                "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
             }
         } catch (_: Exception) {
             "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
