@@ -1358,6 +1358,9 @@ class Phase2ContextPageHandler(
             "commands_list" -> when (actionId) {
                 "add", "edit" -> {
                     val name = values.str("name").trim().removePrefix("/").trim()
+                    if (name.isBlank()) {
+                        return WebSyncActionResult(ok = false, message = "Command name is required", refreshPage = false)
+                    }
                     val description = values.str("description").trim()
                     val expansion = values.str("expansion").trim()
                     val pluginId = values.str("pluginId").trim()

@@ -932,7 +932,14 @@ class WebSyncSettingsIntegrationTest {
         val p = page!!
         val id = p["id"]!!.jsonPrimitive.content
         assertTrue("Page id must be non-blank", id.isNotBlank())
-        if (expectedId != null) assertEquals(expectedId, id)
+        if (expectedId != null) {
+            // A bare sub-page enum (OPENCODE_PAGE, CODEX_PAGE) builds its default sub-page, so the page carries
+            // the precise id ("OPENCODE_PAGE:SERVER") while the request named only the enum.
+            assertTrue(
+                "Page id '$id' must be the requested '$expectedId' or one of its sub-pages",
+                id == expectedId || id.startsWith("$expectedId:")
+            )
+        }
         assertTrue("Page title must be non-blank for $id", p["title"]!!.jsonPrimitive.content.isNotBlank())
         val sections = p["sections"]!!.jsonArray
         assertTrue("Expected at least one section for $id", sections.isNotEmpty())
