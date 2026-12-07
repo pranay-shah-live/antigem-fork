@@ -1300,8 +1300,13 @@ class WebSyncSettingsIntegrationTest {
         val commandsItemIds = commandsPage!!["sections"]!!.jsonArray
             .flatMap { it.jsonObject["items"]!!.jsonArray }
             .map { it.jsonObject["id"]!!.jsonPrimitive.content }
-        assertTrue(commandsItemIds.contains("cat:Commands & Permissions"))
-        assertTrue(commandsItemIds.contains("ANTIGRAVITY"))
+        assertTrue(commandsItemIds.contains("commands_security_preset"))
+        assertTrue(commandsItemIds.contains("commands_terminal_commands"))
+        assertTrue(commandsItemIds.contains("commands_file_access"))
+        assertTrue(commandsItemIds.contains("commands_artifact_review"))
+        assertTrue(commandsItemIds.contains("commands_terminal_sandbox"))
+        assertTrue(commandsItemIds.contains("commands_require_file_edit_approval"))
+        assertTrue(commandsItemIds.contains("commands_approval_scope"))
         val cmdActionRes = builder.handleActionJson("COMMANDS", "any_btn", null, null, null)
         assertFalse(cmdActionRes.ok)
         assertFalse(cmdActionRes.refreshPage)
