@@ -481,20 +481,6 @@ export function sendMessage(text: string, attachments: ChatAttachment[]) {
   const running = state.chat.isStreaming;
   batch(() => {
     if (!state.chat.conversationId) setState('chat', 'conversationId', conversationId);
-    if (!running) {
-      // shown at once; replaced by the host's copy when it lists the chat
-      const local: ChatMessage = {
-        id: `local-${uuid()}`,
-        conversationId,
-        role: 'USER',
-        content: text,
-        toolCalls: [],
-        isStreaming: false,
-        attachments,
-        createdAt: Date.now(),
-      };
-      setState('chat', 'pending', (p) => [...p, local]);
-    }
     setState('chat', 'sentTick', (n) => n + 1);
     if (!running) {
       setAwaitingReply(true);
