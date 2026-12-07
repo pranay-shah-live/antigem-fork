@@ -47,3 +47,25 @@
 6. **Staged Verification Before Commit**
    - Always merge with `--no-commit` first.
    - Inspect `git diff --cached` on the 3 package-ID files and `AppUpdateManager.kt` before committing.
+
+7. **Upstream Remote & Branch Tracking (configure once, survives reinstall)**
+   - `upstream` remote: `https://github.com/SantoshKurmi/antigem.git` (fetch only; never pushed to).
+   - `origin` remote: `https://github.com/pranay-shah-live/antigem-fork.git` (your fork; you push here after manual approval).
+   - Local branches track `upstream/standalone` only:
+     - `merge-test` → `upstream/standalone`
+     - `standalone` → `upstream/standalone`
+   - To re-configure after a reinstall / fresh clone:
+     ```bash
+     git remote add upstream https://github.com/SantoshKurmi/antigem.git
+     git fetch upstream --prune
+     git branch --set-upstream-to=upstream/standalone merge-test
+     git branch --set-upstream-to=upstream/standalone standalone
+     ```
+   - Bringing upstream changes in is a **manual, non-destructive process you must approve**:
+     ```bash
+     git fetch upstream
+     git log --oneline HEAD..upstream/standalone   # review first
+     git merge upstream/standalone                  # only when you approve
+     git push origin merge-test                     # your approval; never force-push
+     ```
+   - `origin/merge-test` and `origin/standalone` on GitHub are **not** overwritten automatically; merging commits to them is your manual decision.
