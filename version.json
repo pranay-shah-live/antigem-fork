@@ -64,7 +64,7 @@
   "is_critical": false,
   "beta": {
     "version_code": 2070006,
-    "version_name": "F2.0.7-beta.6",
+    "version_name": "F2.0.8-beta.6",
     "changelog": [
       "Merged the latest standalone branch into the test build: command router, Web Sync phase 4, and the latest Network Interceptor updates",
       "Command router: AI agents can start and stop runs, add or remove projects, open tabs, submit, skip or cancel choices, and set the pinned chat order",
