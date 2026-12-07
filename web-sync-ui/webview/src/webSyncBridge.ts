@@ -735,7 +735,7 @@ export class WebSyncBridge {
       if (res.data?.androidOnlyFallback) {
         const dismissed = loadDismissedAndroidOnly();
         if (!dismissed.has(message)) {
-          this.emit({ type: 'toast', level, message, dismissKey: message });
+          this.emit({ type: 'toast', level, message });
         }
       } else {
         this.emit({ type: 'toast', level, message });
@@ -750,7 +750,7 @@ export class WebSyncBridge {
       rowId: msg.rowId ?? null,
       actionId: msg.actionId ?? null,
       ok,
-      value: res.data?.value ?? undefined,
+      ...(res.data?.value != null ? { value: res.data.value } : {}),
       error: ok ? null : (res.error ?? (res.data?.message != null ? String(res.data.message) : null)),
     });
   }
