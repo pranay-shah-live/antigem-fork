@@ -194,7 +194,11 @@ class AppUpdateManager(private val context: Context) {
     }
 
     private fun apkUrl(versionName: String, suffix: String) =
-        "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName-debug.apk"
+        if (BuildConfig.DEBUG) {
+            "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName-debug$suffix.apk"
+        } else {
+            "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName/AntiGem-Fork-v$versionName$suffix.apk"
+        }
 
     /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
     private fun isPublished(url: String): Boolean = try {
