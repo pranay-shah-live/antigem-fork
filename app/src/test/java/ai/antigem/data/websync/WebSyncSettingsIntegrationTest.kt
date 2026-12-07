@@ -1051,11 +1051,12 @@ class WebSyncSettingsIntegrationTest {
         val app = object : Application() {}
         val handlers = WebSyncSettingsPageBuilder.defaultHandlers(app, null)
 
-        assertEquals(4, handlers.size)
+        assertEquals(5, handlers.size)
         assertTrue(handlers[0] is Phase1InfoPageHandler)
         assertTrue(handlers[1] is Phase2ContextPageHandler)
         assertTrue(handlers[2] is Phase3AgentsJarvisPageHandler)
         assertTrue(handlers[3] is Phase4ToolsDevicePageHandler)
+        assertTrue(handlers[4] is Phase5CommandsPageHandler)
 
         for (pageId in allCanonicalPages) {
             val matching = handlers.filter { it.supports(pageId) }
