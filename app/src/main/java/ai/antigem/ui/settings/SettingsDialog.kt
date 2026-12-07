@@ -1810,13 +1810,13 @@ private fun TermuxApiModeOption(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .alpha(if (enabled) 1f else 0.55f)
-            .clickable(enabled = enabled, onClick = onClick),
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(10.dp),
         color = if (selected) ClaudeTerracotta.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (selected) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = selected, onClick = onClick, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta))
+            RadioButton(selected = selected, onClick = onClick, enabled = enabled, colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta), modifier = Modifier.mergedIntoRow())
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2849,7 +2849,7 @@ private fun AppearanceSubScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .selectable(selected = isAntiTerm, role = Role.RadioButton) {
                                     terminalLauncherStyle = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM
                                     ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
                                         context = context,
@@ -2897,6 +2897,7 @@ private fun AppearanceSubScreen(
 
                                 RadioButton(
                                     selected = isAntiTerm,
+                                    modifier = Modifier.mergedIntoRow(),
                                     onClick = {
                                         terminalLauncherStyle = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM
                                         ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
@@ -2926,7 +2927,7 @@ private fun AppearanceSubScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .selectable(selected = isTermux, role = Role.RadioButton) {
                                     terminalLauncherStyle = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX
                                     ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
                                         context = context,
@@ -2977,6 +2978,7 @@ private fun AppearanceSubScreen(
 
                                 RadioButton(
                                     selected = isTermux,
+                                    modifier = Modifier.mergedIntoRow(),
                                     onClick = {
                                         terminalLauncherStyle = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX
                                         ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
@@ -7818,7 +7820,7 @@ private fun CommandsSubScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_TURBO") },
+                    .selectable(selected = isAutoReview, role = Role.RadioButton) { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_TURBO") },
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (isAutoReview) ClaudeTerracotta.copy(alpha = 0.08f) else cardBg
@@ -7844,7 +7846,7 @@ private fun CommandsSubScreen(
                             selected = isAutoReview,
                             onClick = { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_TURBO") },
                             colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).mergedIntoRow()
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -7862,7 +7864,7 @@ private fun CommandsSubScreen(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_ALWAYS") },
+                    .selectable(selected = isAlwaysReview, role = Role.RadioButton) { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_ALWAYS") },
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (isAlwaysReview) ClaudeTerracotta.copy(alpha = 0.08f) else cardBg
@@ -7888,7 +7890,7 @@ private fun CommandsSubScreen(
                             selected = isAlwaysReview,
                             onClick = { onSetGlobalArtifactReviewMode("ARTIFACT_REVIEW_MODE_ALWAYS") },
                             colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).mergedIntoRow()
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -7965,7 +7967,7 @@ private fun CommandsSubScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable {
+                    .selectable(selected = isSelected, role = Role.RadioButton) {
                         when (presetKey) {
                             "DEFAULT" -> {
                                 customExpanded = false
@@ -8020,7 +8022,7 @@ private fun CommandsSubScreen(
                                 }
                             },
                             colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp).mergedIntoRow()
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
@@ -8818,7 +8820,7 @@ private fun AddPermissionRuleDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable {
+                                .selectable(selected = isSel, role = Role.RadioButton) {
                                     selectedAction = key
                                     if (patternText.isBlank() || patternText == "*") {
                                         patternText = if (key == "mcp" || key == "command") "*" else ""
@@ -8839,7 +8841,7 @@ private fun AddPermissionRuleDialog(
                                     selected = isSel,
                                     onClick = { selectedAction = key },
                                     colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(18.dp).mergedIntoRow()
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
