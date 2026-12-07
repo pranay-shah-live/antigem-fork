@@ -7,6 +7,18 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## F2.0.7-beta.6 (beta)
+
+1. Merged the latest standalone branch into the test build: command router, Web Sync phase 4, and the latest Network Interceptor updates
+2. Command router: AI agents can start and stop runs, add or remove projects, open tabs, submit, skip or cancel choices, and set the pinned chat order
+3. Network Interceptor: full import with the APIs workspace, rules, scripts, breakpoints and privacy report
+4. Many small fixes and new translations from the standalone merge
+5. Web Sync settings: commands no longer block the browser (removed the 60 s runBlocking dispatch); snapshot build no longer nests runBlocking
+6. Web Sync settings: fixed parameterized page routing (OPENCODE_PAGE:*, CODEX_PAGE:*, CLAUDE_PAGE:*) so sub-pages open
+7. Web Sync settings: preference reads fall back to defaults instead of blocking forever
+8. Web Sync settings: android-only fallbacks show as info (not warning) and offer "Don't show again"
+9. Web Sync settings: setting changes echo the new value so the browser updates without a full page reload
+
 ## F2.0.7-beta.5 (beta) · 2026-12-05
 
 1. Merged the latest standalone branch into the test build: command router, Web Sync phase 4, and the latest Network Interceptor updates
