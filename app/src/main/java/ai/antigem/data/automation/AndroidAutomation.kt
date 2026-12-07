@@ -913,7 +913,7 @@ object AndroidAutomation {
 
     // ---------------- UI tree ----------------
 
-    private fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String {
+    private suspend fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String {
         elements.clear()
         shellElements.clear()
         shellScroll.clear()
@@ -2047,7 +2047,9 @@ object AndroidAutomation {
             var left = timeoutMs
             while (!torchKnown || (wanted != null && torchEnabled != wanted)) {
                 if (left <= 0) break
-                left = torchChanged.await(left, TimeUnit.MILLISECONDS)
+                val started = System.nanoTime()
+                torchChanged.await(left, TimeUnit.MILLISECONDS)
+                left -= ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
             }
             return if (torchKnown) torchEnabled else null
         } finally {

@@ -1207,7 +1207,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) { conv, list, notes ->
         val extra = conv?.id?.let { notes[it] }.orEmpty()
         if (extra.isEmpty()) list else (list + extra).sortedBy { it.createdAt }
-    }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // ==================== PROJECT CHECKPOINTS ====================
 

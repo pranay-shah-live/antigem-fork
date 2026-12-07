@@ -45,6 +45,7 @@ import ai.antigem.ui.browser.BrowserExtensionManager
 import ai.antigem.ui.chat.ChatViewModel
 import exa.language_server_pb.RemoteResource
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -1507,7 +1508,7 @@ class Phase3AgentsJarvisPageHandler(
             return WebSyncPageSchema.quotaWindow(
                 label = windowLabel(w.windowMinutes),
                 remaining = remaining,
-                resetText = resetText(w.resetsAt),
+                resetText = resetText(w.resetsAtEpochSec),
                 text = "$pctLeft%"
             )
         }
@@ -3855,7 +3856,7 @@ class Phase3AgentsJarvisPageHandler(
             val cli = BridgeInfo.agyCli.value
             val vm = vmOrNull()
             val mcps = vm?.mcpServers?.value.orEmpty()
-            val policy = vm?.commandAutoExecutionPolicy?.value ?: "ASK_FIRST"
+            val policy = vm?.commandAutoExecutionPolicy?.first() ?: "ASK_FIRST"
             val policyLabel = when {
                 policy.contains("EAGER", ignoreCase = true) -> "Auto run"
                 policy.contains("AUTO", ignoreCase = true) -> "Smart safety"
