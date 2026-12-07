@@ -3,9 +3,6 @@ name: Debug APK
 # Debug build of this branch; the persistent keystore lets future antigem.ai builds update in place.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - merge-test
 
 permissions:
   contents: write
