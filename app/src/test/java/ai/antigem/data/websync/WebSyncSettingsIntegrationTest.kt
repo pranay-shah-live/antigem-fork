@@ -1214,6 +1214,7 @@ class WebSyncSettingsIntegrationTest {
         val serversJson = builder.buildPageJson("SERVERS")!!.toString()
         assertTrue(serversJson.contains("Configured (16 chars)"))
 
-        assertEquals("http://127.0.0.1:1236", adapters.p4.bridgeUrl)
+        assertEquals("http://127.0.0.1:1236", adapters.p4.currentBridgeHttpUrl())
+        assertTrue(serversJson.contains(adapters.p4.currentBridgeHttpUrl()))
     }
 }
