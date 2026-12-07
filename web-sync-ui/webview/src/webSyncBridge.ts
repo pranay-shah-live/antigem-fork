@@ -16,6 +16,7 @@ import type {
 } from '@shared/protocol';
 
 type Listener = (msg: HostToView) => void;
+type CmdAck = { ok: boolean; error?: string; data?: Record<string, any> };
 
 const UI_PREFS_KEY = 'antigem-websync-uiprefs';
 
@@ -102,6 +103,10 @@ export class WebSyncBridge {
   private settingsOpen = false;
   private currentSettingsPage = 'root';
   private uiPrefs: UiPrefs = loadUiPrefs();
+  private pendingCmds = new Map<
+    string,
+    { resolve: (ack: CmdAck) => void; reject: (err: Error) => void; timer: number }
+  >();
 
   setCsrfToken(token: string) {
     this.csrfToken = token;
@@ -149,6 +154,10 @@ export class WebSyncBridge {
     };
 
     ws.onclose = () => {
+      if (this.ws === ws) {
+        this.ws = null;
+        this.clearPendingCmds('WebSocket closed');
+      }
       if (this.pingTimer) {
         clearInterval(this.pingTimer);
         this.pingTimer = null;
@@ -161,6 +170,7 @@ export class WebSyncBridge {
 
   disconnect() {
     this.started = false;
+    this.clearPendingCmds('Disconnected');
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -173,8 +183,20 @@ export class WebSyncBridge {
     this.ws = null;
   }
 
-  private sendCmd(action: string, payload: Record<string, unknown> = {}) {
-    const reqId = (crypto as any).randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+  private clearPendingCmds(reason: string) {
+    for (const [reqId, pending] of this.pendingCmds.entries()) {
+      clearTimeout(pending.timer);
+      this.pendingCmds.delete(reqId);
+      pending.reject(new Error(reason));
+    }
+  }
+
+  private nextReqId(): string {
+    return (crypto as any).randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+  }
+
+  private postCmd(action: string, payload: Record<string, unknown> = {}) {
+    const reqId = this.nextReqId();
     const frame = JSON.stringify({ type: 'cmd', reqId, action, payload });
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(frame);
@@ -188,6 +210,42 @@ export class WebSyncBridge {
         body: JSON.stringify({ action, payload }),
       }).catch(() => {});
     }
+  }
+
+  private async sendCmd(action: string, payload: Record<string, unknown> = {}): Promise<CmdAck> {
+    const reqId = this.nextReqId();
+    const frame = JSON.stringify({ type: 'cmd', reqId, action, payload });
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      return new Promise<CmdAck>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          this.pendingCmds.delete(reqId);
+          reject(new Error(`Command ${action} timed out`));
+        }, 60_000);
+        this.pendingCmds.set(reqId, { resolve, reject, timer });
+        try {
+          this.ws!.send(frame);
+        } catch (err) {
+          clearTimeout(timer);
+          this.pendingCmds.delete(reqId);
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    }
+
+    const r = await fetch('/api/web-sync/cmd', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-WebSync-CSRF': this.csrfToken,
+      },
+      body: JSON.stringify({ action, payload }),
+    });
+    const json = (await r.json().catch(() => null)) as Record<string, any> | null;
+    return {
+      ok: Boolean(r.ok && json?.ok),
+      error: json?.error != null ? String(json.error) : !r.ok ? `HTTP ${r.status}` : undefined,
+      data: json?.data && typeof json.data === 'object' ? (json.data as Record<string, any>) : undefined,
+    };
   }
 
   private handleServerMessage(msg: any) {
@@ -343,6 +401,19 @@ export class WebSyncBridge {
     }
 
     if (msg.type === 'ack') {
+      const reqId = typeof msg.reqId === 'string' ? msg.reqId : '';
+      const pending = reqId ? this.pendingCmds.get(reqId) : undefined;
+      if (pending) {
+        clearTimeout(pending.timer);
+        this.pendingCmds.delete(reqId);
+        pending.resolve({
+          ok: Boolean(msg.ok),
+          error: msg.error != null ? String(msg.error) : undefined,
+          data: msg.data && typeof msg.data === 'object' ? msg.data : undefined,
+        });
+        if (Array.isArray(msg.data?.notes)) this.emit({ type: 'notes', notes: msg.data.notes as NoteView[] });
+        return;
+      }
       if (msg.ok === false && msg.error) this.emit({ type: 'toast', level: 'error', message: String(msg.error) });
       if (Array.isArray(msg.data?.notes)) this.emit({ type: 'notes', notes: msg.data.notes as NoteView[] });
     }
@@ -517,9 +588,96 @@ export class WebSyncBridge {
               { kind: 'page', id: 'local:appearance', label: 'Display & Layout', description: 'Font scale, grouping, message stats', icon: 'tune' },
             ],
           },
+          {
+            id: 'agents-jarvis',
+            title: 'Agents & Jarvis',
+            items: [
+              { kind: 'page', id: 'AGENTS', label: 'Agents', description: 'Run Antigravity, OpenCode, and Codex', icon: 'smart_toy' },
+              { kind: 'page', id: 'ANTIGRAVITY', label: 'Antigravity', description: 'Account, CLI, Cloud Agents & Voice Calls', icon: 'rocket_launch' },
+              { kind: 'page', id: 'OPENCODE', label: 'OpenCode', description: 'CLI providers, endpoints, MCP, approvals', icon: 'code' },
+              { kind: 'page', id: 'CODEX', label: 'Codex', description: 'Account, CLI, usage limits, permissions, MCP', icon: 'terminal' },
+              { kind: 'page', id: 'JARVIS', label: 'Jarvis', description: 'Hands-free voice control of the app', icon: 'mic' },
+            ],
+          },
+          {
+            id: 'context-memory',
+            title: 'Context, Memory & Commands',
+            items: [
+              { kind: 'page', id: 'GLOBAL_CONTEXT', label: 'Global Context', description: 'What every chat is told about', icon: 'public' },
+              { kind: 'page', id: 'AGENT_MEMORY', label: 'Agent Memory', description: 'Memories every agent keeps across chats', icon: 'psychology' },
+              { kind: 'page', id: 'AGENT_HISTORY', label: 'Saved Chats', description: 'The chat history the agents can access', icon: 'history' },
+              { kind: 'page', id: 'SLASH_COMMANDS', label: 'Slash Commands', description: 'Your own commands and what they do', icon: 'terminal' },
+              { kind: 'page', id: 'PROJECT_CHECKPOINTS', label: 'Project Checkpoints', description: 'Go back to before any chat', icon: 'restore' },
+            ],
+          },
+          {
+            id: 'tools-device-pets',
+            title: 'Tools, Device & Pets',
+            items: [
+              { kind: 'page', id: 'MCP', label: 'MCP Servers', description: 'Built-in presets and custom MCP servers', icon: 'extension' },
+              { kind: 'page', id: 'SKILLS_PLUGINS', label: 'Skills & Plugins', description: 'Skills, Build with Google plugins & GitHub skills', icon: 'auto_awesome' },
+              { kind: 'page', id: 'WEBVIEW_EXTENSIONS', label: 'WebView Extensions', description: 'Installed plugins, repositories & host control', icon: 'layers' },
+              { kind: 'page', id: 'SERVERS', label: 'Servers & Remote Mode', description: 'Local IDE bridge, hub URL & PC connect', icon: 'dns' },
+              { kind: 'page', id: 'GITHUB', label: 'GitHub', description: 'CLI auth, git identity & repositories', icon: 'code' },
+              { kind: 'page', id: 'NETWORK_INTERCEPTOR', label: 'Network Interceptor', description: 'Capture traffic, certs & capture mode', icon: 'security' },
+              { kind: 'page', id: 'ANDROID_AUTOMATION', label: 'Android Automation', description: 'Accessibility, notifications & virtual screen', icon: 'phone_android' },
+              { kind: 'page', id: 'ADB_CONNECT', label: 'ADB Connect', description: 'Wireless debugging, Shizuku & root shell', icon: 'cable' },
+              { kind: 'page', id: 'REA', label: 'REA', description: 'Remote Environment Access devices & groups', icon: 'lan' },
+              { kind: 'page', id: 'ANDROID_DEV', label: 'Android Dev', description: 'SDK, NDK, Gradle & project templates', icon: 'developer_mode' },
+              { kind: 'page', id: 'PETS', label: 'Pets (Gemmy)', description: 'Desk pet behavior, packs & store', icon: 'smart_toy' },
+            ],
+          },
+          {
+            id: 'system-info',
+            title: 'System & Diagnostics',
+            items: [
+              { kind: 'page', id: 'UPDATES', label: 'Updates', description: 'App updates & beta channel', icon: 'system_update' },
+              { kind: 'page', id: 'DIAGNOSTICS', label: 'Diagnostics & Performance', description: 'Live memory & connections', icon: 'monitoring' },
+              { kind: 'page', id: 'UTILITIES', label: 'Utilities', description: 'Handy device tools', icon: 'build' },
+              { kind: 'page', id: 'TROUBLESHOOT', label: 'Troubleshoot', description: 'Diagnostic and recovery tools', icon: 'troubleshoot' },
+              { kind: 'page', id: 'CHANGELOG', label: "What's New", description: 'Every AntiGem version and what changed', icon: 'new_releases' },
+              { kind: 'page', id: 'ABOUT', label: 'About & Info', description: 'App version, package details, and device info', icon: 'info' },
+            ],
+          },
         ],
       };
       this.emit({ type: 'settings', page });
+      return;
+    }
+
+    if (pageId.startsWith('local:')) {
+      return;
+    }
+
+    if (!pageId.startsWith('cat:')) {
+      this.sendCmd('settings_get_page', { page: pageId })
+        .then((res) => {
+          const data = res?.data as { page?: SettingsPage } | undefined;
+          if (res.ok && data?.page) {
+            this.emit({ type: 'settings', page: { ...data.page, id: pageId } });
+          } else {
+            this.emit({
+              type: 'settings',
+              page: {
+                id: pageId,
+                title: pageId,
+                sections: [],
+                error: String(res.error || 'Failed to load settings page'),
+              },
+            });
+          }
+        })
+        .catch((err) => {
+          this.emit({
+            type: 'settings',
+            page: {
+              id: pageId,
+              title: pageId,
+              sections: [],
+              error: String(err?.message || 'Failed to load settings page'),
+            },
+          });
+        });
       return;
     }
 
@@ -539,6 +697,36 @@ export class WebSyncBridge {
     this.emit({ type: 'settings', page });
   }
 
+  private emitSettingsResult(
+    msg: { page: string; id: string; rowId?: string | null; actionId?: string | null },
+    res: CmdAck,
+  ) {
+    const ok = Boolean(res.ok && res.data?.ok !== false);
+    if (res.data?.page) {
+      const page = res.data.page as SettingsPage;
+      this.emit({ type: 'settings', page: { ...page, id: msg.page } });
+    }
+    if (res.data?.openUrl) {
+      window.open(String(res.data.openUrl), '_blank', 'noopener,noreferrer');
+    }
+    if (res.data?.message) {
+      const rawLevel = String(res.data.level || (ok ? 'info' : 'warning'));
+      const level = rawLevel === 'info' || rawLevel === 'warning' || rawLevel === 'error' ? rawLevel : ok ? 'info' : 'warning';
+      this.emit({ type: 'toast', level, message: String(res.data.message) });
+    } else if (!ok && res.error) {
+      this.emit({ type: 'toast', level: 'error', message: String(res.error) });
+    }
+    this.emit({
+      type: 'settingDone',
+      page: msg.page,
+      id: msg.id,
+      rowId: msg.rowId ?? null,
+      actionId: msg.actionId ?? null,
+      ok,
+      error: ok ? null : (res.error ?? (res.data?.message != null ? String(res.data.message) : null)),
+    });
+  }
+
   send(msg: ViewToHost) {
     switch (msg.type) {
       case 'ready':
@@ -550,27 +738,27 @@ export class WebSyncBridge {
         break;
       case 'openConversation':
         if (msg.id) {
-          this.sendCmd('select_conversation', { id: msg.id, ...(msg.agent ? { agent: msg.agent } : {}) });
+          this.postCmd('select_conversation', { id: msg.id, ...(msg.agent ? { agent: msg.agent } : {}) });
         } else {
-          this.sendCmd('new_chat', msg.agent ? { agent: msg.agent } : {});
+          this.postCmd('new_chat', msg.agent ? { agent: msg.agent } : {});
         }
         break;
       case 'send':
         if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
           for (const att of msg.attachments) {
-            this.sendCmd('add_attachment', att as unknown as Record<string, unknown>);
+            this.postCmd('add_attachment', att as unknown as Record<string, unknown>);
           }
         }
-        this.sendCmd('send_message', { content: msg.text });
+        this.postCmd('send_message', { content: msg.text });
         break;
       case 'stop':
-        this.sendCmd('stop_streaming');
+        this.postCmd('stop_streaming');
         break;
       case 'queueAction':
-        this.sendCmd(msg.action === 'sendNow' ? 'send_queued_now' : 'delete_queued', { id: msg.id });
+        this.postCmd(msg.action === 'sendNow' ? 'send_queued_now' : 'delete_queued', { id: msg.id });
         break;
       case 'answer':
-        this.sendCmd('answer_question', {
+        this.postCmd('answer_question', {
           toolId: msg.key,
           answers: msg.answers,
           custom: msg.custom || {},
@@ -580,44 +768,44 @@ export class WebSyncBridge {
         break;
       case 'approval':
         if (msg.deny) {
-          this.sendCmd('reject_tool', { toolId: msg.key, reason: msg.feedback || '' });
+          this.postCmd('reject_tool', { toolId: msg.key, reason: msg.feedback || '' });
         } else {
-          this.sendCmd('approve_tool', { toolId: msg.key });
+          this.postCmd('approve_tool', { toolId: msg.key });
         }
         break;
       case 'selectModel':
-        this.sendCmd('select_model', { modelId: msg.modelId });
+        this.postCmd('select_model', { modelId: msg.modelId });
         break;
       case 'conversationAction':
-        if (msg.action === 'delete') this.sendCmd('delete_conversation', { id: msg.id });
-        else if (msg.action === 'fork') this.sendCmd('fork_conversation', { id: msg.id });
-        else if (msg.action === 'rename' && msg.value) this.sendCmd('rename_conversation', { id: msg.id, title: msg.value });
+        if (msg.action === 'delete') this.postCmd('delete_conversation', { id: msg.id });
+        else if (msg.action === 'fork') this.postCmd('fork_conversation', { id: msg.id });
+        else if (msg.action === 'rename' && msg.value) this.postCmd('rename_conversation', { id: msg.id, title: msg.value });
         else if (msg.action === 'copyId') navigator.clipboard?.writeText(msg.id).catch(() => {});
         break;
       case 'setControl':
         if (msg.id === 'thinking') {
-          this.sendCmd('set_thinking_preference', { preference: msg.value });
+          this.postCmd('set_thinking_preference', { preference: msg.value });
         } else {
-          this.sendCmd('set_control', { id: msg.id, value: msg.value });
+          this.postCmd('set_control', { id: msg.id, value: msg.value });
         }
         break;
       case 'retryConnections':
         this.connect();
         break;
       case 'checkpoint':
-        this.sendCmd('checkpoint_action', { reqId: msg.reqId, request: msg.request });
+        this.postCmd('checkpoint_action', { reqId: msg.reqId, request: msg.request });
         break;
       case 'memoryRequest':
-        this.sendCmd('memory_request', { reqId: msg.reqId, op: msg.op, body: msg.body });
+        this.postCmd('memory_request', { reqId: msg.reqId, op: msg.op, body: msg.body });
         break;
       case 'automationsWatch':
-        this.sendCmd('automations_watch', { open: msg.open });
+        this.postCmd('automations_watch', { open: msg.open });
         break;
       case 'automationAction':
-        this.sendCmd('automation_action', { action: msg.action, id: msg.id ?? null, data: msg.data ?? null });
+        this.postCmd('automation_action', { action: msg.action, id: msg.id ?? null, data: msg.data ?? null });
         break;
       case 'jarvisAction':
-        this.sendCmd('jarvis_action', msg as unknown as Record<string, unknown>);
+        this.postCmd('jarvis_action', msg as unknown as Record<string, unknown>);
         break;
       case 'requestSettings':
         this.settingsOpen = true;
@@ -627,19 +815,79 @@ export class WebSyncBridge {
       case 'closeSettings':
         this.settingsOpen = false;
         break;
+      case 'settingAction':
+        this.sendCmd('settings_action', {
+          page: msg.page,
+          id: msg.id,
+          rowId: msg.rowId ?? null,
+          actionId: msg.actionId ?? null,
+          values: msg.values ?? null,
+        })
+          .then((res) => this.emitSettingsResult(msg, res))
+          .catch((err) => {
+            const errMsg = String(err?.message || 'Settings action failed');
+            this.emit({ type: 'toast', level: 'error', message: errMsg });
+            this.emit({
+              type: 'settingDone',
+              page: msg.page,
+              id: msg.id,
+              rowId: msg.rowId ?? null,
+              actionId: msg.actionId ?? null,
+              ok: false,
+              error: errMsg,
+            });
+          });
+        break;
       case 'settingChange': {
+        const isHostManaged =
+          msg.page !== 'root' && !msg.page.startsWith('cat:') && !msg.page.startsWith('local:');
+        if (isHostManaged) {
+          this.sendCmd('settings_change', {
+            page: msg.page,
+            id: msg.id,
+            value: msg.value,
+            rowId: msg.rowId ?? null,
+          })
+            .then((res) => this.emitSettingsResult(msg, res))
+            .catch((err) => {
+              const errMsg = String(err?.message || 'Failed to update setting');
+              this.emit({ type: 'toast', level: 'error', message: errMsg });
+              this.emit({
+                type: 'settingDone',
+                page: msg.page,
+                id: msg.id,
+                rowId: msg.rowId ?? null,
+                actionId: null,
+                ok: false,
+                error: errMsg,
+              });
+            });
+          break;
+        }
         const desc = this.settingDescriptors.find((d) => d?.key === msg.id);
         let value: unknown = msg.value;
         if (desc?.type === 'number') {
           const parsed = Number(msg.value);
           if (!Number.isFinite(parsed)) {
-            this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId, ok: false, error: 'Invalid number' });
+            this.emit({ type: 'toast', level: 'error', message: 'Invalid number' });
+            this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId ?? null, ok: false, error: 'Invalid number' });
             break;
           }
           value = parsed;
         }
-        this.sendCmd('update_setting', { key: msg.id, value });
-        this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId, ok: true });
+        this.sendCmd('update_setting', { key: msg.id, value })
+          .then((res) => {
+            const ok = Boolean(res.ok);
+            if (!ok && res.error) {
+              this.emit({ type: 'toast', level: 'error', message: String(res.error) });
+            }
+            this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId ?? null, ok, error: res.error ?? null });
+          })
+          .catch((err) => {
+            const errMsg = String(err?.message || 'Failed to update setting');
+            this.emit({ type: 'toast', level: 'error', message: errMsg });
+            this.emit({ type: 'settingDone', page: msg.page, id: msg.id, rowId: msg.rowId ?? null, ok: false, error: errMsg });
+          });
         break;
       }
       case 'setUiPref': {
@@ -649,10 +897,10 @@ export class WebSyncBridge {
         break;
       }
       case 'requestNotes':
-        this.sendCmd('notes_list');
+        this.postCmd('notes_list');
         break;
       case 'notesAction':
-        this.sendCmd('notes_action', { action: msg.action, note: msg.note });
+        this.postCmd('notes_action', { action: msg.action, note: msg.note });
         break;
       case 'copy':
         navigator.clipboard?.writeText(msg.text).catch(() => {});

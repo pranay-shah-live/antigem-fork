@@ -278,15 +278,21 @@ class WebSyncStateCoordinator(
                 val reqId = msg.optString("reqId")
                 val action = msg.optString("action")
                 val payload = msg.optJSONObject("payload") ?: JSONObject()
-                val res = handleCommand(action, payload)
-                val ack = JSONObject().apply {
-                    put("type", "ack")
-                    put("reqId", reqId)
-                    put("ok", res.ok)
-                    if (res.error != null) put("error", res.error)
-                    if (res.data != null) put("data", res.data)
+                scope.launch(Dispatchers.IO) {
+                    val res = runCatching {
+                        commandRouter.dispatchSuspend(action, payload)
+                    }.getOrElse { e ->
+                        WebSyncServer.CommandResult(false, e.message ?: "Command failed")
+                    }
+                    val ack = JSONObject().apply {
+                        put("type", "ack")
+                        put("reqId", reqId)
+                        put("ok", res.ok)
+                        if (res.error != null) put("error", res.error)
+                        if (res.data != null) put("data", res.data)
+                    }
+                    client.sendText(ack.toString())
                 }
-                client.sendText(ack.toString())
             }
         }
     }

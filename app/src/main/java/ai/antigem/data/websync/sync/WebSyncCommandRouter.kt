@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -24,11 +26,86 @@ class WebSyncCommandRouter(
     private val application: Application,
     private val viewModelProvider: () -> ChatViewModel,
     private val settingsRegistry: WebSyncSettingsRegistry,
+    private val settingsPageBuilder: WebSyncSettingsPageBuilder = WebSyncSettingsPageBuilder(application, viewModelProvider),
     private val onSettingsChanged: () -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    suspend fun dispatchSuspend(action: String, payload: JSONObject): WebSyncServer.CommandResult {
+        return runCatching {
+            when (action) {
+                "settings_get_page" -> {
+                    val pageId = payload.optNonBlankString("page")
+                        ?: return WebSyncServer.CommandResult(false, "Missing page id")
+                    val page = settingsPageBuilder.buildPageSuspend(pageId)
+                        ?: return WebSyncServer.CommandResult(false, "Unknown settings page: $pageId")
+                    WebSyncServer.CommandResult(true, data = JSONObject().put("page", page))
+                }
+                "settings_action" -> {
+                    val pageId = payload.optNonBlankString("page")
+                        ?: return WebSyncServer.CommandResult(false, "Missing page id")
+                    val itemId = payload.optNonBlankString("id")
+                        ?: return WebSyncServer.CommandResult(false, "Missing item id")
+                    val rowId = payload.optNonBlankString("rowId")
+                    val actionId = payload.optNonBlankString("actionId")
+                    val values = payload.optJSONObject("values")
+                    val result = settingsPageBuilder.handleActionSuspend(pageId, itemId, rowId, actionId, values)
+                    val updatedPage = if (result.refreshPage) settingsPageBuilder.buildPageSuspend(pageId) else null
+                    buildSettingsCommandResult(result, updatedPage)
+                }
+                "settings_change" -> {
+                    val pageId = payload.optNonBlankString("page")
+                        ?: return WebSyncServer.CommandResult(false, "Missing page id")
+                    val itemId = payload.optNonBlankString("id")
+                        ?: return WebSyncServer.CommandResult(false, "Missing item id")
+                    val rowId = payload.optNonBlankString("rowId")
+                    val rawValue = if (payload.has("value")) payload.opt("value") else null
+                    val result = settingsPageBuilder.handleChangeSuspend(pageId, itemId, rowId, rawValue)
+                    val updatedPage = if (result.refreshPage) settingsPageBuilder.buildPageSuspend(pageId) else null
+                    buildSettingsCommandResult(result, updatedPage)
+                }
+                else -> dispatchSync(action, payload)
+            }
+        }.getOrElse { e ->
+            WebSyncServer.CommandResult(false, e.message ?: "Command failed")
+        }
+    }
+
     fun dispatch(action: String, payload: JSONObject): WebSyncServer.CommandResult {
+        if (action == "settings_get_page" || action == "settings_action" || action == "settings_change") {
+            return runCatching {
+                runBlocking(Dispatchers.IO) {
+                    withTimeout(60_000L) {
+                        dispatchSuspend(action, payload)
+                    }
+                }
+            }.getOrElse { e ->
+                WebSyncServer.CommandResult(false, e.message ?: "Settings command failed")
+            }
+        }
+        return dispatchSync(action, payload)
+    }
+
+    private fun JSONObject.optNonBlankString(key: String): String? =
+        if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
+
+    private fun buildSettingsCommandResult(
+        result: WebSyncActionResult,
+        updatedPage: JSONObject?
+    ): WebSyncServer.CommandResult {
+        val data = JSONObject().apply {
+            put("ok", result.ok)
+            if (updatedPage != null) put("page", updatedPage)
+            if (result.message != null) put("message", result.message)
+            put("level", result.level)
+            if (result.openUrl != null) put("openUrl", result.openUrl)
+            if (result.androidOnlyFallback) put("androidOnlyFallback", true)
+        }
+        val error = if (!result.ok) result.message ?: "Action failed" else null
+        return WebSyncServer.CommandResult(ok = result.ok, error = error, data = data)
+    }
+
+    private fun dispatchSync(action: String, payload: JSONObject): WebSyncServer.CommandResult {
         return runCatching {
             when (action) {
                 // ---- Chats & Agents ----

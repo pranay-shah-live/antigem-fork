@@ -44,6 +44,20 @@ jobs:
           test -n "$KEYSTORE_BASE64" || { echo "Missing RELEASE_KEYSTORE_BASE64 secret"; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
 
+      # vite writes into app/src/main/assets/web-sync and Gradle does not build it, so the
+      # APK would otherwise ship whatever bundle happens to be committed.
+      - name: Set up Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web-sync-ui/package-lock.json
+
+      - name: Build Web Sync UI bundle
+        run: |
+          npm --prefix web-sync-ui ci
+          npm --prefix web-sync-ui run build
+
       - name: Build debug APK (arm64)
         run: |
           ./gradlew assembleDebug \
