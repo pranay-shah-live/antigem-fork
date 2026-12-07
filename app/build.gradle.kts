@@ -180,7 +180,7 @@ android {
         // standalone builds read standalone (so the debug and release tracks never cross-update).
         // GITHUB_REF_NAME is set by GitHub Actions on every CI run; reading it is configuration-cache safe
         // (no external process), unlike ProcessBuilder/git which Gradle's configuration cache rejects.
-        val updateVersionUrl = when (System.env["GITHUB_REF_NAME"]) {
+        val updateVersionUrl = when (System.getenv("GITHUB_REF_NAME")) {
             "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
             "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
             else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
