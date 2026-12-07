@@ -563,11 +563,7 @@ fun Any?.toKxJsonElement(): JsonElement = when (this) {
 /** Converts a kotlinx.serialization `JsonElement` to a JVM type safe to put into an `org.json.JSONObject`. */
 fun JsonElement?.toJvmAny(): Any? = when (this) {
     null, JsonNull -> null
-    is JsonPrimitive -> when {
-        contentOrNull != null -> contentOrNull
-        booleanOrNull != null -> booleanOrNull
-        else -> (contentOrNull ?: toString()).toDoubleOrNull() ?: toString()
-    }
+    is JsonPrimitive -> content ?: toString()
     is JsonObject -> JSONObject(toString())
     is JsonArray -> JSONArray(toString())
     else -> toString()
