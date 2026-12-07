@@ -224,7 +224,7 @@ android {
             isDebuggable = true
             buildConfigField("int", "BRIDGE_PORT", "1238")
             buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
