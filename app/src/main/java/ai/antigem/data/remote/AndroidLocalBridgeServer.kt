@@ -110,6 +110,7 @@ class AndroidLocalBridgeServer private constructor() {
                 // rish reads the port from a file: rewrite it when it isn't the default one
                 appContext?.let { ctx -> runCatching { ai.antigem.data.adb.DeviceAccess.ensureTerminalCommands(ctx) } }
                 appContext?.let { ctx -> runCatching { ensureDefaultJevMcpConfig(ctx) } }
+                appContext?.let { ctx -> runCatching { syncLocalBridgeMcpPorts(ctx) } }
 
                 while (isRunning && !serverSocket!!.isClosed) {
                     val client = serverSocket!!.accept()
@@ -176,6 +177,46 @@ class AndroidLocalBridgeServer private constructor() {
         }
         if (wroteAny && !alreadySeeded) {
             prefs.edit().putBoolean("jev_mcp_seeded", true).apply()
+        }
+    }
+
+    /**
+     * Keeps built-in local bridge MCP URLs across all harnesses pointing at [boundPort]
+     * so switching between release (8767) and debug (8768) builds does not break MCP connections.
+     */
+    private fun syncLocalBridgeMcpPorts(context: Context) {
+        val otherPort = when (boundPort) {
+            8767 -> 8768
+            8768 -> 8767
+            else -> return
+        }
+        val oldPrefix = "http://127.0.0.1:$otherPort/"
+        val newPrefix = "http://127.0.0.1:$boundPort/"
+        val oldEscapedPrefix = "http:\\/\\/127.0.0.1:$otherPort\\/"
+        val newEscapedPrefix = "http:\\/\\/127.0.0.1:$boundPort\\/"
+
+        val targets = listOf(
+            File(context.filesDir, "home/.gemini/config/mcp_config.json"),
+            File(context.filesDir, "home/.gemini/antigravity/mcp_config.json"),
+            File(context.filesDir, "home/.claude.json"),
+            File(context.filesDir, "home/.config/opencode/opencode.json"),
+            File(context.filesDir, "home/.codex/config.toml"),
+            File(context.filesDir, "home/.dsh/config.json")
+        )
+
+        for (file in targets) {
+            if (!file.exists()) continue
+            runCatching {
+                val raw = file.readText()
+                if (!raw.contains(oldPrefix) && !raw.contains(oldEscapedPrefix)) return@runCatching
+                val updated = raw
+                    .replace(oldPrefix, newPrefix)
+                    .replace(oldEscapedPrefix, newEscapedPrefix)
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(updated)
+                if (!tmp.renameTo(file)) file.writeText(updated)
+                Log.i(TAG, "Synced local bridge MCP port $otherPort -> $boundPort in ${file.name}")
+            }
         }
     }
 
