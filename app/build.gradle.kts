@@ -176,6 +176,19 @@ android {
         buildConfigField("long", "NETCAP_SIZE", "${netcapSize}L")
         // a beta build (version.json's beta is newer than its stable release): its updater follows the betas too
         buildConfigField("boolean", "IS_BETA", "$isBetaBuild")
+        // the version.json the updater reads follows this build's branch: merge-test builds read merge-test,
+        // standalone builds read standalone (so the debug and release tracks never cross-update)
+        val updateVersionUrl = try {
+            val branch = "git rev-parse --abbrev-ref HEAD".execute().inputStream.readText().trim()
+            when (branch) {
+                "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
+                "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+                else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+            }
+        } catch (_: Exception) {
+            "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+        }
+        buildConfigField("String", "UPDATE_VERSION_URL", "\"$updateVersionUrl\"")
     }
 
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)

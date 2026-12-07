@@ -19,7 +19,6 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -106,7 +105,7 @@ class AppUpdateManager(private val context: Context) {
      * Checks if a new version is available by fetching centralized version.json from GitHub.
      */
     suspend fun checkForUpdates(
-        versionJsonUrl: String = DEFAULT_VERSION_URL,
+        versionJsonUrl: String = BuildConfig.UPDATE_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         try {
@@ -217,7 +216,7 @@ class AppUpdateManager(private val context: Context) {
      * of the newest release when it has one (with beta updates on: the newest beta, see [releaseFor]), else of this app's
      * version. Same app and signing key, so it installs over this one and keeps all data.
      */
-    suspend fun findChrootBuild(versionJsonUrl: String = DEFAULT_VERSION_URL): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun findChrootBuild(versionJsonUrl: String = BuildConfig.UPDATE_VERSION_URL): Result<String> = withContext(Dispatchers.IO) {
         try {
             val latest = runCatching {
                 val request = Request.Builder()
