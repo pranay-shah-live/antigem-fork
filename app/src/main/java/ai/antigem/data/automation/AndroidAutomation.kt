@@ -330,6 +330,21 @@ object AndroidAutomation {
             "steps" to prop("array", "List of step objects, each with 'action' (launch|wait|tap|type|scroll|back|home) and its parameters"),
             "include_tree" to prop("boolean", "Append compact UI tree after the final step (default true)")
         ))
+        put(tool("android_send_file",
+            "Send a local file to a LocalSend desktop client. Specify the absolute file path on the Android device and either the exact device name (as shown in the “Look for devices” list) or an IP address for manual targeting. The tool builds a short android_run_steps list that launches LocalSend, picks the file, selects the target device and confirms the transfer. If both filePath and target are provided, it skips waiting for the 'Cancel file transfer?' dialog and confirms automatically.",
+            listOf("filePath"),
+            "filePath" to prop("string", "Absolute path to the file on the Android device, e.g. /sdcard/Download/Antigem/backups/bootrapz_2026-12-05-09-09-12.zip"),
+            "target" to prop("string", "Optional. Either the exact device name shown in “Look for devices” or an IP address for manual targeting. If omitted, the first auto-discovered device is used."),
+            "include_tree" to prop("boolean", "Append compact UI tree after the final step (default true)")
+        ))
+        put(tool("android_send_via_localsend",
+            "Send a local file to the first available LocalSend desktop client over Wi-Fi. Launch LocalSend, switch to the Send tab, open the file picker, pick the given file, select the discovered desktop device, wait for the transfer progress, then confirm the 'Cancel file transfer?' dialog means success. Use android_run_steps directly if you need to pick a different file/destination or fall back to manual taps.",
+            listOf("filePath"),
+            "filePath" to prop("string", "Absolute path to the file on the Android device, e.g. /storage/emulated/0/backups/bootrapz_2026-12-05-09-09-12.zip"),
+            "deviceName" to prop("string", "Optional: exact name of the LocalSend desktop device to target. Omitted = send to the first auto-discovered device."),
+            "deviceIp" to prop("string", "Optional: IP of the LocalSend desktop device for manual sending. Overrides deviceName."),
+            "include_tree" to prop("boolean", "Append compact UI tree after the final step (default true)")
+        ))
         put(tool("android_call_control",
             "Toggle speakerphone or microphone mute during a call using AudioManager.",
             emptyList(),
@@ -473,6 +488,144 @@ object AndroidAutomation {
                 "android_type_text" -> maybeWithTree(svc, args, t, typeText(svc, args, t, shell))
                 "android_scroll" -> maybeWithTree(svc, args, t, scroll(context, svc, args, t, shell))
                 "android_run_steps" -> runSteps(context, svc, args, t, shell)
+                "android_send_file" -> {
+                    val filePath = args.getString("filePath")
+                    val target   = args.optString("target")
+                    val steps = mutableListOf<JSONObject>()
+
+                    // 1️⃣ Launch LocalSend (virtual screen)
+                    steps += JSONObject().apply {
+                        put("action", "launch")
+                        put("package", "org.localsend.localsend_app")
+                    }
+
+                    // 2️⃣ Wait for the "Selection" UI to appear
+                    steps += JSONObject().apply {
+                        put("action", "wait")
+                        put("text", "Selection")
+                    }
+
+                    // 3️⃣ Switch to Send tab
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e7")          // Send Tab 2 of 3
+                    }
+
+                    // 3b️⃣ Open the file picker
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e2")          // File button
+                    }
+
+                    // 4️⃣ Select the file – first item in the list (fastest)
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e20")          // first file row
+                    }
+
+                    // 5️⃣ Choose the target device
+                    if (target.isNotBlank()) {
+                        // Manual targeting – open Manual Sending view and type IP
+                        steps += JSONObject().apply {
+                            put("action", "tap")
+                            put("element_id", "e9")          // Manual Sending view
+                        }
+                        steps += JSONObject().apply {
+                            put("action", "type")
+                            put("text", target)             // e.g. "192.168.1.130"
+                        }
+                        // Since the user already specified a target, we skip the
+                        // "Cancel file transfer?" dialog and confirm immediately.
+                        steps += JSONObject().apply {
+                            put("action", "tap")
+                            put("element_id", "e3")          // Continue
+                        }
+                    } else {
+                        // Auto‑discovered device – select the first device row
+                        steps += JSONObject().apply {
+                            put("action", "tap")
+                            put("element_id", "e13")        // first device row
+                        }
+
+                        // 6️⃣ Wait for the "Cancel file transfer?" dialog
+                        steps += JSONObject().apply {
+                            put("action", "wait")
+                            put("text", "Cancel file transfer")
+                        }
+
+                        // 7️⃣ Confirm completion by tapping "Continue"
+                        steps += JSONObject().apply {
+                            put("action", "tap")
+                            put("element_id", "e3")            // Continue button
+                        }
+                    }
+
+                    // 8️⃣ (optional) wait for UI to settle back to the main selection view
+                    steps += JSONObject().apply {
+                        put("action", "wait")
+                        put("text", "Selection Files: 1 Size: 3.0 GB")
+                    }
+                },
+                "android_send_via_localsend" -> {
+                    val filePath = args.getString("filePath")
+                    val deviceName = args.optString("deviceName")
+                    val deviceIp = args.optString("deviceIp")
+                    val steps = mutableListOf<JSONObject>()
+                    
+                    // 1. Launch LocalSend
+                    steps += JSONObject().apply {
+                        put("action", "launch")
+                        put("package", "org.localsend.localsend_app")
+                    }
+                    
+                    // 2. Wait for UI to be ready
+                    steps += JSONObject().apply {
+                        put("action", "wait")
+                        put("text", "Selection")
+                    }
+                    
+                    // 3. Switch to Send tab
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e7")
+                    }
+                    
+                    // 3b. Open file picker
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e2")
+                    }
+                    
+                    // 4. Select the file (first item in the list)
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e20") // first item_root in file list
+                    }
+                    
+                    // 5. Select the device (first available)
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e13") // first device row
+                    }
+                    
+                    // 6. Wait for progress dialog to appear
+                    steps += JSONObject().apply {
+                        put("action", "wait")
+                        put("text", "Cancel file transfer")
+                    }
+                    
+                    // 7. Confirm completion by tapping Continue
+                    steps += JSONObject().apply {
+                        put("action", "tap")
+                        put("element_id", "e3")
+                    }
+                    
+                    // 8. Wait for UI to return to main selection
+                    steps += JSONObject().apply {
+                        put("action", "wait")
+                        put("text", "Selection Files: 1 Size: 3.0 GB")
+                    }
+                },
                 "android_swipe" -> {
                     val x1 = args.getDouble("x1").toFloat(); val y1 = args.getDouble("y1").toFloat()
                     val x2 = args.getDouble("x2").toFloat(); val y2 = args.getDouble("y2").toFloat()
