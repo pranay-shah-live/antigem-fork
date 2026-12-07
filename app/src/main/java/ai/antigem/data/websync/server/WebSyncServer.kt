@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -36,8 +37,8 @@ import java.util.concurrent.Executors
 class WebSyncServer private constructor(context: Context) {
 
     interface SyncBridge {
-        fun buildSnapshotJson(): JSONObject
-        fun handleCommand(action: String, payload: JSONObject): CommandResult
+        suspend fun buildSnapshotJson(): JSONObject
+        suspend fun handleCommand(action: String, payload: JSONObject): CommandResult
         fun onClientConnected(client: WsClient)
         fun onClientDisconnected(client: WsClient)
         fun onClientMessage(client: WsClient, text: String)
@@ -487,7 +488,7 @@ class WebSyncServer private constructor(context: Context) {
                 writeJson(output, if (ok) 200 else 404, JSONObject().put("ok", ok))
             }
             req.method == "GET" && req.path == "/api/web-sync/snapshot" -> {
-                val snap = syncBridge?.buildSnapshotJson() ?: JSONObject().put("error", "State coordinator not ready")
+                val snap = runBlocking { syncBridge?.buildSnapshotJson() } ?: JSONObject().put("error", "State coordinator not ready")
                 writeJson(output, 200, snap)
             }
             req.method == "POST" && req.path == "/api/web-sync/cmd" -> {
@@ -498,7 +499,7 @@ class WebSyncServer private constructor(context: Context) {
                     writeJson(output, 400, JSONObject().put("error", "Missing action"))
                     return
                 }
-                val res = syncBridge?.handleCommand(action, payload)
+                val res = runBlocking { syncBridge?.handleCommand(action, payload) }
                     ?: CommandResult(false, "State coordinator not ready")
                 val outJson = JSONObject().put("ok", res.ok)
                 if (res.error != null) outJson.put("error", res.error)

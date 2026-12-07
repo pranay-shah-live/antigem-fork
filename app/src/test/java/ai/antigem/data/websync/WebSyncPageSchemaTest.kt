@@ -227,11 +227,11 @@ class WebSyncPageSchemaTest {
     }
 
     @Test
-    fun androidOnlyReturnsWarningFallbackResult() {
+    fun androidOnlyReturnsInfoFallbackResult() {
         val result = WebSyncPageSchema.androidOnly("Notification Settings", "Open Android system notification settings on your phone.")
         assertFalse(result.ok)
         assertTrue(result.androidOnlyFallback)
-        assertEquals("warning", result.level)
+        assertEquals("info", result.level)
         assertFalse(result.refreshPage)
         assertNotNull(result.message)
         assertTrue(result.message!!.contains("Notification Settings"))
@@ -256,7 +256,7 @@ class WebSyncPageSchemaTest {
         val actionRes = builder.handleActionJson("claude.cli", "install", null, null, null)
         assertFalse(actionRes.ok)
         assertTrue(actionRes.androidOnlyFallback)
-        assertEquals("warning", actionRes.level)
+        assertEquals("info", actionRes.level)
 
         val changeRes = builder.handleChangeJson("claude", "some_toggle", null, JsonPrimitive(true))
         assertFalse(changeRes.ok)

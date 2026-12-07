@@ -120,7 +120,8 @@ class WebSyncSettingsPageBuilder(
         }
 
         handlers.firstOrNull { it.supports(canonical) }?.let { handler ->
-            return handler.handleChange(canonical, itemId, rowId, value)
+            val result = handler.handleChange(canonical, itemId, rowId, value)
+            return if (result.ok && result.updatedValue == null) result.copy(updatedValue = value?.toJvmAny()) else result
         }
 
         if (isClaudePage(canonical)) {

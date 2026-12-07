@@ -2150,7 +2150,7 @@ class Phase4ToolsDevicePageHandler(
                 WebSyncPageSchema.section(
                     id = "rea_components_sec",
                     title = "Components",
-                    items = listOf(WebSyncPageSchema.listItem("rea_components", "REA Components", componentRows))
+                    items = listOf(WebSyncPageSchema.listItem("rea_components", "REA Components", componentRows, emptyText = "No REA components configured yet."))
                 ),
                 WebSyncPageSchema.section(
                     id = "rea_actions_sec",
@@ -2413,12 +2413,12 @@ class Phase4ToolsDevicePageHandler(
                 WebSyncPageSchema.section(
                     id = "android_dev_fw_sec",
                     title = "Frameworks",
-                    items = listOf(WebSyncPageSchema.listItem("android_dev_frameworks", "Frameworks", fwRows))
+                    items = listOf(WebSyncPageSchema.listItem("android_dev_frameworks", "Frameworks", fwRows, emptyText = "No frameworks detected."))
                 ),
                 WebSyncPageSchema.section(
                     id = "android_dev_comp_sec",
                     title = "Components",
-                    items = listOf(WebSyncPageSchema.listItem("android_dev_components", "SDK & Tools", compRows))
+                    items = listOf(WebSyncPageSchema.listItem("android_dev_components", "SDK & Tools", compRows, emptyText = "No SDK components detected."))
                 )
             )
         )
@@ -2952,6 +2952,7 @@ class Phase4ToolsDevicePageHandler(
                             id = "pet_store_sources",
                             label = "Sources",
                             rows = sourceRows,
+                            emptyText = "No store sources configured.",
                             addLabel = "Add Store Repository",
                             addForm = listOf(
                                 WebSyncPageSchema.formField(

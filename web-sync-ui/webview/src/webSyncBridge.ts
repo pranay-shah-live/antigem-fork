@@ -19,6 +19,24 @@ type Listener = (msg: HostToView) => void;
 type CmdAck = { ok: boolean; error?: string; data?: Record<string, any> };
 
 const UI_PREFS_KEY = 'antigem-websync-uiprefs';
+const DISMISSED_ANDROID_ONLY_KEY = 'antigem-websync-dismissed-android-only';
+
+function loadDismissedAndroidOnly(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISMISSED_ANDROID_ONLY_KEY);
+    return raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissedAndroidOnly(dismissed: Set<string>) {
+  try {
+    localStorage.setItem(DISMISSED_ANDROID_ONLY_KEY, JSON.stringify([...dismissed]));
+  } catch {
+    /* ignore */
+  }
+}
 
 function loadUiPrefs(): UiPrefs {
   try {
@@ -712,7 +730,16 @@ export class WebSyncBridge {
     if (res.data?.message) {
       const rawLevel = String(res.data.level || (ok ? 'info' : 'warning'));
       const level = rawLevel === 'info' || rawLevel === 'warning' || rawLevel === 'error' ? rawLevel : ok ? 'info' : 'warning';
-      this.emit({ type: 'toast', level, message: String(res.data.message) });
+      const message = String(res.data.message);
+      // android-only fallbacks repeat the same limitation: honor "don't show again"
+      if (res.data?.androidOnlyFallback) {
+        const dismissed = loadDismissedAndroidOnly();
+        if (!dismissed.has(message)) {
+          this.emit({ type: 'toast', level, message, dismissKey: message });
+        }
+      } else {
+        this.emit({ type: 'toast', level, message });
+      }
     } else if (!ok && res.error) {
       this.emit({ type: 'toast', level: 'error', message: String(res.error) });
     }
@@ -723,6 +750,7 @@ export class WebSyncBridge {
       rowId: msg.rowId ?? null,
       actionId: msg.actionId ?? null,
       ok,
+      value: res.data?.value ?? undefined,
       error: ok ? null : (res.error ?? (res.data?.message != null ? String(res.data.message) : null)),
     });
   }

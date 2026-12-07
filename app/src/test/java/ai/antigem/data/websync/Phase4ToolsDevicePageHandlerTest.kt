@@ -660,7 +660,7 @@ class Phase4ToolsDevicePageHandlerTest {
         )
         assertFalse(vpnConsentFallback.ok)
         assertTrue(vpnConsentFallback.androidOnlyFallback)
-        assertEquals("warning", vpnConsentFallback.level)
+        assertEquals("info", vpnConsentFallback.level)
 
         // When VPN consent already granted, capture starts cleanly
         adapter.vpnConsentNeeded = false

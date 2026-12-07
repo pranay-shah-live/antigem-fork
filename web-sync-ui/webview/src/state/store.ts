@@ -68,6 +68,8 @@ export interface Toast {
   id: number;
   level: 'info' | 'warning' | 'error' | 'success';
   message: string;
+  /** when set, the toast offers a "Don't show again" button that remembers this choice */
+  dismissKey?: string;
 }
 
 export interface AppState {
@@ -200,9 +202,9 @@ export function setUi<K extends keyof ViewUi>(key: K, value: ViewUi[K]) {
 // ------------------------------------------------------------------------------------------------ host → view
 
 let toastId = 0;
-export function showToast(message: string, level: Toast['level'] = 'info') {
+export function showToast(message: string, level: Toast['level'] = 'info', dismissKey?: string) {
   const id = ++toastId;
-  setState('toasts', (t) => [...t, { id, level, message }]);
+  setState('toasts', (t) => [...t, { id, level, message, ...(dismissKey != null ? { dismissKey } : {}) }]);
   setTimeout(() => setState('toasts', (t) => t.filter((x) => x.id !== id)), level === 'error' ? 5000 : 3000);
 }
 
@@ -314,7 +316,7 @@ function onHostMessage(msg: HostToView) {
       setState('commands', msg.agent, reconcile(msg.commands));
       break;
     case 'toast':
-      showToast(msg.message, msg.level);
+      showToast(msg.message, msg.level, msg.dismissKey);
       break;
     case 'uiPrefs':
       batch(() => {

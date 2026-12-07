@@ -153,6 +153,27 @@ export function App() {
 
 /** ChatToastBanner: bottom-centered, slides up + fades in. */
 function Toasts() {
+  const DISMISSED_KEY = 'antigem-websync-dismissed-android-only';
+  const loadDismissed = (): Set<string> => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  };
+  const saveDismissed = (dismissed: Set<string>) => {
+    try {
+      localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissed]));
+    } catch {
+      /* ignore */
+    }
+  };
+  const dismissAgain = (key: string) => {
+    const dismissed = loadDismissed();
+    dismissed.add(key);
+    saveDismissed(dismissed);
+    setState('toasts', (l) => l.filter((x) => x.dismissKey !== key));
+  };
   return (
     <div class="toasts">
       <For each={state.toasts}>
@@ -164,6 +185,11 @@ function Toasts() {
               class="toast-icon"
             />
             <span class="toast-text">{t.message}</span>
+            {t.dismissKey ? (
+              <button class="text-btn small" onClick={() => dismissAgain(t.dismissKey)}>
+                Don't show again
+              </button>
+            ) : null}
             <button class="icon-btn" style={{ width: '24px', height: '24px' }} onClick={() => setState('toasts', (l) => l.filter((x) => x.id !== t.id))}>
               <Icon name="close_o" size={16} />
             </button>

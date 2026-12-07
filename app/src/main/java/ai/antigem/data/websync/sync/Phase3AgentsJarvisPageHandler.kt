@@ -1314,7 +1314,7 @@ class Phase3AgentsJarvisPageHandler(
                         title = "Connected Accounts",
                         agent = "OPENCODE",
                         items = listOf(
-                            WebSyncPageSchema.listItem("oc_connected_list", "Your Connections", connectedRows)
+                            WebSyncPageSchema.listItem("oc_connected_list", "Your Connections", connectedRows, emptyText = "No connected accounts yet.")
                         )
                     )
                 )

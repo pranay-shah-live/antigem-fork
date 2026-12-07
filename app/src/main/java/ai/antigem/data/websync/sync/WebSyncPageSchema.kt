@@ -23,7 +23,9 @@ data class WebSyncActionResult(
     val level: String = if (ok) "info" else "error",
     val openUrl: String? = null,
     val androidOnlyFallback: Boolean = false,
-    val refreshPage: Boolean = true
+    val refreshPage: Boolean = true,
+    /** The new value after a successful change, echoed back so the UI can update it without a full page refresh. */
+    val updatedValue: Any? = null,
 )
 
 /**
@@ -60,7 +62,7 @@ interface SettingsPageHandler {
     fun supports(pageId: String): Boolean =
         pageId in supportedPages ||
             supportedPages.any { prefix ->
-                prefix.endsWith(":*") && pageId.startsWith(prefix.removeSuffix("*"))
+                prefix.endsWith(":*") && pageId.startsWith(prefix.removeSuffix(":*"))
             } ||
             (pageId.contains(':') && pageId.substringBefore(':') in supportedPages)
 
@@ -512,7 +514,7 @@ object WebSyncPageSchema {
     fun androidOnly(feature: String, detail: String): WebSyncActionResult = WebSyncActionResult(
         ok = false,
         message = "$feature is only available in the AntiGem Android app: $detail",
-        level = "warning",
+        level = "info",
         androidOnlyFallback = true,
         refreshPage = false
     )
@@ -556,4 +558,17 @@ fun Any?.toKxJsonElement(): JsonElement = when (this) {
         }
     }
     else -> JsonPrimitive(toString())
+}
+
+/** Converts a kotlinx.serialization `JsonElement` to a JVM type safe to put into an `org.json.JSONObject`. */
+fun JsonElement?.toJvmAny(): Any? = when (this) {
+    null, JsonNull -> null
+    is JsonPrimitive -> when {
+        contentOrNull != null -> contentOrNull
+        booleanOrNull != null -> booleanOrNull
+        else -> (contentOrNull ?: toString()).toDoubleOrNull() ?: toString()
+    }
+    is JsonObject -> JSONObject(toString())
+    is JsonArray -> JSONArray(toString())
+    else -> toString()
 }

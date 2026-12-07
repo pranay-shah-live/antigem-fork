@@ -1034,7 +1034,7 @@ class WebSyncSettingsIntegrationTest {
     private fun assertAndroidOnlyFallback(res: WebSyncActionResult, context: String) {
         assertFalse("Expected ok=false for Android-only fallback ($context)", res.ok)
         assertTrue("Expected androidOnlyFallback=true ($context)", res.androidOnlyFallback)
-        assertEquals("Expected level='warning' ($context)", "warning", res.level)
+        assertEquals("Expected level='info' ($context)", "info", res.level)
         assertFalse("Expected refreshPage=false ($context)", res.refreshPage)
         val msg = res.message.orEmpty()
         assertTrue(

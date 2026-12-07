@@ -1176,8 +1176,8 @@ export type HostToView =
   | { type: 'commands'; agent: AgentKind; commands: SlashCommandView[] }
   /** A settings page (answer to requestSettings, and again whenever its values change while open). */
   | { type: 'settings'; page: SettingsPage }
-  /** A settingAction / settingChange finished (buttons show "Working…" until then). */
-  | { type: 'settingDone'; page: string; id: string; rowId?: string | null; actionId?: string | null; ok: boolean; error?: string | null }
+  /** A settingAction / settingChange finished (buttons show "Working…" until then). `value` is the new value echoed by the host. */
+  | { type: 'settingDone'; page: string; id: string; rowId?: string | null; actionId?: string | null; ok: boolean; value?: unknown; error?: string | null }
   /** Shared view preferences (theme…), on init and whenever they change. */
   | { type: 'uiPrefs'; prefs: UiPrefs }
   /** Answer to requestProjects. */

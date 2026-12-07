@@ -253,7 +253,7 @@ class Phase1InfoPageHandlerTest {
         val downloadsRes = handler.handleAction("ABOUT", "view_downloads", null, null, null)
         assertFalse(downloadsRes.ok)
         assertTrue(downloadsRes.androidOnlyFallback)
-        assertEquals("warning", downloadsRes.level)
+        assertEquals("info", downloadsRes.level)
 
         // open_github
         val githubRes = handler.handleAction("ABOUT", "open_github", null, null, null)
@@ -387,7 +387,7 @@ class Phase1InfoPageHandlerTest {
         val openInspector = handler.handleAction("DIAGNOSTICS", "open_network_inspector", null, null, null)
         assertFalse(openInspector.ok)
         assertTrue(openInspector.androidOnlyFallback)
-        assertEquals("warning", openInspector.level)
+        assertEquals("info", openInspector.level)
 
         val refreshRes = handler.handleAction("DIAGNOSTICS", "refresh_diag", null, null, null)
         assertTrue(refreshRes.ok)
@@ -496,7 +496,7 @@ class Phase1InfoPageHandlerTest {
         val shareRes = handler.handleAction("TROUBLESHOOT", "share_report", null, null, null)
         assertFalse(shareRes.ok)
         assertTrue(shareRes.androidOnlyFallback)
-        assertEquals("warning", shareRes.level)
+        assertEquals("info", shareRes.level)
 
         val clearRes = handler.handleAction("TROUBLESHOOT", "clear_cache", null, null, null)
         assertTrue(clearRes.ok)

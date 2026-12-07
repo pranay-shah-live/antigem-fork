@@ -13,8 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -71,21 +69,6 @@ class WebSyncCommandRouter(
         }
     }
 
-    fun dispatch(action: String, payload: JSONObject): WebSyncServer.CommandResult {
-        if (action == "settings_get_page" || action == "settings_action" || action == "settings_change") {
-            return runCatching {
-                runBlocking(Dispatchers.IO) {
-                    withTimeout(60_000L) {
-                        dispatchSuspend(action, payload)
-                    }
-                }
-            }.getOrElse { e ->
-                WebSyncServer.CommandResult(false, e.message ?: "Settings command failed")
-            }
-        }
-        return dispatchSync(action, payload)
-    }
-
     private fun JSONObject.optNonBlankString(key: String): String? =
         if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
 
@@ -100,6 +83,7 @@ class WebSyncCommandRouter(
             put("level", result.level)
             if (result.openUrl != null) put("openUrl", result.openUrl)
             if (result.androidOnlyFallback) put("androidOnlyFallback", true)
+            result.updatedValue?.let { put("value", it) }
         }
         val error = if (!result.ok) result.message ?: "Action failed" else null
         return WebSyncServer.CommandResult(ok = result.ok, error = error, data = data)

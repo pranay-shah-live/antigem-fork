@@ -58,6 +58,8 @@ host.onMessage((m) => {
       if (busy[exact]) setBusy(exact, undefined!);
       // an answer without the row / action ends every action of that item
       else for (const k of Object.keys(busy)) if (k.startsWith(`${m.page}|${m.id}|`)) setBusy(k, undefined!);
+      // the host echoed the new value: apply it so the UI reflects it without waiting for a full page re-fetch
+      if (m.ok && m.value != null) patchSettingValue(m.page, m.id, m.value);
     });
   }
 });
@@ -120,6 +122,16 @@ function patchItem(pageId: string, itemId: string, fn: (item: SettingItem) => vo
       for (const s of p.sections) for (const it of s.items) if (it.id === itemId) fn(it);
     }),
   );
+}
+
+/** Apply a value echoed back by the host after a setting change (mirrors changeSetting's coercion). */
+function patchSettingValue(pageId: string, itemId: string, value: unknown) {
+  patchItem(pageId, itemId, (it) => {
+    if (it.kind === 'toggle') it.value = !!value;
+    else if (it.kind === 'select' || it.kind === 'text') it.value = String(value);
+    else if (it.kind === 'checklist' && Array.isArray(value)) it.values = value.map(String);
+    else it.value = value;
+  });
 }
 
 /** An edit: shown at once, sent to the host (which answers with the page again). */

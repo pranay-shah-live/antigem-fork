@@ -184,7 +184,7 @@ class WebSyncStateCoordinator(
         messageDebounceJob = null
     }
 
-    override fun buildSnapshotJson(): JSONObject {
+    override suspend fun buildSnapshotJson(): JSONObject {
         val vm = viewModel
         val seq = seqCounter.get()
         return JSONObject().apply {
@@ -235,12 +235,12 @@ class WebSyncStateCoordinator(
                 }
             })
             put("activeTabPath", IdeDaemonManager.activeTabPath.value ?: JSONObject.NULL)
-            put("settings", kotlinx.coroutines.runBlocking { settingsRegistry.exportAllJson() })
+            put("settings", settingsRegistry.exportAllJson())
         }
     }
 
-    override fun handleCommand(action: String, payload: JSONObject): WebSyncServer.CommandResult =
-        commandRouter.dispatch(action, payload)
+    override suspend fun handleCommand(action: String, payload: JSONObject): WebSyncServer.CommandResult =
+        commandRouter.dispatchSuspend(action, payload)
 
     override fun onClientConnected(client: WebSyncServer.WsClient) {
         val helloAck = JSONObject().apply {

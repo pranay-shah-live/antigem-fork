@@ -2,7 +2,7 @@ package ai.antigem.data.websync.sync
 
 import android.content.Context
 import ai.antigem.data.preferences.AuthPreferences
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,7 +39,7 @@ class WebSyncSettingsRegistry(context: Context) {
             description = "Follow system or force Dark / Light theme",
             type = SettingType.ENUM,
             options = listOf("SYSTEM", "DARK", "LIGHT"),
-            read = { it.themeMode.first() },
+            read = { it.themeMode.firstOrNull() ?: "SYSTEM" },
             write = { prefs, v ->
                 val s = v.toString().uppercase()
                 if (s in listOf("SYSTEM", "DARK", "LIGHT")) { prefs.saveThemeMode(s); true } else false
@@ -52,7 +52,7 @@ class WebSyncSettingsRegistry(context: Context) {
             description = "Scale factor for chat message text",
             type = SettingType.NUMBER,
             min = 0.75, max = 1.6, step = 0.05,
-            read = { it.chatFontScale.first().toDouble() },
+            read = { it.chatFontScale.firstOrNull()?.toDouble() ?: 1.0 },
             write = { prefs, v ->
                 val f = v.toString().toFloatOrNull()?.coerceIn(0.75f, 1.6f) ?: return@SettingDescriptor false
                 prefs.saveChatFontScale(f)
@@ -65,7 +65,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Working Animation",
             description = "Show animated spinner while agents are thinking",
             type = SettingType.BOOLEAN,
-            read = { it.workingAnimationEnabled.first() },
+            read = { it.workingAnimationEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.saveWorkingAnimationEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -74,7 +74,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Chat Dividers",
             description = "Show subtle dividers between messages",
             type = SettingType.BOOLEAN,
-            read = { it.chatDividersEnabled.first() },
+            read = { it.chatDividersEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.saveChatDividersEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -83,7 +83,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Group Chats by Workspace",
             description = "Group sidebar conversations by project folder",
             type = SettingType.BOOLEAN,
-            read = { it.groupChatsByWorkspace.first() },
+            read = { it.groupChatsByWorkspace.firstOrNull() ?: false },
             write = { prefs, v -> prefs.saveGroupChatsByWorkspace(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -92,7 +92,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Group Agent Steps",
             description = "Collapse intermediate tool steps into step pills",
             type = SettingType.BOOLEAN,
-            read = { it.groupAgentSteps.first() },
+            read = { it.groupAgentSteps.firstOrNull() ?: true },
             write = { prefs, v -> prefs.saveGroupAgentSteps(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -101,7 +101,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Show Message Stats",
             description = "Display token usage and latency below assistant replies",
             type = SettingType.BOOLEAN,
-            read = { it.showMessageStats.first() },
+            read = { it.showMessageStats.firstOrNull() ?: false },
             write = { prefs, v -> prefs.saveShowMessageStats(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -113,7 +113,7 @@ class WebSyncSettingsRegistry(context: Context) {
             options = listOf("OFF", "AUTO", "EAGER"),
             read = { prefs ->
                 // the daemon stores CASCADE_COMMANDS_AUTO_EXECUTION_*; the web UI shows the short token
-                val raw = prefs.commandAutoExecutionPolicy.first()
+                val raw = prefs.commandAutoExecutionPolicy.firstOrNull() ?: ""
                 listOf("OFF", "AUTO", "EAGER").firstOrNull { raw.endsWith("_$it", ignoreCase = true) } ?: "OFF"
             },
             write = { prefs, v ->
@@ -130,7 +130,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Command Sandbox",
             description = "Run agent commands inside sandboxed constraints",
             type = SettingType.BOOLEAN,
-            read = { it.commandSandboxEnabled.first() },
+            read = { it.commandSandboxEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setCommandSandboxEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -139,7 +139,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Approve File Edits",
             description = "Require confirmation before agents edit files",
             type = SettingType.BOOLEAN,
-            read = { it.requireApprovalForFileEdits.first() },
+            read = { it.requireApprovalForFileEdits.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setRequireApprovalForFileEdits(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -148,7 +148,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Terminal Tool",
             description = "Allow agents to run terminal commands",
             type = SettingType.BOOLEAN,
-            read = { it.isTerminalToolEnabled.first() },
+            read = { it.isTerminalToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setTerminalToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -157,7 +157,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "File Tool",
             description = "Allow agents to read and modify workspace files",
             type = SettingType.BOOLEAN,
-            read = { it.isFileToolEnabled.first() },
+            read = { it.isFileToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setFileToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -166,7 +166,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Web Search Tool",
             description = "Allow agents to search the web",
             type = SettingType.BOOLEAN,
-            read = { it.isWebSearchToolEnabled.first() },
+            read = { it.isWebSearchToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setWebSearchToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -175,7 +175,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Web Reader Tool",
             description = "Allow agents to fetch and read web pages",
             type = SettingType.BOOLEAN,
-            read = { it.isWebReaderToolEnabled.first() },
+            read = { it.isWebReaderToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setWebReaderToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -184,7 +184,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Choices Questionnaire Tool",
             description = "Allow agents to ask structured multiple-choice questions",
             type = SettingType.BOOLEAN,
-            read = { it.isChoicesToolEnabled.first() },
+            read = { it.isChoicesToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setChoicesToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -193,7 +193,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Math Tool",
             description = "Allow agents to evaluate math expressions",
             type = SettingType.BOOLEAN,
-            read = { it.isMathToolEnabled.first() },
+            read = { it.isMathToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setMathToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -202,7 +202,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Interactive UI Tool",
             description = "Allow agents to render interactive HTML widgets",
             type = SettingType.BOOLEAN,
-            read = { it.isInteractiveUiToolEnabled.first() },
+            read = { it.isInteractiveUiToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setInteractiveUiToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -211,7 +211,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Automation Tool",
             description = "Allow agents to run Android automation actions",
             type = SettingType.BOOLEAN,
-            read = { it.isAutomationToolEnabled.first() },
+            read = { it.isAutomationToolEnabled.firstOrNull() ?: true },
             write = { prefs, v -> prefs.setAutomationToolEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -222,7 +222,7 @@ class WebSyncSettingsRegistry(context: Context) {
             type = SettingType.ENUM,
             options = listOf("ONCE", "SESSION", "PROJECT", "ALWAYS"),
             read = { prefs ->
-                val raw = prefs.defaultApprovalScope.first()
+                val raw = prefs.defaultApprovalScope.firstOrNull() ?: ""
                 when {
                     raw.endsWith("_CONVERSATION", ignoreCase = true) -> "SESSION"
                     raw.endsWith("_PROJECT", ignoreCase = true) -> "PROJECT"
@@ -250,7 +250,7 @@ class WebSyncSettingsRegistry(context: Context) {
             min = 4096.0,
             max = 1000000.0,
             step = 4096.0,
-            read = { it.contextWindowLimit.first() },
+            read = { it.contextWindowLimit.firstOrNull() ?: 4096 },
             write = { prefs, v ->
                 val num = ((v as? Number)?.toInt() ?: v.toString().toIntOrNull())?.coerceIn(4096, 1000000)
                     ?: return@SettingDescriptor false
@@ -263,7 +263,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Gemmy Pet",
             description = "Show the interactive Gemmy companion in the UI",
             type = SettingType.BOOLEAN,
-            read = { it.isGemmyEnabled.first() },
+            read = { it.isGemmyEnabled.firstOrNull() ?: false },
             write = { prefs, v -> prefs.setGemmyEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -272,7 +272,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Use SSH Terminal",
             description = "Route terminal commands over SSH instead of local shell",
             type = SettingType.BOOLEAN,
-            read = { it.useSshTerminal.first() },
+            read = { it.useSshTerminal.firstOrNull() ?: false },
             write = { prefs, v -> prefs.setUseSshTerminal(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -281,7 +281,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Local Tools",
             description = "Enable on-device local tools and binaries",
             type = SettingType.BOOLEAN,
-            read = { it.isLocalToolsEnabled.first() },
+            read = { it.isLocalToolsEnabled.firstOrNull() ?: false },
             write = { prefs, v -> prefs.setLocalToolsEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -290,7 +290,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Terminal Launcher",
             description = "Show quick terminal launcher in the app",
             type = SettingType.BOOLEAN,
-            read = { it.isTerminalLauncherEnabled.first() },
+            read = { it.isTerminalLauncherEnabled.firstOrNull() ?: false },
             write = { prefs, v -> prefs.setTerminalLauncherEnabled(asBool(v)); true }
         ),
         SettingDescriptor(
@@ -300,7 +300,7 @@ class WebSyncSettingsRegistry(context: Context) {
             description = "Visual style of the quick terminal launcher",
             type = SettingType.ENUM,
             options = listOf("FLOATING", "DOCKED", "MINIMAL"),
-            read = { it.terminalLauncherStyle.first() },
+            read = { it.terminalLauncherStyle.firstOrNull() ?: "FLOATING" },
             write = { prefs, v -> prefs.setTerminalLauncherStyle(v.toString()); true }
         ),
         SettingDescriptor(
@@ -309,7 +309,7 @@ class WebSyncSettingsRegistry(context: Context) {
             title = "Developer Mode",
             description = "Show raw payloads, telemetry, and diagnostics",
             type = SettingType.BOOLEAN,
-            read = { it.isDevModeEnabled.first() },
+            read = { it.isDevModeEnabled.firstOrNull() ?: false },
             write = { prefs, v -> prefs.setDevModeEnabled(asBool(v)); true }
         )
     )
