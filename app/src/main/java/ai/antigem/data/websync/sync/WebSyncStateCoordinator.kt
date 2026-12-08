@@ -67,12 +67,6 @@ class WebSyncStateCoordinator(
                 }
             }
             launch {
-                viewModel.currentConversation.collectLatest { conv ->
-                    val obj = conv?.let { JSONObject(json.encodeToString(it)) } ?: JSONObject.NULL
-                    broadcastEvent("current_conversation", JSONObject().put("currentConversation", obj))
-                }
-            }
-            launch {
                 viewModel.messages.collectLatest { msgs ->
                     // Batch rapid streaming updates (~40 ms)
                     messageDebounceJob?.cancel()
@@ -196,7 +190,6 @@ class WebSyncStateCoordinator(
             put("enabledAgents", JSONArray(vm.enabledAgents.value.map { it.name }))
             put("conversations", JSONArray(json.encodeToString(vm.allConversations.value)))
             put("pinnedIds", JSONArray(PinnedChats.ids.value.toList()))
-            put("currentConversation", vm.currentConversation.value?.let { JSONObject(json.encodeToString(it)) } ?: JSONObject.NULL)
             put("messages", JSONArray(json.encodeToString(vm.messages.value)))
             put("isStreaming", vm.isStreaming.value)
             put("isLoadingConversation", vm.isLoadingConversation.value)
