@@ -389,28 +389,44 @@ class WebSyncServer private constructor(context: Context) {
         val writeLock = Any()
         completeWsHandshake(output, writeLock, wsKey)
 
-        val client = WsClient(session.sessionId, socket, output, writeLock)
-        activeClients[client] = true
-        refreshOnlineCounts()
-        syncBridge?.onClientConnected(client)
+        var client: WsClient? = null
 
         try {
             while (!socket.isClosed) {
                 val frame = WebSyncWsCodec.readMessage(input) { pong ->
                     runCatching { WebSyncWsCodec.writeFrame(output, writeLock, WebSyncWsCodec.OPCODE_PONG, pong) }
                 } ?: break
+
                 if (frame.opcode == WebSyncWsCodec.OPCODE_CLOSE) break
-                if (frame.opcode == WebSyncWsCodec.OPCODE_TEXT) {
+
+                // Register client only after successful websocket handshake
+                if (client == null && frame.opcode == WebSyncWsCodec.OPCODE_TEXT) {
                     val text = String(frame.payload, Charsets.UTF_8)
-                    syncBridge?.onClientMessage(client, text)
+                    if (text.startsWith("{\"type\":\"hello\"}")) {
+                        client = WsClient(session.sessionId, socket, output, writeLock)
+                        activeClients[client] = true
+                        refreshOnlineCounts()
+                        syncBridge?.onClientConnected(client)
+                    } else {
+                        // Invalid initial message, drop connection
+                        break
+                    }
+                }
+
+                if (client != null && frame.opcode == WebSyncWsCodec.OPCODE_TEXT) {
+                    val text = String(frame.payload, Charsets.UTF_8)
+                    syncBridge?.onClientMessage(client!!, text)
                 }
             }
         } catch (_: Exception) {
         } finally {
-            activeClients.remove(client)
-            refreshOnlineCounts()
-            syncBridge?.onClientDisconnected(client)
-            client.close()
+            client?.let {
+                if (activeClients.remove(it)) {
+                    refreshOnlineCounts()
+                }
+                syncBridge?.onClientDisconnected(it)
+                try { it.close() } catch (_: Exception) {}
+            }
         }
     }
 
