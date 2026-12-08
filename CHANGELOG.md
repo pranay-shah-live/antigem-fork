@@ -7,6 +7,19 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## F2.0.8-beta.7 (beta)
+
+1. Web Sync security: a browser is only counted as connected after it sends the app's hello message; a connection that starts with anything else is dropped right away
+2. Web Sync: oversized WebSocket frames are rejected (64 MB limit), so a bad client can't fill the app's memory
+3. The browser automation port is now the same in debug and release builds (8767), and the local bridge's MCP port is written back into every harness config (Claude Code, OpenCode, Codex, DeepSeek) on startup
+4. Text selection in chats works across messages again: long-press a word, drag the handles, then Copy or Select all; the chat header menu is also back after the merge
+5. New android_send_file tool: agents can send a file through LocalSend to a chosen device and confirm the transfer automatically
+6. TalkBack: numbered and task list items are read as one item, and switches, checkboxes and radio rows take one stop each
+7. Shizuku support now uses the upstream implementation: it detects a running Shizuku service instead of the installed app, so FolkPatch-style Shizuku forks work
+8. Web Sync fixes: no duplicate prompts in the browser UI, JSON values read correctly through the bridge, and bridge tests no longer fail on optional fields
+9. Updater: the build branch is found even when Gradle runs with configuration cache
+10. Debug builds no longer run on every push: the Debug APK workflow now starts only by hand
+
 ## F2.0.8-beta.6 (beta) · 2026-12-07
 
 1. Merged the latest standalone branch into the test build: command router, Web Sync phase 4, and the latest Network Interceptor updates
