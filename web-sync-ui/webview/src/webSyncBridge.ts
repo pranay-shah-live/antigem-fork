@@ -321,12 +321,7 @@ export class WebSyncBridge {
           this.emit({ type: 'conversations', conversations: this.conversations });
           break;
         case 'current_conversation':
-          this.currentConversation = p.currentConversation || null;
-          if (this.currentConversation?.agent) {
-            this.activeAgent = toAgentKind(this.currentConversation.agent);
-          }
-          this.emitModels();
-          this.emitChat();
+          // Focus is device-local; ignore remote focus changes to keep independent open chats.
           break;
         case 'messages':
           this.messages = Array.isArray(p.messages) ? p.messages : [];
