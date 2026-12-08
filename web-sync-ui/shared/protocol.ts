@@ -1154,6 +1154,11 @@ export type CrewActionKind =
   | 'tourDone';
 
 export type HostToView =
+  /**
+   * The browser's own WebSocket link to the phone (Web Sync in a desktop browser only): 'disconnected' means the
+   * gateway is gone (Web Sync switched off, or the app was killed) and the bridge is retrying.
+   */
+  | { type: 'connection'; state: 'connecting' | 'connected' | 'disconnected' }
   | {
       type: 'init';
       viewKind: 'sidebar' | 'panel' | 'browser';

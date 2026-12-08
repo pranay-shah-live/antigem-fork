@@ -75,6 +75,8 @@ export interface Toast {
 export interface AppState {
   initialized: boolean;
   viewKind: 'sidebar' | 'panel' | 'browser';
+  /** The browser's link to the phone itself (Web Sync); null until the bridge reports one. */
+  connection: 'connecting' | 'connected' | 'disconnected' | null;
   workspaceFolders: WorkspaceFolder[];
   /** Project of the next new chat (file:// URI). */
   workspaceUri: string | null;
@@ -127,6 +129,7 @@ const saved = host.getState<{ ui?: Partial<ViewUi> }>();
 export const [state, setState] = createStore<AppState>({
   initialized: false,
   viewKind: 'sidebar',
+  connection: null,
   workspaceFolders: [],
   workspaceUri: null,
   defaultAgent: 'AGY',
@@ -274,6 +277,9 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
 
 function onHostMessage(msg: HostToView) {
   switch (msg.type) {
+    case 'connection':
+      setState('connection', msg.state);
+      break;
     case 'init':
       batch(() => {
         setState({

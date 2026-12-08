@@ -11,6 +11,7 @@ import { SettingsScreen } from './components/Settings';
 import { ThemeQuickPanel } from './components/Themes';
 import { ProjectPicker } from './components/ProjectPicker';
 import { ConnectionBanner } from './components/ConnectionBanner';
+import { ServerConnectionBanner } from './components/ServerConnectionBanner';
 import { ArtifactsDrawer } from './components/Artifacts';
 import { ControlsStrip } from './components/ControlsStrip';
 import { ImageViewerHost } from './components/Media';
@@ -98,6 +99,8 @@ export function App() {
         <WallpaperLayer />
         <TopBar onMenu={() => setDrawerOpen(true)} />
         <main class="column">
+          {/* the link to the phone itself is down (Web Sync off / app killed) */}
+          <ServerConnectionBanner />
           {/* a crew bot's DM: the bot's face, role and access */}
           <CrewChatHeader />
           <div class="feed-area">

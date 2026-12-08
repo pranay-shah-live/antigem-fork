@@ -99,6 +99,7 @@ export class WebSyncBridge {
   private lastSeq = 0;
   private started = false;
   private csrfToken = '';
+  private connectionState: 'connecting' | 'connected' | 'disconnected' = 'disconnected';
 
   // Cached snapshot state for incremental event merges & settings synthesis
   private activeAgent: AgentKind = 'AGY';
@@ -147,12 +148,15 @@ export class WebSyncBridge {
     if (this.started && this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
+    // Only the first attempt shows "connecting": retries after a drop stay "disconnected" until they succeed.
+    if (!this.started) this.setConnectionState('connecting');
     this.started = true;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws/web-sync`);
     this.ws = ws;
 
     ws.onopen = () => {
+      if (this.ws === ws) this.setConnectionState('connected');
       ws.send(JSON.stringify({ type: 'hello', lastSeq: this.lastSeq }));
       if (this.pingTimer) clearInterval(this.pingTimer);
       this.pingTimer = window.setInterval(() => {
@@ -175,6 +179,7 @@ export class WebSyncBridge {
       if (this.ws === ws) {
         this.ws = null;
         this.clearPendingCmds('WebSocket closed');
+        this.setConnectionState('disconnected');
       }
       if (this.pingTimer) {
         clearInterval(this.pingTimer);
@@ -189,6 +194,7 @@ export class WebSyncBridge {
   disconnect() {
     this.started = false;
     this.clearPendingCmds('Disconnected');
+    this.setConnectionState('disconnected');
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -199,6 +205,12 @@ export class WebSyncBridge {
     }
     this.ws?.close();
     this.ws = null;
+  }
+
+  private setConnectionState(next: 'connecting' | 'connected' | 'disconnected') {
+    if (this.connectionState === next) return;
+    this.connectionState = next;
+    this.emit({ type: 'connection', state: next });
   }
 
   private clearPendingCmds(reason: string) {

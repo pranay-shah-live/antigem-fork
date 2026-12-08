@@ -646,6 +646,30 @@ test('all web-sync-ui frontend agent and jarvis alias pageIds pass through setti
   bridge.disconnect();
 });
 
+test('connection state reaches the view and flips to disconnected when the phone closes the socket', () => {
+  resetHarness();
+  const bridge = new WebSyncBridge();
+  const emitted = [];
+  bridge.onMessage((m) => emitted.push(m));
+  const states = () => emitted.filter((m) => m.type === 'connection').map((m) => m.state);
+
+  bridge.connect();
+  const ws = MockWebSocket.instances[MockWebSocket.instances.length - 1];
+  assert.deepEqual(states(), ['connecting']);
+
+  ws.simulateOpen();
+  assert.deepEqual(states(), ['connecting', 'connected']);
+
+  // Web Sync was stopped on the phone (or the app was killed): the gateway closes the socket
+  ws.close();
+  assert.deepEqual(states(), ['connecting', 'connected', 'disconnected']);
+
+  // retries must not flip the banner back to "connecting" on every attempt
+  assert.equal(MockWebSocket.instances.length, 1);
+
+  bridge.disconnect();
+});
+
 test('HTTP fallback network failure or invalid JSON emits error toast and settingDone(ok: false)', async () => {
   resetHarness();
   const bridge = new WebSyncBridge();
