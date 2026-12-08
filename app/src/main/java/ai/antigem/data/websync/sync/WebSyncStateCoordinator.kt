@@ -244,7 +244,14 @@ class WebSyncStateCoordinator(
         }
         client.sendText(helloAck.toString())
         scope.launch {
-            client.sendText(buildSnapshotJson().toString())
+            val snap = runCatching { buildSnapshotJson() }.getOrDefault(
+                JSONObject().apply {
+                    put("type", "snapshot")
+                    put("seq", seqCounter.get())
+                    put("conversationError", "Snapshot build failed")
+                }
+            )
+            client.sendText(snap.toString())
         }
     }
 
@@ -263,7 +270,14 @@ class WebSyncStateCoordinator(
                     replayed.forEach { client.sendText(it) }
                 } else {
                     scope.launch {
-                        client.sendText(buildSnapshotJson().toString())
+                        val snap = runCatching { buildSnapshotJson() }.getOrDefault(
+                            JSONObject().apply {
+                                put("type", "snapshot")
+                                put("seq", seqCounter.get())
+                                put("conversationError", "Snapshot build failed")
+                            }
+                        )
+                        client.sendText(snap.toString())
                     }
                 }
             }
