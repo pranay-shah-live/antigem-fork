@@ -566,7 +566,9 @@ object AndroidAutomation {
                         put("action", "wait")
                         put("text", "Selection Files: 1 Size: 3.0 GB")
                     }
-                },
+                    // run the LocalSend steps built above
+                    runSteps(context, svc, JSONObject().put("steps", JSONArray(steps)), t, shell)
+                }
                 "android_send_via_localsend" -> {
                     val filePath = args.getString("filePath")
                     val deviceName = args.optString("deviceName")
@@ -626,7 +628,9 @@ object AndroidAutomation {
                         put("action", "wait")
                         put("text", "Selection Files: 1 Size: 3.0 GB")
                     }
-                },
+                    // run the LocalSend steps built above
+                    runSteps(context, svc, JSONObject().put("steps", JSONArray(steps)), t, shell)
+                }
                 "android_swipe" -> {
                     val x1 = args.getDouble("x1").toFloat(); val y1 = args.getDouble("y1").toFloat()
                     val x2 = args.getDouble("x2").toFloat(); val y2 = args.getDouble("y2").toFloat()

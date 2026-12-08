@@ -421,7 +421,7 @@ class WebSyncServer private constructor(context: Context) {
         } catch (_: Exception) {
         } finally {
             client?.let {
-                if (activeClients.remove(it)) {
+                if (activeClients.remove(it) == true) {
                     refreshOnlineCounts()
                 }
                 syncBridge?.onClientDisconnected(it)

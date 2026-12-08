@@ -15,6 +15,7 @@ object WebSyncWsCodec {
 
     private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
     const val MAX_FRAME_BYTES = 16 * 1024 * 1024
+    private const val FRAGMENT_SIZE_LIMIT = 64 * 1024 * 1024
 
     const val OPCODE_CONT = 0x0
     const val OPCODE_TEXT = 0x1
@@ -51,7 +52,6 @@ object WebSyncWsCodec {
                     }
                 }
                 OPCODE_TEXT, OPCODE_BINARY -> {
-                    const val FRAGMENT_SIZE_LIMIT = 64 * 1024 * 1024
                     if (raw.fin && buffer.size() == 0) return raw
                     if (raw.payload.size > FRAGMENT_SIZE_LIMIT) {
                         throw IllegalStateException("Fragment size exceeds max: ${raw.payload.size}")
