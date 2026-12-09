@@ -1,6 +1,11 @@
 
 ## For every AI agent (all models)
 
+> **This branch (`backup`) is Antigem Lite.** It builds a separate app with applicationId `antigem.lt`,
+> installed beside the full app (`antigem.ai`). The package-ID lock and the protected-feature list below describe
+> the full app on the other branches: do not restore removed features or the `antigem.ai` ID here.
+> See `docs/antigem-lite.md`.
+
 ### Settings search: tag every new Settings row
 Settings has a search (`app/src/main/java/ai/antigem/ui/settings/search/`). Pages are found automatically (the
 `SettingsSection` enum and the agents' sub-page enums); a single row is found only when it is tagged.

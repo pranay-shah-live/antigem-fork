@@ -2,9 +2,12 @@
 
 <img src="docs/readme/icon.svg" alt="AntiGem app icon" width="112">
 
-# AntiGem
+# Antigem Lite
 
 *A gem that defies gravity. A full coding environment, light enough to carry in your pocket.*
+
+> This branch builds **Antigem Lite** (`antigem.lt`), a smaller app that installs beside the full
+> AntiGem (`antigem.ai`). See [docs/antigem-lite.md](docs/antigem-lite.md) for what it keeps.
 
 **An AI coding workspace for Android: Antigravity, Claude Code, OpenCode and Codex agents, a real Linux terminal, a code editor and a browser the agent can control, all in one app.**
 
@@ -211,16 +214,6 @@ Each one is a one-tap preset in **Settings → MCP Servers**, for every agent.
 - Multiple sessions, themes, font sizes, quick keys and text selection.
 - Background service for long-running builds, servers and scripts.
 - **ADB Connect**: connects the terminal's `adb` to the same phone over Wireless debugging, with pairing from a notification and automatic reconnects.
-- **Linux desktop (X11)**: run an XFCE or LXQt desktop and Linux GUI apps through Termux:X11, set up from **Settings → Termux Support → X11 Desktop**. See [X11 desktop](#x11-desktop).
-
-### Ubuntu chroot (rooted phones)
-On a rooted phone (Magisk, KernelSU or APatch), the agents and the terminal can run in a **real Ubuntu** instead of the built-in environment: `apt`, `glibc` and `sudo`, at full speed, with no proot.
-- **One setup page:** official Ubuntu 24.04, 26.04 or 22.04 (checksum checked), AntiGem's prebuilt image, a URL or a file; where it is installed, its user, phone storage, USB drives, shared folders and packages.
-- **Switch any time** between **AntiGem**, **Ubuntu chroot** and **your server** in **Settings → Where agents run**. Both phone environments can be installed side by side.
-- **Its own page:** start and stop, live mounts, disk use, packages, backup and restore, and a safe delete that never touches your files.
-- **Safe by default:** its mounts live in a private namespace, so nothing outside the chroot can reach your files through it. USB drives plugged in later still show up, and fastboot / adb over OTG work.
-- **Root inside the chroot is root of the phone**, so read the risks first. Full guide: **[docs/chroot.md](docs/chroot.md)**.
-
 ### Code editor and Git
 - Syntax highlighting for Python, Go, Kotlin, Java, JS/TS, Rust, C/C++, HTML/CSS, JSON, YAML, Markdown and more.
 - Tabs, line numbers, find and replace, undo and redo, auto-indent and a file explorer.

@@ -18,7 +18,6 @@ the phone; then it moves to this design.
 | [04-tasks.md](04-tasks.md) | The one way to hand out work: tasks, reports, review, routines |
 | [05-growth.md](05-growth.md) | Memory, relationships and personality over time: feedback in the next turn, lessons, Undo |
 | [06-notifications.md](06-notifications.md) | What reaches the user and how loudly: levels, rules, batching, quiet hours |
-| [07-pets.md](07-pets.md) | Pets as member faces, the floating pet as the team's quiet messenger, the office strip |
 | [08-ui.md](08-ui.md) | Every screen |
 | [09-safety.md](09-safety.md) | Access levels, approvals, provenance, loop guards, budgets, privacy |
 | [10-storage-and-tools.md](10-storage-and-tools.md) | Files, `teams.db`, the 7 `team_mcp` tools, code layout, bridge changes, export |

@@ -27,10 +27,9 @@ def kotlin_text():
             for name in files:
                 if name.endswith(".kt"):
                     path = os.path.join(folder, name)
-                    text = open(path, encoding="utf-8", errors="ignore").read()
-                    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-                    text = re.sub(r"//[^\n]*", "", text)
-                    yield path, text
+                    # Raw text on purpose: a comment-stripping regex can swallow real code
+                    # (a /* inside a string), which would remove a key that is still used.
+                    yield path, open(path, encoding="utf-8", errors="ignore").read()
 
 
 def main():
