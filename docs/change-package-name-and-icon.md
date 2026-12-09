@@ -4,8 +4,8 @@ This guide is for people who build AntiGem under their **own package name** (app
 Most people who tried it got an app that starts but whose terminal, `pkg`/`apt` and agents are broken. This happens
 because of how AntiGem runs Termux packages. Read section 1 first. Everything else is a checklist.
 
-Only the main app is covered. AntiGem's Termux:API and Termux:X11 companion apps (`<package>.api`, `<package>.x11`) are
-separate projects. If you want them for your package name, you have to work them out yourself.
+Only the main app is covered. AntiGem's Termux:API companion app (`<package>.api`) is a separate project. If you want it
+for your package name, you have to work it out yourself.
 
 ---
 
@@ -266,10 +266,7 @@ Your app has its own package name, so it installs as a separate app. Two things 
   | the old `com.termux` build | 1234 | 1235 | 8765 |
 
   If your build uses the same ports as an AntiGem that is installed and running, they block each other. Pick unused
-  numbers, for example 1250/1251/8770 for release and 1252/1253/8771 for debug. The Ubuntu chroot uses the bridge and
-  hub ports + 100 (`CHROOT_PORT_OFFSET` in `AuthPreferences.kt`), so those must be free too.
-- **The Ubuntu chroot folder (rooted phones only).** Both apps use `/data/local/antigem` (`BASE_DIR` in
-  `app/src/main/java/ai/antigem/data/local/chroot/ChrootManager.kt`). If both apps use the chroot, change it.
+  numbers, for example 1250/1251/8770 for release and 1252/1253/8771 for debug.
 
 ---
 
@@ -281,7 +278,7 @@ None of these break your build. Change them when you publish your own app:
 |---|---|---|
 | In-app updater | `DEFAULT_VERSION_URL` in `app/src/main/java/ai/antigem/data/updater/AppUpdateManager.kt`, and the APK URL in the same file | It reads AntiGem's `version.json` and offers **AntiGem's** APKs. Those have another package name and install as a second app. Point it to your own `version.json` and releases, or turn off update checks. |
 | "Report a crash" link | `ISSUES_URL` in `app/src/main/java/ai/antigem/crash/CrashActivity.kt` | Crash reports would go to AntiGem's issue tracker. |
-| About and GitHub links | `SettingsDialog.kt`, `AppUpdateDialog.kt`, `ChrootBuildScreen.kt` (search for `github.com/antigem`) | They open AntiGem's pages. |
+| About and GitHub links | `SettingsDialog.kt`, `AppUpdateDialog.kt` (search for `github.com/antigem`) | They open AntiGem's pages. |
 | Bundled helper scripts | `app/src/main/assets/bin/` (`backup_*`, `restore_*`, `git_clone`) | Their first line is `#!/data/data/ai.antigem/files/usr/bin/bash`. The app runs them through bash, so they work. You only need to change this line if users run these scripts directly in the terminal. |
 
 ---

@@ -31,7 +31,7 @@ Every native chat Teams creates is in `TeamSessions.ids` (02-runtime.md § Sessi
 | `ChatViewModel.conversations` (drawer, home widgets via `HomeSnapshot`) | not listed (unless Settings → Teams → "Show team chats in the chat list"); **DMs the user opened are listed** with the member's face (03-conversations.md § DMs) |
 | `AgentNotifier.eligible()` | no generic notification, banner, working-line entry or pet cue |
 | `ChatCompletionMonitor.onFinished` | no buzz, no widget tick, no `MemorySync`, no Jarvis "done" announcement |
-| `PackSignals` (pet working tiers) | not counted; Teams feeds the pet itself (07-pets.md) |
+| `PackSignals` (pet working tiers) | not counted; Teams feeds the pet itself |
 
 Team sessions still report into `AttentionHub` (the core reads their approvals and states from it). Then **the Team
 core's own Attention policy** decides what the user sees, with the member's face and the reason. Nothing reaches the

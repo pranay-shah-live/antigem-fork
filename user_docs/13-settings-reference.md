@@ -6,9 +6,9 @@ To open Settings: Tap the **Gear icon (⚙️)** in the Chat Drawer or the IDE s
 
 ---
 
-## 🧭 The Settings Map (38 Sections)
+## 🧭 The Settings Map (54 Sections)
 
-The settings hierarchy is organized into 38 authoritative `SettingsSection` destinations:
+The settings hierarchy has 54 `SettingsSection` destinations. This map shows the main pages:
 
 ```
 Settings & Preferences (MAIN)
@@ -47,8 +47,7 @@ Settings & Preferences (MAIN)
 ├── ADB Connect (ADB_CONNECT)
 ├── Android Automation (ANDROID_AUTOMATION)
 ├── Termux Support (TERMUX_SUPPORT)
-│   ├── Termux:API (TERMUX_API)
-│   └── X11 Desktop (X11_DESKTOP)
+│   └── Termux:API (TERMUX_API)
 ├── What's new (CHANGELOG)
 └── About & Info (ABOUT)
 ```
@@ -180,7 +179,7 @@ The settings row badge displays `<N> skills · <M> plugins`. Tapping it opens th
 *Subtitle: "SSH configuration, local tools, and styling"*
 - **Menu Row Status**: The row in the main settings menu displays **"SSH"** when SSH mode or remote server mode is active, and **"Local"** otherwise.
 - **Use Terminal via SSH**: Switch toggle to route all terminal sessions over direct SSH.
-- **Mode Badge**: **Local Mode** (*"Built-in chroot rootfs environment"*) or **SSH Mode** (*"Direct SSH to Termux sshd without local rootfs"*). (When remote server mode is active, the description displays *"Runs on your remote server over SSH"*).
+- **Mode Badge**: **Local Mode** (*"Built-in Linux environment"*) or **SSH Mode** (*"Direct SSH to Termux sshd without local rootfs"*). (When remote server mode is active, the description displays *"Runs on your remote server over SSH"*).
 - **SSH Connection Fields** (when SSH is active): **SSH Host**, **Port**, **User**, and **Password**.
 - **SSH Buttons**:
   - **Test SSH Connection**: Live connection test reporting *"✓ SSH connection successful!"* or failure details.
@@ -350,7 +349,7 @@ Enable or disable individual agent engines. If only one agent is selected, the t
 
 ---
 
-## 17. Jarvis Voice Assistant (All 10 Subsections)
+## 17. Jarvis Voice Assistant (11 Jarvis Pages)
 *Subtitle: "Hands-free voice control of the whole app"*
 - **Jarvis Master Switch**: Turns the voice orb and background listener on or off.
 - **Agent (`JARVIS_AGENT`)**: Route voice commands to Antigravity or Claude Code.
@@ -446,8 +445,8 @@ Allows AI agents to interact with your phone's Android operating system (inspect
 ---
 
 ## 22. Termux Support (`TERMUX_SUPPORT`)
-*Subtitle: "Termux:API and the X11 desktop"*
-- Hub page grouping Termux:API and X11 Desktop features.
+*Subtitle: "Termux:API and companion apps"*
+- Hub page for the Termux:API features.
 
 ---
 
@@ -464,21 +463,7 @@ Bridges Android hardware capabilities (battery level, camera, clipboard, notific
 
 ---
 
-## 24. X11 Desktop (`X11_DESKTOP`)
-*Subtitle: "Linux desktop apps with Termux:X11"*
-### What it is:
-Enables running graphical Linux desktop applications directly on your phone screen via **Linux desktop** powered by Termux:X11. *(AntiGem's Termux:X11 build shares AntiGem's Linux user, so it runs at full speed.)*
-### Step-by-Step Setup:
-1. **Step 1: Termux:X11 app**: Tap **Download & install** to install AntiGem's own build of the Termux:X11 companion app. (You can also tap **Open the download page**).
-2. **Step 2: termux-x11 command**: Tap **Install termux-x11-nightly** (or companion package) to install the command that starts the X server.
-3. **Step 3: Desktop**: Select your desktop environment (e.g. **XFCE** or **LXQt**) and tap **Install XFCE** (or **Install LXQt**).
-4. **Step 4: Start the desktop**: If setup is complete, tap **Start XFCE**. (If incomplete, the app prompts *"Finish the steps above first."*). Once running, tap **Open desktop** to view or **Stop** to shut it down.
-5. **Web Browser (Optional)**: Choose **Chromium** or **Firefox** and tap **Install Chromium** / **Install Firefox** to browse from tur-repo.
-6. **If the desktop closes by itself (Optional)**: Tap **Turn off the limit** via ADB so Android 12+ does not kill desktop subprocesses.
-
----
-
-## 25. What's New (`CHANGELOG`)
+## 24. What's New (`CHANGELOG`)
 *Subtitle: "Every AntiGem version and what changed"*
 An interactive timeline of every release of AntiGem. Changes are organized by version cards with color-coded tags:
 - 🟩 **NEW**: New features and capabilities.
@@ -488,43 +473,12 @@ An interactive timeline of every release of AntiGem. Changes are organized by ve
 
 ---
 
-## 26. About & Info (`ABOUT`)
+## 25. About & Info (`ABOUT`)
 *Subtitle: "App version, package details, and bridge export"*
 - **App Branding & Version**: Displays the current version number and Git commit hash.
 - **Check for Updates**: Queries GitHub releases for new APK versions.
 - **Export Bridge Binary**: Exports the `agy_ide_bridge` binary directly into your phone's public `Downloads` directory so you can easily copy it to an external server or PC.
 - **System Information**: Displays device architecture (e.g. `aarch64`), Android API level, and package details.
-
-
-## 27. REA · Reverse Engineering (`REA`) and REA Tool Groups (`REA_GROUPS`)
-*Subtitle: "Let agents analyze APKs, Flutter, React Native and native code"*
-### What it is:
-Sets up **REA**, an MCP server for static reverse engineering, in a proot-distro Ubuntu container of the terminal. Any agent can use it: it is connected with the REA preset in each agent's MCP settings. The main-page row shows *Partly set up*, *Installing…* or REA's version. Full guide: [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md).
-### Steps on the page:
-1. **Setup files**: **Get setup files** downloads the setup scripts (not shipped in the app); **Update to vX** when newer ones exist; **Change** sets the source repository.
-2. **Install**: tick parts and tap **Install selected (N)**, or use a part's own **Install** / **Reinstall** / **Update**. **Stop** ends a running part. The screen stays on while installing.
-3. **Tool groups**: **Edit tool groups** opens *REA Tool Groups* (create, rename, delete, reset groups; tick tools per group; *In no group* list); **Refresh tool list**.
-4. **Connect REA to your agent**: where the REA preset is in each agent's MCP settings (Antigravity → MCP Servers, Claude Code → MCP, OpenCode → MCP servers), what *On demand* (≈0.7k tokens) and *Directly* (every tool costs context) mean, and the plain command and env with copy buttons.
-5. **Check it works**: **Run health check** (rea doctor) and copyable example prompts.
-- **REA skill for agents**: **Install skill** / **Update skill**, **Plugins**.
-- **Phone access**: link to **Set up ADB Connect**.
-- **Set up in the terminal**: the same steps as copyable commands.
-- **Remove**: **Remove REA** (keeps the container) and **Delete container**.
-
-## 28. Android Development (`ANDROID_DEV`)
-*Subtitle: "Build Kotlin / Compose, Flutter and React Native apps on this phone"*
-### What it is:
-Installs Gradle, the Android SDK, Flutter and Node.js in the proot-distro Ubuntu container of the terminal (the one REA uses), so agents and you can build Android apps on the phone with the `adev` command. Agent-neutral: nothing is added to any agent's MCP settings. The main-page row shows *Partly set up*, *Working…* or what is ready (*Kotlin · Flutter · RN*). Full guide: [17 — Building Android Apps on the Phone](17-android-development.md).
-### Steps on the page:
-1. **Setup files**: **Get setup files**, **Update to vX**, **Change** (source repository).
-2. **Install**: tick *Kotlin / Java · Jetpack Compose*, *Flutter*, *React Native* and *Extras* (adb, CMake & Ninja), then **Install selected (N)**; **All parts** lists every part with its own **Install** / **Reinstall** / **Update**. **Stop** ends a running part. The screen stays on while installing.
-3. **Build a test app**: **Build** / **Rebuild** a hello world per framework in `~/AndroidProjects`; **Install** opens Android's installer for the APK.
-4. **Use it**: copyable `adev-new` / `adev` commands and example prompts.
-- **Android Development skill for agents**: **Install skill** / **Update skill**, **Plugins**.
-- **Install on this phone**: link to **Set up ADB Connect**.
-- **Check the tools**: **Check** prints every tool's version.
-- **Set up in the terminal**: the same steps as copyable commands.
-- **Free space / remove**: **Clean Gradle cache**, **Remove Flutter**, **Remove all** (keeps the container, Java, Node.js and projects).
 
 ## 🛠️ Troubleshooting Settings Issues
 

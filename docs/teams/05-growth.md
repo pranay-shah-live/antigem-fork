@@ -29,7 +29,7 @@ redacted before anything is written (keys, tokens, passwords, card numbers).
 |---|---|
 | 👍 / 👎 | the user reacts to a member's line in a group, team or side chat (long-press) |
 | correction | "Tell Raj what was wrong" (long-press a line); a DM message to the member that starts like a correction ("no", "wrong", "that's not", "instead", "don't", "stop"); a chat reply to the member's line that starts like one |
-| praise | member page ⋮ → Praise (the pet's Praise later, 07-pets.md) |
+| praise | member page ⋮ → Praise (the pet's Praise later) |
 | review PASS / ISSUES | a reviewer answers on the member's task (both owner and reviewer are stored) |
 | rule accepted / declined | the user answers a lead's team rule suggestion |
 

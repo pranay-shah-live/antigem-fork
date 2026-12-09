@@ -178,8 +178,6 @@ object GlobalContext {
     fun firstMessageBody(): String? {
         val parts = mutableListOf<String>()
         if (_builtInEnabled.value) parts += builtInText()
-        // Settings → STEM & diagrams: the extra blocks this chat renders (normal chats only, not Jarvis)
-        // Settings → Language → AI replies: sent even with the built-in context off
         val own = active().filter { !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")

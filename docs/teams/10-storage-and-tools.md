@@ -100,7 +100,7 @@ kotlinx-coroutines-test are already set up).
 | `ChatViewModel.conversations`, `AgentNotifier.eligible`, `ChatCompletionMonitor.onFinished`, `PackSignals` | ask `HiddenChats.isHidden(id)` (06-notifications.md § Step 1) |
 | `AndroidLocalBridgeServer` | `McpEndpoint.TEAM`, route `/team` and `/team/s/*` |
 | `AntiGemService` | appends the Teams status to its ongoing line |
-| `PetAttentionEffects`, `PetGlancePanel`, pet menu | Teams signals and entries (07-pets.md) |
+| `PetAttentionEffects`, `PetGlancePanel`, pet menu | Teams signals and entries |
 | `HomeLinks` / `HomeRouter` | Teams targets |
 | `MainActivity`, `FloatingSwitcherWidget`, `PageOverview`, `AuthPreferences.floatingSwitcherItems` | the Teams page |
 | New chat screen, chat ⋮ menu | Members, "Continue with a member…", "Give as task…" |

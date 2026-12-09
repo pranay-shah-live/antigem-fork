@@ -33,7 +33,7 @@ Explore the guides below to learn how each part of AntiGem works:
 
 | # | Guide | What You Will Learn |
 |---|---|---|
-| **00** | [Feature Coverage & Verification Proof](00-feature-coverage.md) | Exhaustive mapping and proof that every UI package, all 38 SettingsSection enums, and all 10 Jarvis settings tabs are documented. |
+| **00** | [Feature Coverage & Verification Proof](00-feature-coverage.md) | Exhaustive mapping and proof that every UI package, all 54 SettingsSection enums, and all 11 Jarvis settings tabs are documented. |
 | **01** | [Getting Started & First Launch](01-getting-started-and-onboarding.md) | Initial setup, app permissions, installing local Linux tools, phone vs. remote mode, the floating switcher widget, and system floating bubbles. |
 | **02** | [Chat & AI Conversations](02-chat-and-ai-conversations.md) | Chat layout, drawer history & the Active CLI Process dialog, sending messages, photos/files, voice dictation, thinking summaries, and sharing chats (`.antigem`). |
 | **03** | [AI Agents & Models](03-agents-and-models.md) | Understanding Antigravity, Claude Code, and OpenCode; live model lists & quotas; thinking effort pills & controls strip; custom API providers; accounts; and safety approvals. |
@@ -46,7 +46,7 @@ Explore the guides below to learn how each part of AntiGem works:
 | **10** | [Skills & Plugins](10-plugins-and-skills.md) | Expanding what your AI agents can do with custom skills (`SKILL.md`), plugin repositories, and custom slash commands. |
 | **11** | [Jarvis Voice Assistant](11-jarvis-voice-assistant.md) | Hands-free voice control: floating orb & panel, wake phrase, speaking, listening, voice output engines, task manager, and voice approvals. |
 | **12** | [Server Mode & Remote Access](12-server-mode-and-remote-access.md) | Running AntiGem on your phone while letting a powerful desktop or cloud server handle heavy computing and conserve battery. |
-| **13** | [Complete Settings Reference](13-settings-reference.md) | An exhaustive walkthrough of active settings pages: Themes, Appearance, Servers, Backups, Protection, ADB Connect, Automation, Termux:API, X11 Desktop, Changelog, and About. |
+| **13** | [Complete Settings Reference](13-settings-reference.md) | An exhaustive walkthrough of active settings pages: Themes, Appearance, Servers, Backups, Protection, ADB Connect, Automation, Termux:API, Changelog, and About. |
 | **14** | [Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md) | Plain-language self-help for connection errors, audio/mic issues, terminal freezes, floating diagnostics HUD, and network inspector. |
 | **15** | [FAQ & Glossary](15-faq-and-glossary.md) | Answers to common questions and plain-English definitions of technical terms used throughout the app. |
 

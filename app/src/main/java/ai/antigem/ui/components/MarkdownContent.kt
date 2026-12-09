@@ -3981,7 +3981,7 @@ private val latexMacroDef = Regex("""\\(?:re)?newcommand|\\def\b|\\let\b""")
 internal fun latexTooHeavy(tex: String): Boolean =
     tex.length > 8_000 || latexMacroDef.findAll(tex).take(9).count() > 8
 
-/** Mermaid is drawn from its CDN (the offline render bundle was part of the removed STEM rendering). */
+/** Mermaid is drawn from its CDN. */
 private const val MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js"
 
 /** A WebView client for the markdown pages: no navigation away, and a dead renderer drops the view instead of crashing. */

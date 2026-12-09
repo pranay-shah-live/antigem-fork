@@ -36,7 +36,7 @@ Proof that every screen, setting and Jarvis page in the app is covered by a guid
 - 1. Documentation File to Source File Audit Matrix
 - 2. UI Screen Packages (`app/src/main/java/ai/antigem/ui/*`)
 - 3. Active Settings Sections & Conditional Visibility (`SettingsDialog.kt`)
-- 4. All 10 Jarvis Settings Pages (`JarvisSettingsPage.kt`)
+- 4. All 11 Jarvis Settings Pages (`ui/jarvis/JarvisSettingsScreen.kt`)
 
 ### [01 — Getting Started & First Launch](01-getting-started-and-onboarding.md)
 First launch, permissions, choosing your agents, installing the Linux tools, and the floating controls.
@@ -143,7 +143,7 @@ Teaching your agents new skills, where skills and plugins live on disk, custom A
 - 🛠️ Troubleshooting Skills & Plugins
 
 ### [11 — Jarvis Voice Assistant](11-jarvis-voice-assistant.md)
-Turning Jarvis on, the floating orb and panel, and a step-by-step guide to all ten Jarvis settings pages.
+Turning Jarvis on, the floating orb and panel, and a step-by-step guide to all eleven Jarvis settings pages.
 
 - 🎙️ 1. Turning On Jarvis & The Setup Checklist
 - 🔮 2. The Voice Orb & The Jarvis Panel
@@ -176,7 +176,7 @@ Running the heavy work on your own server: the three modes, saved profiles, addr
 ### [13 — Complete Settings Reference](13-settings-reference.md)
 Every settings page in the app, in order, with the exact labels and options you will see.
 
-- 🧭 The Settings Map (38 Sections)
+- 🧭 The Settings Map (54 Sections)
 - 1. Settings & Preferences (`MAIN`)
 - 2a. Themes (`THEMES`)
 - 2b. Appearance (`APPEARANCE`)
@@ -195,17 +195,15 @@ Every settings page in the app, in order, with the exact labels and options you 
 - 14. Claude Code (`CLAUDE` & `CLAUDE_PAGE`)
 - 15. OpenCode (`OPENCODE` & `OPENCODE_PAGE`)
 - 16. Agents (`AGENTS`)
-- 17. Jarvis Voice Assistant (All 10 Subsections)
+- 17. Jarvis Voice Assistant (11 Jarvis Pages)
 - 18. Diagnostics & Performance (`DIAGNOSTICS`)
 - 19. GitHub (`GITHUB`)
 - 20. ADB Connect (`ADB_CONNECT`)
 - 21. Android Automation (`ANDROID_AUTOMATION`)
 - 22. Termux Support (`TERMUX_SUPPORT`)
 - 23. Termux:API (`TERMUX_API`)
-- 24. X11 Desktop (`X11_DESKTOP`)
-- 25. What's New (`CHANGELOG`)
-- 26. About & Info (`ABOUT`)
-- 27. REA · Reverse Engineering (`REA`) and REA Tool Groups (`REA_GROUPS`)
+- 24. What's New (`CHANGELOG`)
+- 25. About & Info (`ABOUT`)
 - 🛠️ Troubleshooting Settings Issues
 
 ### [14 — Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md)

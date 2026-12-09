@@ -1,5 +1,9 @@
 # AntiGem Teams (Android app)
 
+> **Note (Antigem Lite):** these are design notes for the full AntiGem app. Antigem Lite
+> (`antigem.lt`) has no Pets, no DeepSeek Harness and no Private Space; mentions of them below
+> are full-app context, not Lite behaviour.
+
 AI members you work with like colleagues. Each member is a person: a face (a pet), a role, a personality, an agent +
 model + thinking level, a memory, notes about colleagues, and a life log. Members belong to teams, talk with the user 1:1,
 in groups and team chats, talk to each other, hand each other tasks, and slowly grow from what happens. Members can run
