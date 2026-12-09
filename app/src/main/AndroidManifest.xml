@@ -33,9 +33,6 @@
     <!-- ADB Connect: turns Wireless debugging back on by itself. Only the shell user can grant it (pm grant through adb,
          Shizuku or root); nothing else uses it -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
-    <!-- Network Interceptor: bind the VPN service so the netcap engine can capture selected apps' traffic -->
-    <uses-permission android:name="android.permission.BIND_VPN_SERVICE" />
-
     <!-- Signature-level private permissions to protect internal Termux and API receivers/services -->
     <permission
         android:name="${applicationId}.permission.RUN_COMMAND"
@@ -217,8 +214,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- "Interceptor": the Network Interceptor's page in its own window (own task), also the source of its
-             picture-in-picture window when AntiGem may not draw over other apps -->
         <!-- The virtual screen's live preview (docs/vscreen/04-preview-ui.md) -->
         <activity
             android:name="ai.antigem.ui.vscreen.VScreenActivity"

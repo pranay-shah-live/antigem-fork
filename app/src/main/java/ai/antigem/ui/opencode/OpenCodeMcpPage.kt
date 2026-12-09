@@ -194,18 +194,14 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
                     row.forEach { p ->
                         val d = p.draft
                         val name = d?.name.orEmpty()
-                        val isRea = p.name == "REA" && d == null
-                        val added = if (isRea) reaServers.isNotEmpty()
-                            else name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
+                        val added = name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
                         ai.antigem.ui.settings.McpPresetTile(
                             name = p.name, subtitle = p.subtitle, icon = p.icon, accent = p.accent,
                             added = added, addedLabel = L.common.added,
-                            // REA can be added more than once (different tool groups)
-                            enabled = isRea || !added,
+                            enabled = !added,
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
                             when {
-                                isRea -> showReaDialog = true
                                 d == null -> choosePlugin = true
                                 else -> draft = d
                             }

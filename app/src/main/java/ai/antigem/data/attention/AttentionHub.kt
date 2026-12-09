@@ -29,14 +29,13 @@ import org.json.JSONObject
  * over the bridge socket the app keeps open anyway, only when something changes); Antigravity chats from the chat-list
  * stream the app already follows. Nothing here polls or reads a chat.
  *
- * [AgentNotifier] turns it into notifications and the in-app banner; the floating pet reads it too.
+ * [AgentNotifier] turns it into notifications and the in-app banner.
  */
 object AttentionHub {
     private const val TAG = "AttentionHub"
 
     const val APPROVAL = "approval"
     const val QUESTION = "question"
-    const val PLAN = "plan"
 
     const val WORKING = "working"
     const val DONE = "done"

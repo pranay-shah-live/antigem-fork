@@ -639,18 +639,14 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
     val tiles = listOf(
         ClaudeMcpPreset(L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, ClaudeTerracotta, null),
     ) + presets +
-        // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
-        ClaudeMcpPreset("REA", L.claude.settings.reverseEngineeringApkNative, Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null) +
         ClaudeMcpPreset(L.claude.settings.customServer, L.claude.settings.anyStdioHttpOrSseServer, Icons.Outlined.Add, ClaudeAccent, null)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { p ->
                     val req = p.request
-                    val isRea = p.name == "REA" && req == null
                     // The plugin developer may already be added under its old name
-                    val added = if (isRea) reaServers.isNotEmpty()
-                        else req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
+                    val added = req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
                     val busy = req != null && req.name in ops
                     ai.antigem.ui.settings.McpPresetTile(
                         name = p.name,
@@ -659,13 +655,11 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
                         accent = p.accent,
                         added = added,
                         addedLabel = L.common.added,
-                        // REA can be added more than once (different tool groups)
-                        enabled = isRea || (!added && !busy),
+                        enabled = !added && !busy,
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     ) {
                         when {
                             req != null -> addDraft = req
-                            isRea -> showReaDialog = true
                             p.name == L.claude.settings.customServer -> addDraft = ClaudeMcpAddRequest(name = "")
                             else -> chooseWebViewExtension = true
                         }

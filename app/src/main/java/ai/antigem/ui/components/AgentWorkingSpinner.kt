@@ -117,7 +117,7 @@ fun AgentWorkingSpinner(
     val glyphStep = remember { mutableIntStateOf(0) }
     val shown = remember { mutableStateOf(" ".repeat(textWidth())) }
     GlyphTicker(glyphStep)
-    WordDecoder(shown, compacting, language, claude)
+    WordDecoder(shown, compacting, claude)
 
     Canvas(
         modifier
@@ -144,7 +144,7 @@ private fun GlyphTicker(step: androidx.compose.runtime.MutableIntState) {
 }
 
 @Composable
-private fun WordDecoder(shown: androidx.compose.runtime.MutableState<String>, compacting: Boolean, language: Int, claude: Boolean) {
+private fun WordDecoder(shown: androidx.compose.runtime.MutableState<String>, compacting: Boolean, claude: Boolean) {
     var verb by remember { mutableStateOf(verbsFor(claude).random()) }
     val claudeNow by androidx.compose.runtime.rememberUpdatedState(claude)
     LaunchedEffect(Unit) {
@@ -155,10 +155,10 @@ private fun WordDecoder(shown: androidx.compose.runtime.MutableState<String>, co
             verb = verbsFor(claudeNow).random()
         }
     }
-    // a new language (or another agent): a verb it can show right away, not after the next change
-    LaunchedEffect(language, claude) { if (verb !in verbsFor(claude)) verb = verbsFor(claude).random() }
+    // another agent: a verb it can show right away, not after the next change
+    LaunchedEffect(claude) { if (verb !in verbsFor(claude)) verb = verbsFor(claude).random() }
     // A cursor runs over the old text; the three characters behind it flicker through '.' and '_' before settling.
-    LaunchedEffect(verb, compacting, language) {
+    LaunchedEffect(verb, compacting) {
         val target = ((if (compacting) L.components.agentWorkingSpinner.compacting2 else verb) + "...").padEnd(textWidth())
         var cursor = 0
         while (cursor - 3 < target.length) {

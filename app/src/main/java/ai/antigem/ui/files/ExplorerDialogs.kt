@@ -270,11 +270,9 @@ internal fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, content
         k == FileKind.IMAGE || k == FileKind.VIDEO -> null
         else -> OpenOption(OpenChoice.IDE, Icons.Outlined.Code, L.files.explorerDialogs.codeEditor, L.files.explorerDialogs.notATextFileItMay, recommended = false, warn = true)
     }
-    // a mini app package goes to AntiGem's own installer (FileOpener), like an .apk to Android's
-    val agapp = entry.name.endsWith(".agapp", ignoreCase = true)
     val external = OpenOption(
         OpenChoice.EXTERNAL,
-        if (agapp) Icons.Outlined.InstallMobile else when (k) {
+        when (k) {
             FileKind.VIDEO -> Icons.Outlined.PlayCircle
             FileKind.AUDIO -> Icons.Outlined.MusicNote
             FileKind.IMAGE -> Icons.Outlined.PhotoLibrary
@@ -282,7 +280,7 @@ internal fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, content
             FileKind.APK -> Icons.Outlined.InstallMobile
             else -> Icons.AutoMirrored.Outlined.OpenInNew
         },
-        if (agapp) L.files.explorerDialogs.installMiniApp else when (k) {
+        when (k) {
             FileKind.VIDEO -> L.files.explorerDialogs.playInVideoPlayer
             FileKind.AUDIO -> L.files.explorerDialogs.playInMusicPlayer
             FileKind.IMAGE -> L.files.explorerDialogs.openInGallery
@@ -291,7 +289,7 @@ internal fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, content
             FileKind.DOCUMENT -> L.files.explorerDialogs.openInDocumentApp
             else -> L.files.explorerDialogs.openInAnotherApp
         },
-        if (agapp) L.files.explorerDialogs.checkTheDevelopersSignatureThenInstall else L.files.explorerDialogs.pickAnyAppInstalledOnThis,
+        L.files.explorerDialogs.pickAnyAppInstalledOnThis,
         recommended = !textual
     )
     val preview = when {

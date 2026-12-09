@@ -6288,6 +6288,7 @@
     "settings.dialog.whichReaToolsEachReaMcp": "Which REA tools each REA MCP server shows",
     "settings.dialog.androidDevelopment": "Android Development",
     "settings.dialog.buildKotlinComposeFlutterAndReact": "Build Kotlin / Compose, Flutter and React Native apps on this phone",
+    "settings.dialog.termuxApiAndCompanionApps": "Termux:API and the companion apps that share AntiGem's UID",
     "settings.dialog.termuxSupport": "Termux Support",
     "settings.dialog.termuxApiAndTheX11Desktop": "Termux:API and the X11 desktop",
     "settings.dialog.howTermuxApiCommandsAreHandled": "How termux-api commands are handled",

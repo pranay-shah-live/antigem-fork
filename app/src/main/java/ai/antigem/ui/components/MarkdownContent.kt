@@ -163,8 +163,6 @@ sealed class MarkdownBlock {
     data class Math(val latex: String, val isDisplay: Boolean = true) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class Mermaid(val code: String) : MarkdownBlock()
-    /** smiles / functionplot / jsxgraph / matter / tikz: drawn from the STEM bundle (Settings → STEM & diagrams). */
-    @androidx.compose.runtime.Immutable
     /**
      * An ```html_app block. [entry]: its file name (```html_app:index.html) when it is a site of several files, which
      * are then in [files] (path → text, the entry first). [sitePath]: the block only names an .html file on disk.

@@ -1094,7 +1094,7 @@ class MainActivity : ComponentActivity() {
                                 // dialog is open (it waits a moment, then shows the wallpaper themes of the side on screen)
                                 ai.antigem.ui.settings.WallpaperThemesIntro(
                                     free = appUpdateCheckDone && pendingUpdateInfo == null && !showBetaOffNotice && !settingsResetNotice &&
-                                        languageUpdateOffer == null && !showNetworkInspectorDialog && !showSwitcherToolsInstall &&
+                                        !showNetworkInspectorDialog && !showSwitcherToolsInstall &&
                                         incomingFiles == null && !securityReviewNeeded && !showSecurityReview
                                 )
                             }

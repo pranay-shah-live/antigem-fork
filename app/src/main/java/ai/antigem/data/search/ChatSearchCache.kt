@@ -189,7 +189,6 @@ object ChatSearchCache {
                     ai.antigem.domain.chat.TrajectoryEngine().ingestStepsDirect(steps, conv.id)
                 }
             }
-            }
         }.getOrDefault(emptyList())
     }
 

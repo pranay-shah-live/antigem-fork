@@ -193,7 +193,7 @@ class AppUpdateManager(private val context: Context) {
 
     private fun apkUrl(versionName: String, suffix: String) =
         if (BuildConfig.DEBUG) {
-            "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName-debug$suffix.apk"
+            "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName$suffix-debug.apk"
         } else {
             "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName/AntiGem-Fork-v$versionName$suffix.apk"
         }

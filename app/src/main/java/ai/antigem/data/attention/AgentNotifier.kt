@@ -371,7 +371,6 @@ object AgentNotifier {
     /** One line: what the chat waits for. */
     fun describe(item: Item): String = when (item.kind) {
         AttentionHub.QUESTION -> item.text.takeIf { it.isNotBlank() }?.let { L.attention.notifier.asksValue(it) } ?: L.attention.notifier.asksAQuestion
-        AttentionHub.PLAN -> L.attention.notifier.planReady
         else -> {
             val t = item.text
             when {
@@ -488,7 +487,7 @@ object AgentNotifier {
                 if (Build.VERSION.SDK_INT >= 31 || !isRisky(item)) {
                     b.addAction(answerAction(c, item, "approve", null, L.attention.notifier.approve, unlock = true)); actions++
                 }
-                b.addAction(answerAction(c, item, "deny", null, if (item.kind == AttentionHub.PLAN) L.attention.agentNotifier.keepPlanning else L.attention.notifier.deny, unlock = false)); actions++
+                b.addAction(answerAction(c, item, "deny", null, L.attention.notifier.deny, unlock = false)); actions++
             } else {
                 item.options.take(3).forEach { o -> b.addAction(answerAction(c, item, "answer", o, o, unlock = true)); actions++ }
             }
