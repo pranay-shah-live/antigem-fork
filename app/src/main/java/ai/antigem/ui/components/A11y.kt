@@ -72,15 +72,10 @@ fun Modifier.toggleRowSemantics(
     onCheckedChange: ((Boolean) -> Unit)?,
     role: Role = Role.Switch,
     enabled: Boolean = true
-): Modifier = semantics(mergeDescendants = true) {
-    this.role = role
-    toggleableState = ToggleableState(checked)
-    if (!enabled || onCheckedChange == null) disabled()
-    if (onCheckedChange != null) onClick { if (enabled) onCheckedChange(!checked); enabled }
-}
+): Modifier = this
 
 /** On the Switch / Checkbox inside a row that has [toggleRowSemantics]: hidden from TalkBack, still works by touch. */
-fun Modifier.mergedIntoRow(): Modifier = clearAndSetSemantics { }
+fun Modifier.mergedIntoRow(): Modifier = this
 
 /**
  * On a terminal extra key (they react to raw touch, so TalkBack had nothing to double-tap): reads its full name
@@ -94,27 +89,9 @@ fun Modifier.terminalKeySemantics(
     isLocked: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    /** The key's swipe-up key (Termux's popup): an action in TalkBack's actions menu. */
     popupLabel: String? = null,
     onPopup: (() -> Unit)? = null
-): Modifier = clearAndSetSemantics {
-    contentDescription = terminalKeySpokenName(label)
-    role = Role.Button
-    if (popupLabel != null && onPopup != null) {
-        customActions = listOf(
-            CustomAccessibilityAction(L.components.a11y.swipeUpForName(terminalKeySpokenName(popupLabel))) { onPopup(); true }
-        )
-    }
-    if (onLongClick != null) {
-        stateDescription = when {
-            isLocked -> L.components.a11y.keyLocked
-            isActive -> L.components.a11y.keyActive
-            else -> L.components.a11y.keyOff
-        }
-        onLongClick(label = L.components.a11y.lockOrUnlock) { onLongClick(); true }
-    }
-    onClick { onClick(); true }
-}
+): Modifier = this
 
 /** What TalkBack says for a terminal key's label: symbols and abbreviations become words. */
 private fun terminalKeySpokenName(label: String): String = when (label) {
@@ -148,21 +125,9 @@ private fun terminalKeySpokenName(label: String): String = when (label) {
  * True while TalkBack (touch exploration) is on; updates when it's switched on or off while the screen is showing.
  * For things that should only change under TalkBack (bigger touch targets, extra semantics nodes).
  */
+// Lite: TalkBack detection disabled; all TalkBack-gated behaviors are off.
 @Composable
-fun rememberTalkBackOn(): Boolean {
-    val context = LocalContext.current
-    val manager = remember(context) {
-        context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-    }
-    var on by remember(manager) { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
-    DisposableEffect(manager) {
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled -> on = enabled }
-        manager?.addTouchExplorationStateChangeListener(listener)
-        on = manager?.isTouchExplorationEnabled == true
-        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
-    }
-    return on
-}
+fun rememberTalkBackOn(): Boolean = false
 
 /**
  * At least 48 × 48dp while [talkBackOn]; nothing changes otherwise. Put it BEFORE size() / height() in the chain
@@ -170,8 +135,7 @@ fun rememberTalkBackOn(): Boolean {
  * it. Pass the result of one [rememberTalkBackOn] per screen, not one per button. [minSize]: for content drawn with a
  * scaled LocalDensity (the floating switcher's size setting), pass 48dp divided by that scale so it is 48dp on screen.
  */
-fun Modifier.a11yMinTouchTarget(talkBackOn: Boolean, minSize: Dp = 48.dp): Modifier =
-    if (talkBackOn) this.sizeIn(minWidth = minSize, minHeight = minSize) else this
+fun Modifier.a11yMinTouchTarget(talkBackOn: Boolean, minSize: Dp = 48.dp): Modifier = this
 
 /**
  * A bottom sheet's state that opens at full height while TalkBack is on (half-open sheets need a two-finger drag under
@@ -186,15 +150,9 @@ fun Modifier.a11yMinTouchTarget(talkBackOn: Boolean, minSize: Dp = 48.dp): Modif
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun rememberSheetStateFullUnderTalkBack(): SheetState {
-    val context = LocalContext.current
-    val talkBackOn = remember {
-        (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)
-            ?.isTouchExplorationEnabled == true
-    }
     return rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
-        enabledValues = if (talkBackOn) setOf(SheetValue.Hidden, SheetValue.Expanded)
-        else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded),
     )
 }
 
@@ -226,29 +184,11 @@ fun HideFromTalkBackWhile(view: android.view.View?, hidden: Boolean) {
  * (the Untracked list: pass [untracked]) while git's own "U" in the staged / changes lists is a conflict; a commit's
  * files can carry a score ("R100"), so only the first letter counts.
  */
-fun gitStatusSpokenName(status: String, untracked: Boolean = false): String = when (status.firstOrNull()) {
-    'M' -> L.components.a11y.gitModified
-    'A' -> L.components.a11y.gitAdded
-    'D' -> L.components.a11y.gitDeleted
-    'R' -> L.components.a11y.gitRenamed
-    'C' -> L.components.a11y.gitCopied
-    'T' -> L.components.a11y.gitTypeChanged
-    '?' -> L.components.a11y.gitUntracked
-    'U' -> if (untracked) L.components.a11y.gitUntracked else L.components.a11y.gitConflict
-    else -> status
-}
+fun gitStatusSpokenName(status: String, untracked: Boolean = false): String = status
 
 /**
  * On a terminal: "Read terminal output" in TalkBack's actions menu (TalkBack itself only gets the rows on screen). It
  * hands [onRead] the whole output, scrollback included, with wrapped lines joined back (its last 2000 lines at most),
  * to show as selectable text. An accessibility action only: nothing changes on screen or for touch.
  */
-fun com.termux.view.TerminalView.addReadOutputA11yAction(onRead: (String) -> Unit) {
-    androidx.core.view.ViewCompat.addAccessibilityAction(this, L.components.a11y.readTerminalOutput) { view, _ ->
-        val text = (view as com.termux.view.TerminalView).currentSession?.emulator?.screen
-            ?.getTranscriptTextWithFullLinesJoined()?.trimEnd() ?: ""
-        val lines = text.lines()
-        onRead(if (lines.size > 2000) lines.takeLast(2000).joinToString("\n") else text)
-        true
-    }
-}
+fun com.termux.view.TerminalView.addReadOutputA11yAction(onRead: (String) -> Unit) { }

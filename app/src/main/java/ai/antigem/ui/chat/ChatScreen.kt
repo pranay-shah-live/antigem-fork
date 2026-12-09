@@ -509,8 +509,6 @@ fun ChatScreen(
     val conversationError by viewModel.conversationError.collectAsState()
     val activeInstances by viewModel.activeInstances.collectAsState()
     val isActivelyRunning by viewModel.isCurrentChatActivelyRunning.collectAsState()
-    // TalkBack on: the chat speaks "Reply finished", approvals and questions (ChatTalkBackAnnouncer); off: nothing runs
-    val talkBackOn = ai.antigem.ui.components.rememberTalkBackOn()
     val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsState()
     val queuedMessages by viewModel.queuedMessages.collectAsState()
     val quotaSummary by viewModel.quotaSummary.collectAsState()
@@ -1406,9 +1404,6 @@ fun ChatScreen(
             }
     }
 
-    // TalkBack scrolls the list without a drag; read live by the observer below (TalkBack can be turned on or off while it runs)
-    val talkBackScrolls by rememberUpdatedState(talkBackOn)
-
     // Decoupled asynchronous scroll observer - only user drags can change autoscroll state
     LaunchedEffect(listState) {
         var prevIdx = listState.firstVisibleItemIndex
@@ -1430,7 +1425,7 @@ fun ChatScreen(
                 }
                 // ONLY disable auto-scroll if the USER is actively dragging/swiping upwards; with TalkBack on, any upward
                 // scroll is the user's (TalkBack moves the list without a drag; following the tail only scrolls down)
-                if ((isUserDragging || talkBackScrolls) && newDir == ScrollDirection.UP) {
+                if (isUserDragging && newDir == ScrollDirection.UP) {
                     shouldAutoScroll = false
                 }
                 prevIdx = currentIndex
