@@ -193,7 +193,7 @@ class AppUpdateManager(private val context: Context) {
 
     private fun apkUrl(versionName: String, suffix: String) =
         if (BuildConfig.DEBUG) {
-            // the debug workflow publishes this one without a suffix (see .github/workflows/debug.yml)
+            // debug builds are local only; releases are published by .github/workflows/lite.yml
             "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName-debug.apk"
         } else {
             "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName/AntiGem-Fork-v$versionName$suffix.apk"
