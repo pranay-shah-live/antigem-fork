@@ -193,7 +193,7 @@ class AppUpdateManager(private val context: Context) {
 
     private fun apkUrl(versionName: String, suffix: String) =
         if (BuildConfig.DEBUG) {
-            // debug builds are local only; releases are published by .github/workflows/lite.yml
+            // debug builds are local only; releases are published by the Lite APK workflow
             "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName-debug.apk"
         } else {
             "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName/AntiGem-Fork-v$versionName$suffix.apk"
