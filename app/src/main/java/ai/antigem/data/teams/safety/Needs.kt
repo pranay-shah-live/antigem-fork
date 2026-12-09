@@ -45,7 +45,6 @@ object TeamNeeds {
                 itemId = p.optString("item"), text = p.optString("text"), tool = p.optString("tool"), why = p.optString("why"),
                 options = p.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty(), createdAt = r[7] as Long)
         }
-        ai.antigem.data.attention.AgentNotifier.setTeamWaiting(_items.value.size)
     }
 
     /** [quiet]: a level-1 item (team rule suggestions, lessons to approve): in the list, never a notification. */

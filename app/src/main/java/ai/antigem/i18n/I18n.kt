@@ -3,50 +3,31 @@ package ai.antigem.i18n
 /**
  * The lookups behind [L] (generated from assets/i18n/en.json, see GenerateStringsTask in app/build.gradle.kts).
  *
- * In English [table] is null and every accessor returns the English literal compiled into it: nothing is looked up.
- * Antigem Lite is English only: [table] stays null and every accessor returns the English literal.
+ * Antigem Lite is English only: every accessor returns the English literal compiled into it, and only the
+ * placeholders ({name}, {count}) are filled in.
  */
 object I18n {
-    /**
-     * The app language's texts in [L]'s order ([L.COUNT] slots), or null while the app is in English. A slot is a
-     * String, an Array<String?> of plural forms ([PLURAL_FORMS] order), or null (not translated: English is shown).
-     * Not volatile on purpose: a thread that sees an old table or an empty slot just shows English for a moment.
-     */
-    @JvmField var table: Array<Any?>? = null
-
-    /** The plural form (index into [PLURAL_FORMS]) the app language uses for a count. */
-    @JvmField var pluralOf: (Int) -> Int = { if (it == 1) ONE else OTHER }
-
-    val PLURAL_FORMS = listOf("zero", "one", "two", "few", "many", "other")
-    const val ONE = 1
-    const val OTHER = 5
 
     @JvmStatic
-    fun s(i: Int, en: String): String {
-        val t = table ?: return en
-        return t[i] as? String ?: en
-    }
+    fun s(i: Int, en: String): String = en
 
     @JvmStatic
-    fun f(i: Int, en: String, n1: String, v1: Any?): String = fill(s(i, en), n1, v1, null, null, null, null)
+    fun f(i: Int, en: String, n1: String, v1: Any?): String = fill(en, n1, v1, null, null, null, null)
 
     @JvmStatic
-    fun f(i: Int, en: String, n1: String, v1: Any?, n2: String, v2: Any?): String = fill(s(i, en), n1, v1, n2, v2, null, null)
+    fun f(i: Int, en: String, n1: String, v1: Any?, n2: String, v2: Any?): String = fill(en, n1, v1, n2, v2, null, null)
 
     @JvmStatic
     fun f(i: Int, en: String, n1: String, v1: Any?, n2: String, v2: Any?, n3: String, v3: Any?): String =
-        fill(s(i, en), n1, v1, n2, v2, n3, v3)
+        fill(en, n1, v1, n2, v2, n3, v3)
 
     @JvmStatic
-    fun fv(i: Int, en: String, names: Array<String>, values: Array<Any?>): String = fillAll(s(i, en), names, values)
+    fun fv(i: Int, en: String, names: Array<String>, values: Array<Any?>): String = fillAll(en, names, values)
 
-    /** A plural text: the form the language uses for [count], with {count} and the other placeholders filled in. */
+    /** A plural text: the English form for [count], with {count} and the other placeholders filled in. */
     @JvmStatic
     fun p(i: Int, count: Int, one: String, other: String, vararg pairs: Any?): String {
-        val english = if (count == 1) one else other
-        @Suppress("UNCHECKED_CAST")
-        val forms = table?.get(i) as? Array<String?>
-        val text = if (forms == null) english else forms[pluralOf(count)] ?: forms[OTHER] ?: english
+        val text = if (count == 1) one else other
         val names = Array(pairs.size / 2 + 1) { if (it == 0) "count" else pairs[it * 2 - 2] as String }
         val values = Array(pairs.size / 2 + 1) { if (it == 0) count else pairs[it * 2 - 1] }
         return fillAll(text, names, values)
