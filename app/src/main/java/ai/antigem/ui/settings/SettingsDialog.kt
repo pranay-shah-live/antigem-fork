@@ -752,9 +752,7 @@ fun SettingsDialog(
                         isCascadePluginsLoading = isCascadePluginsLoading,
                         installingCascadePluginId = installingCascadePluginId,
                         onSearchCascadePlugins = onSearchCascadePlugins,
-                        onInstallCascadePlugin = onInstallCascadePlugin,
-                        onOpenRea = {},
-                        onOpenReaGroups = {}
+                        onInstallCascadePlugin = onInstallCascadePlugin
                     )
 
                     SettingsSection.SKILLS_PLUGINS -> SkillsAndPluginsSubScreen(

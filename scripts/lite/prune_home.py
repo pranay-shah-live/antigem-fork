@@ -44,9 +44,9 @@ def main():
 
     kept = removed = 0
     for folder, dirs, files in os.walk(home, topdown=True):
-        # never follow symlinked folders
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(folder, d))]
-        for name in files + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
+        # symlinked folders are entries to prune too, but never descended into
+        linked_dirs = [d for d in dirs if os.path.islink(os.path.join(folder, d))]
+        for name in files + linked_dirs:
             full = os.path.join(folder, name)
             relative = os.path.relpath(full, home)
             keep = matches(relative, patterns) and not matches(relative, DENY)
@@ -59,6 +59,7 @@ def main():
                     os.unlink(full)
                 except OSError:
                     pass
+        dirs[:] = [d for d in dirs if d not in linked_dirs]
 
     if not args.dry_run:
         # drop folders left empty

@@ -153,13 +153,7 @@ rm -rf "$STAGE/home/.local/share/claude" 2>/dev/null || true
 rm -f "$STAGE/usr/bin/rea-mcp" "$STAGE/usr/bin/rea-shell" 2>/dev/null || true
 rm -rf "$STAGE/usr/share/antigem-rea" 2>/dev/null || true
 # Alternatives left pointing at pruned packages (vim → nvim, java → openjdk): broken links are removed.
-find "$STAGE/usr/bin" -maxdepth 1 -type l 2>/dev/null | while read -r link; do
-    target="$(readlink "$link")"
-    case "$target" in
-        *alternatives*|../*|*/usr/bin/*) [ -e "$link" ] || rm -f "$link" ;;
-    esac
-done
-rmdir "$STAGE/usr/libexec/nvim" "$STAGE/usr/libexec/proot" 2>/dev/null || true
+python3 "$HERE/fix_links.py" --root "$STAGE" --prefix "$SOURCE_PREFIX" --apply
 rm -rf "$STAGE/usr/tmp"/* 2>/dev/null || true
 mkdir -p "$STAGE/usr/tmp"
 
