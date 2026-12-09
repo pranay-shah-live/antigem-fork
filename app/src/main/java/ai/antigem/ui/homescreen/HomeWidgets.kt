@@ -106,7 +106,7 @@ object HomeWidgets {
         }
     }
 
-    /** Reads ~/.shortcuts again (in the Ubuntu chroot through root) and redraws the Scripts widgets. */
+    /** Reads ~/.shortcuts again and redraws the Scripts widgets. */
     fun refreshScripts(context: Context) {
         HomeScripts.touch()
         val app = context.applicationContext

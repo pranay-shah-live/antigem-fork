@@ -126,25 +126,12 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.theme.ThemeManager.init(this)
         // the chat wallpaper choice (the user's picture, if any, loads in the background)
         ai.antigem.theme.ChatWallpaper.init(this)
-        // picture pets (pet packs): the list loads in the background; power state for their still frames
-        ai.antigem.ui.components.pet.pack.PetPacks.init(this)
-        ai.antigem.ui.components.pet.pack.PetStore.init(this)
-        ai.antigem.ui.components.pet.pack.PackPower.start(this)
-        // the app language (Settings → Language), from its cache, before the first screen draws
-        ai.antigem.i18n.LanguageManager.init(this)
         UpdateCheckWorker.schedule(this)
         PluginUpdateCheckWorker.schedule(this)
-        // mini app reminders and exact-time tasks: alarms again (Android may have dropped them), off the main thread
-        ai.antigem.data.miniapps.MiniAppScheduler.rearmAsync(this)
-        Thread { ai.antigem.ui.miniapps.MiniAppShortcuts.migrate(this) }.start()
         // Reconnects adb when Wireless debugging turns back on (it gets a new port every time)
         AdbConnectManager.init(this)
         // ADB / Shizuku / root: which one Android Automation uses, and Shizuku's binder listeners
         ai.antigem.data.adb.DeviceAccess.init(this)
-        // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)
-        ai.antigem.data.local.chroot.ChrootManager.init(this)
-        // the normal APK installed over the chroot one: back to AntiGem's environment (the chroot can't run here)
-        ai.antigem.data.local.chroot.ChrootManager.leaveIfNotInThisBuild(this)
         ai.antigem.data.ssh.SshSessionFactory.init(this)
         // Connect to PC: the paired PCs and the one in use (AuthPreferences reads the latter on its own too)
         ai.antigem.data.pc.PcConnect.init(this)

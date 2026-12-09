@@ -165,7 +165,6 @@ sealed class MarkdownBlock {
     data class Mermaid(val code: String) : MarkdownBlock()
     /** smiles / functionplot / jsxgraph / matter / tikz: drawn from the STEM bundle (Settings → STEM & diagrams). */
     @androidx.compose.runtime.Immutable
-    data class Stem(val kind: StemKind, val code: String) : MarkdownBlock()
     /**
      * An ```html_app block. [entry]: its file name (```html_app:index.html) when it is a site of several files, which
      * are then in [files] (path → text, the entry first). [sitePath]: the block only names an .html file on disk.
@@ -302,9 +301,6 @@ fun MarkdownBlockView(
         }
         is MarkdownBlock.MemoryChip -> {
             MemoryChipView(body = block.body, complete = block.complete, modifier = modifier)
-        }
-        is MarkdownBlock.Stem -> {
-            StemBlockView(kind = block.kind, code = block.code, modifier = modifier)
         }
         is MarkdownBlock.Code -> {
             CodeBlock(code = block.code, language = block.language, modifier = modifier)
@@ -757,12 +753,7 @@ fun NativeMathView(
             .removePrefix("$").removeSuffix("$")
             .trim()
     }
-    // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams → Chemical equations)
-    val chemOn = ai.antigem.data.render.RenderComponent.CHEM in ai.antigem.data.render.RenderBundle.active.collectAsState().value
-    val texLatex = remember(cleanLatex, chemOn) {
-        if (chemOn) ai.antigem.data.render.ChemNotation.expand(cleanLatex) else cleanLatex
-    }
-    val isChem = texLatex != cleanLatex
+    val texLatex = cleanLatex
 
     val cacheKey = remember(texLatex, textColor, textSizePx) { "$textColor|${textSizePx.toInt()}|$texLatex" }
     val jLatexDrawable = remember(texLatex, textColor, textSizePx, isDark) {
@@ -770,8 +761,8 @@ fun NativeMathView(
             // Throwable, not Exception: a recursive \newcommand overflows the stack (StackOverflowError is an Error);
             // the formula then shows as text instead of crashing the app each time the chat opens
             val built = if (latexTooHeavy(texLatex)) null else try {
-                // First attempt: Colorized LaTeX formula with syntax highlighting (chemistry stays one colour)
-                val colorizedLatex = if (isChem) texLatex else colorizeLatexEquation(texLatex, isDark)
+                // First attempt: Colorized LaTeX formula with syntax highlighting
+                val colorizedLatex = colorizeLatexEquation(texLatex, isDark)
                 JLatexMathDrawable.builder(colorizedLatex)
                     .textSize(textSizePx)
                     .color(textColor)
@@ -870,12 +861,7 @@ fun MermaidDiagramView(
     }
 
     val mermaidTheme = if (isDark) "dark" else "default"
-    // the bundled copy when installed and switched on (Settings → STEM & diagrams), else the CDN
-    remember { ai.antigem.data.render.RenderBundle.init(context) }
-    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
-    val mermaidSrc = if (ai.antigem.data.render.RenderComponent.MERMAID in renderActive)
-        "${ai.antigem.data.render.RenderBundle.BASE_URL}mermaid/mermaid.min.js"
-    else ai.antigem.data.render.RenderBundle.MERMAID_CDN
+    val mermaidSrc = MERMAID_CDN
     val htmlContent = remember(safeCode, mermaidTheme, mermaidSrc) {
         """
         <!DOCTYPE html>
@@ -1074,7 +1060,7 @@ fun MermaidDiagramView(
                                 settings.useWideViewPort = true
                                 settings.builtInZoomControls = true
                                 settings.displayZoomControls = false
-                                webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true, navigate = false)
+                                webViewClient = markdownWebViewClient(navigate = false)
                                 tag = htmlContent
                                 loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                             }
@@ -1307,7 +1293,7 @@ fun MermaidFullscreenDialog(
                                     settings.setSupportZoom(true)
                                     settings.builtInZoomControls = true
                                     settings.displayZoomControls = false
-                                    webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true, navigate = false)
+                                    webViewClient = markdownWebViewClient(navigate = false)
                                     webViewRef = this
                                     loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                                 }
@@ -3011,10 +2997,8 @@ private fun buildRichAnnotatedString(
             val textSizePx = if (density != null) with(density) { 14.5.sp.toPx() } else 38f
             val baseColor = if (isDark) android.graphics.Color.parseColor("#F59E0B") else android.graphics.Color.parseColor("#C2410C")
 
-            // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams), kept one colour
-            val texMath = if (ai.antigem.data.render.RenderBundle.isActive(ai.antigem.data.render.RenderComponent.CHEM))
-                ai.antigem.data.render.ChemNotation.expand(mathContent) else mathContent
-            val colorizedMath = if (texMath != mathContent) texMath else colorizeLatexEquation(mathContent, isDark)
+            val texMath = mathContent
+            val colorizedMath = colorizeLatexEquation(mathContent, isDark)
             // Throwable: a recursive \newcommand overflows the stack (an Error), see above
             val drawable = if (latexTooHeavy(texMath)) null else try {
                 JLatexMathDrawable.builder(colorizedMath)
@@ -3626,9 +3610,6 @@ fun parseMarkdownBlocks(
                 result.add(MarkdownBlock.MemoryChip(body = codeLines.joinToString("\n"), complete = i < lines.size))
             } else if (lang.equals("mermaid", ignoreCase = true)) {
                 result.add(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
-            } else if (StemKind.fromLang(lang) != null && i < lines.size) {
-                // only once the closing ``` arrived: a block still streaming in stays code (no TeX run per token)
-                result.add(MarkdownBlock.Stem(kind = StemKind.fromLang(lang)!!, code = codeLines.joinToString("\n").trim()))
             } else if (isAppLang(lang.substringBefore(':'))) {
                 // ```html_app (one page), ```html_app:index.html (a site whose other files are ```css:style.css … blocks
                 // in this message, see groupAppFiles) or ```html_app with only /abs/path/page.html (a site on disk)
@@ -4001,3 +3982,16 @@ private fun parseTable(lines: List<String>, startIndex: Int): Pair<MarkdownBlock
 private val latexMacroDef = Regex("""\\(?:re)?newcommand|\\def\b|\\let\b""")
 internal fun latexTooHeavy(tex: String): Boolean =
     tex.length > 8_000 || latexMacroDef.findAll(tex).take(9).count() > 8
+
+/** Mermaid is drawn from its CDN (the offline render bundle was part of the removed STEM rendering). */
+private const val MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js"
+
+/** A WebView client for the markdown pages: no navigation away, and a dead renderer drops the view instead of crashing. */
+private fun markdownWebViewClient(navigate: Boolean): android.webkit.WebViewClient = object : android.webkit.WebViewClient() {
+    override fun shouldOverrideUrlLoading(view: android.webkit.WebView, request: android.webkit.WebResourceRequest): Boolean = !navigate
+
+    override fun onRenderProcessGone(view: android.webkit.WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+        ai.antigem.ui.components.ChatWebViewCache.onRendererGone(view)
+        return true
+    }
+}

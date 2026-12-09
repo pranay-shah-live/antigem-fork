@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import ai.antigem.BuildConfig
-import ai.antigem.data.local.chroot.ChrootManager
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -69,16 +68,9 @@ object CrashHandler {
             appendLine("AntiGem crash report")
             appendLine("Time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}")
             appendLine("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ${BuildConfig.APPLICATION_ID} ${BuildConfig.BUILD_TYPE}")
-            // which release APK it is (normal, -chroot or -x86_64): each has its own R8 mapping
-            val variant = when {
-                BuildConfig.TARGET_ABI == "x86_64" -> "x86_64"
-                BuildConfig.HAS_CHROOT -> "chroot"
-                else -> "normal"
-            }
+            // which release APK it is (normal or -x86_64): each has its own R8 mapping
+            val variant = if (BuildConfig.TARGET_ABI == "x86_64") "x86_64" else "normal"
             appendLine("Variant: $variant (${BuildConfig.TARGET_ABI})")
-            // the Ubuntu chroot is the runtime right now (a chroot APK can run the normal Termux one too)
-            val chrootOn = runCatching { ChrootManager.isActive(context).toString() }.getOrDefault("unknown")
-            appendLine("isChrootEnabled: $chrootOn")
             // app_webview, or a spare one while an old AntiGem process stuck closing holds it (WebViewDataDir)
             appendLine("WebView folder: ${ai.antigem.ui.browser.WebViewDataDir.folder}")
             appendLine("Package: ${context.packageName}")

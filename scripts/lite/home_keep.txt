@@ -1,0 +1,17 @@
+# Antigem Lite bootstrap - home files to keep (glob patterns, one per line).
+#
+# Everything not matched here is left out, so no chats, projects, history or
+# credentials travel in the bootstrap. Harness configs and auth files are
+# excluded on purpose: the user signs in on the phone.
+#
+# Patterns are matched relative to the home folder. `**` crosses folders.
+
+# shell startup
+.bashrc
+.profile
+.zshrc
+
+# the one harness shipped in the package: Antigravity (agy), not its config, tokens or sessions.
+# Claude Code, Codex and OpenCode install later from the app.
+# (agy* also keeps the versioned binary some installs put next to the wrapper; *.old is refused below)
+.local/bin/agy*

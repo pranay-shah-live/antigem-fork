@@ -4,8 +4,7 @@ package ai.antigem.i18n
  * The lookups behind [L] (generated from assets/i18n/en.json, see GenerateStringsTask in app/build.gradle.kts).
  *
  * In English [table] is null and every accessor returns the English literal compiled into it: nothing is looked up.
- * In another language an accessor reads one slot of [table]; a slot the language leaves empty shows English.
- * [LanguageManager] fills [table] once (from a pre-indexed cache) and swaps it when the language or its texts change.
+ * Antigem Lite is English only: [table] stays null and every accessor returns the English literal.
  */
 object I18n {
     /**

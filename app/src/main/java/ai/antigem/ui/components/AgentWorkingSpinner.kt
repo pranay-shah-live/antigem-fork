@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import ai.antigem.i18n.L
-import ai.antigem.i18n.LocalLanguageVersion
 
 // The "working" row of the Claude Code VS Code extension: a pulsing star glyph and a playful verb that is "decoded"
 // in with a running cursor. Same glyphs, verbs and timings as the extension.
@@ -95,16 +94,15 @@ fun AgentWorkingSpinner(
     val glyphStyle = remember(color) { TextStyle(color = color, fontSize = 21.sp, fontFamily = FontFamily.Monospace) }
     val wordStyle = remember(textColor) { TextStyle(color = textColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
     val density = LocalDensity.current
-    val language = LocalLanguageVersion.current
 
     // measured once per text setup for the app's life (not each time the row appears: measuring every verb took
     // 40-90 ms whenever a turn started or the row came back on screen): every glyph, and the widest text the row can
-    // show (again when the language, the text size or the screen density changes)
-    val setup = "${density.density}|${density.fontScale}|$language"
+    // show (again when the text size or the screen density changes)
+    val setup = "${density.density}|${density.fontScale}"
     val glyphLayouts = remember(measurer, glyphStyle, setup) {
         glyphLayoutCache.getOrPut("$setup|${glyphStyle.color}") { GLYPHS.map { measurer.measure(it, glyphStyle) } }
     }
-    val wordRef = remember(measurer, wordStyle, language) { measurer.measure(L.components.agentWorkingSpinner.compacting, wordStyle) }
+    val wordRef = remember(measurer, wordStyle) { measurer.measure(L.components.agentWorkingSpinner.compacting, wordStyle) }
     val wordWidth = remember(measurer, wordStyle, setup) {
         wordWidthCache.getOrPut(setup) {
             (VERBS + L.components.agentWorkingSpinner.compacting2).maxOf { measurer.measure("$it...", wordStyle).size.width } + measurer.measure("▌", wordStyle).size.width

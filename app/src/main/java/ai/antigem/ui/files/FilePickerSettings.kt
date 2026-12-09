@@ -2,7 +2,6 @@ package ai.antigem.ui.files
 
 import ai.antigem.data.files.AntiGemDocumentsProvider
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.chroot.ChrootManager
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,22 +46,14 @@ import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 
 /**
- * Settings → Files in other apps: AntiGem's home and the Ubuntu chroot's home in Android's file picker
+ * Settings → Files in other apps: AntiGem's home in Android's file picker
  * (see [AntiGemDocumentsProvider]).
  */
 @Composable
 fun FilePickerSettingsCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(AntiGemDocumentsProvider.isEnabled(context)) }
-    var chrootShown by remember { mutableStateOf(AntiGemDocumentsProvider.isChrootShown(context)) }
     var hiddenShown by remember { mutableStateOf(AntiGemDocumentsProvider.isHiddenShown(context)) }
-    remember { runCatching { ChrootManager.init(context) } }
-    val installs by ChrootManager.installs.collectAsState()
-    val activePath by ChrootManager.activePath.collectAsState()
-    // the normal build can't run the chroot (nor its bridge, which serves these files): not shown there
-    val chroot = remember(installs, activePath) {
-        if (ai.antigem.BuildConfig.HAS_CHROOT) installs.firstOrNull { it.path == activePath } else null
-    }
     val homeDir = remember { LocalEnvironmentManager.getHomeDir(context) }
     val homeReady = remember { homeDir.isDirectory }
 
@@ -114,35 +105,6 @@ fun FilePickerSettingsCard(modifier: Modifier = Modifier) {
                         Spacer(Modifier.width(6.dp))
                         Text(L.files.filePickerSettings.openInFiles)
                     }
-                }
-            }
-        }
-
-        if (chroot != null) {
-            val home = AntiGemDocumentsProvider.chrootHome(chroot.user.ifBlank { "ubuntu" })
-            Section(Icons.Outlined.Terminal, L.common.ubuntuChroot) {
-                Hint(
-                    "Ubuntu's home folder, read and written through the chroot's IDE bridge as your Ubuntu user. " +
-                        "It works while the chroot runs (with \"Keep running\", also when AntiGem is closed); otherwise the " +
-                        "picker says that Ubuntu is not running."
-                )
-                Spacer(Modifier.height(6.dp))
-                PathText(home)
-                Spacer(Modifier.height(4.dp))
-                SearchableSetting(SettingsSection.FILE_PICKER, L.files.filePickerSettings.showUbuntusHome, hint = L.files.filePickerSettings.asAntigemUbuntuInThePicker, keywords = "chroot folder") {
-                    SwitchLine(L.files.filePickerSettings.showUbuntusHome, L.files.filePickerSettings.asAntigemUbuntuInThePicker, chrootShown && enabled, enabled = enabled) {
-                        chrootShown = it
-                        AntiGemDocumentsProvider.setChrootShown(context, it)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = { open(AntiGemDocumentsProvider.ROOT_CHROOT, "${AntiGemDocumentsProvider.ROOT_CHROOT}:$home") },
-                    enabled = enabled && chrootShown
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(L.files.filePickerSettings.openInFiles)
                 }
             }
         }

@@ -16,8 +16,6 @@ If you are new, start with the [front page](README.md), then [Getting Started](0
 | Use my voice (Jarvis) | [11 — Jarvis Voice Assistant](11-jarvis-voice-assistant.md) |
 | Find one specific setting | [13 — Complete Settings Reference](13-settings-reference.md) |
 | Know what a word means | [15 — FAQ & Glossary](15-faq-and-glossary.md) |
-| Let agents analyze apps (APK, Flutter, React Native) | [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md) |
-| Build Android apps on the phone (Compose, Flutter, React Native) | [17 — Building Android Apps on the Phone](17-android-development.md) |
 | Check that everything is documented | [00 — Feature Coverage & Verification Proof](00-feature-coverage.md) |
 
 ---
@@ -228,48 +226,3 @@ Short answers to common questions, and plain-English definitions of the technica
 - ❓ Frequently Asked Questions (FAQ)
 - 📖 Glossary of Terms
 - 🛠️ Troubleshooting FAQ
-
-### [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md)
-Set up REA in an Ubuntu container part by part, choose its tool groups, connect it to any agent (Antigravity, Claude Code, OpenCode), and use the REA skill.
-
-- 🚀 Quick start
-- 🧭 1. Where it lives
-- 📥 2. Getting the setup files
-- 🧩 3. Installing the parts
-- 🗂️ 4. Tool groups
-- 🔌 5. Connecting REA to an agent
-  - 🤔 What should I choose? (context, modes, tool groups, costs per group, recommended setups)
-- ✅ 6. Checking that it works
-- 🎓 7. The REA skill plugin (recommended): installing it, and `/plu:rea` / `/plu:rea:rea` in chat
-- 📱 8. Phone access (optional)
-- ⌨️ 9. Setting up in the terminal
-- 🗑️ 10. Removing REA
-- 🛠️ Troubleshooting
-
-### [17 — Building Android Apps on the Phone](17-android-development.md)
-Install Kotlin / Java (Jetpack Compose), Flutter and React Native tooling in the Ubuntu container, build test apps, use `adev` / `adev-new`, and the Android Development skill.
-
-- 🚀 Quick start
-- 🧭 1. Where it lives
-- 🧩 2. What gets installed
-- ⌨️ 3. The commands
-- 🎓 4. The Android Development skill (recommended)
-- 📱 5. Installing on this phone
-- 🗑️ 6. Freeing space and removing
-- 🛠️ Troubleshooting
-
-### [18 — Mini Apps](18-mini-apps.md)
-Small apps that run inside AntiGem like real Android apps: building them with an agent, running them, App info and permissions, installing and sharing `.agapp` packages, Developer mode, and backing up your developer key.
-
-- 🚀 Quick start
-- 🧭 1. The Mini Apps screen
-- 🤖 2. Asking an agent to build an app
-- 📱 3. Running apps
-- ℹ️ 4. App info
-- 🔐 5. Permission prompts
-- 📦 6. Installing and updating apps
-- 📤 7. Sharing apps
-- 🛠️ 8. Developer mode
-- 🔑 9. Your developer key and its backup
-- 🗑️ 10. Removing apps
-- 🛠️ Troubleshooting

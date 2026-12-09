@@ -70,7 +70,7 @@ fun TeamsSettingsContent(vm: ChatViewModel, modifier: Modifier = Modifier, onOpe
     if (!TeamCore.attached) return
     val company by TeamCore.company.collectAsState()
     val enabled by vm.enabledAgents.collectAsState()
-    val agents = AgentKind.entries.filter { it != AgentKind.LOCAL && it in enabled }
+    val agents = AgentKind.entries.filter { it in enabled }
     var newModelCard by remember { mutableStateOf<AgentKind?>(null) }
     var newModelId by remember { mutableStateOf("") }
     fun save(key: String, card: FreshCard?) {

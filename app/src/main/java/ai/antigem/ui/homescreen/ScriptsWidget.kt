@@ -45,8 +45,7 @@ import ai.antigem.i18n.L
 
 /**
  * The Scripts widget, like Termux:Widget: the files in ~/.shortcuts (each opens a terminal tab running it) and in
- * folders named tasks (each runs in the background, with a notification when it ends). ⟳ reads the folder again; in
- * the Ubuntu chroot it is read through root, so the widget shows what ⟳ (or Settings) read last.
+ * folders named tasks (each runs in the background, with a notification when it ends). ⟳ reads the folder again.
  */
 class ScriptsWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
@@ -62,7 +61,7 @@ class ScriptsWidget : GlanceAppWidget() {
                 HomeScripts.Script("/preview/git-pull-all.sh", false, "git-pull-all.sh"),
                 HomeScripts.Script("/preview/tasks/sync-notes.sh", true, "sync-notes.sh")
             ),
-            chroot = false, hasFolder = true, home = "/preview"
+            hasFolder = true, home = "/preview"
         )
         provideContent { HomeWidgetTheme { ScriptsContent(sample) } }
     }
@@ -95,21 +94,19 @@ private fun ScriptsContent(sample: HomeScripts.Listing?) {
             Spacer(GlanceModifier.width(8.dp))
             Column(GlanceModifier.defaultWeight()) {
                 Label(L.homescreen.scriptsWidget.scripts, 15.sp, c.onSurface, bold = true)
-                Label(if (listing.chroot) L.homescreen.scriptsWidget.ubuntuShortcuts else "~/.shortcuts", 11.sp, c.onSurfaceVariant)
+                Label("~/.shortcuts", 11.sp, c.onSurfaceVariant)
             }
             Box(GlanceModifier.clickable(actionRunCallback<RefreshScriptsAction>())) {
                 GlyphDisc(32.dp, cardColor(), R.drawable.ic_home_refresh, c.onSurfaceVariant)
             }
         }
         if (scripts.isEmpty()) {
-            // the chroot's list not read yet (⟳ reads it), or it could not be read, or there are no scripts
+            // it could not be read, or there are no scripts
             val (title, body) = when {
-                listing.chroot && !listing.read -> L.homescreen.scriptsWidget.scripts to L.homescreen.scriptsWidget.tapToReadShortcutsInUbuntu
                 listing.error != null -> L.homescreen.scriptsWidget.couldNotReadUbuntusShortcuts to listing.error.orEmpty()
                 else -> L.homescreen.scriptsWidget.noScriptsYet to L.homescreen.scriptsWidget.putScriptsInShortcutsATerminal
             }
-            val tap = if (listing.chroot && (!listing.read || listing.error != null)) actionRunCallback<RefreshScriptsAction>()
-            else open(ctx, HomeLinks.Target.Settings("HOME_SCREEN"))
+            val tap = open(ctx, HomeLinks.Target.Settings("HOME_SCREEN"))
             Column(
                 GlanceModifier.fillMaxSize().clickable(tap),
                 verticalAlignment = Alignment.CenterVertically,
@@ -142,7 +139,7 @@ private fun ScriptRow(s: HomeScripts.Script, compact: Boolean) {
         Row(
             GlanceModifier.fillMaxWidth().cornerRadius(if (compact) 10.dp else 14.dp).background(cardColor())
                 .padding(horizontal = if (compact) 6.dp else 10.dp, vertical = if (compact) 6.dp else 8.dp)
-                .clickable(open(ctx, HomeLinks.Target.Script(s.path, s.background, s.chroot))),
+                .clickable(open(ctx, HomeLinks.Target.Script(s.path, s.background))),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GlyphDisc(

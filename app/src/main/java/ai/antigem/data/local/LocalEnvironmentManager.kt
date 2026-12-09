@@ -58,6 +58,8 @@ sealed class BootstrapSource {
         companion object Default : Auto()
     }
     object BaseMinimum : BootstrapSource()
+    /** The prebuilt Antigem Lite bootstrap (arm64 only): the retained features' packages, the rest installs later. */
+    object Lite : BootstrapSource()
     data class DirectUrl(val url: String) : BootstrapSource()
     data class LocalZipUri(val uri: android.net.Uri) : BootstrapSource()
 }
@@ -93,6 +95,15 @@ object LocalEnvironmentManager {
     // pages where the user can download the same zip by hand (then install it with "From a ZIP file")
     const val GITHUB_ROOTFS_PAGE = "https://github.com/antigem/antigem/releases/tag/rootfs-v2"
     const val HUGGINGFACE_ROOTFS_PAGE = "https://huggingface.co/datasets/santoshkurmi/rootfs-v2/tree/main"
+
+    // Antigem Lite's own bootstrap: the retained features' packages, the rest installs later. arm64 only for now.
+    const val LITE_BOOTSTRAP_TAG = "lite-bootstrap-v1"
+    const val LITE_BOOTSTRAP_ASSET = "lite-bootstrap-arm64.zip"
+    val LITE_BOOTSTRAP_URL: String = "https://github.com/pranay-shah-live/antigem-fork/releases/download/$LITE_BOOTSTRAP_TAG/$LITE_BOOTSTRAP_ASSET"
+    const val LITE_BOOTSTRAP_SIZE_BYTES: Long = 227_670_238L
+    const val LITE_BOOTSTRAP_SHA256 = "065d7924815b0c161853a754ceafe3e015878c72c640d8e1f57818714a637d41"
+    const val LITE_BOOTSTRAP_SIZE_LABEL = "~218 MB"
+    val LITE_BOOTSTRAP_AVAILABLE: Boolean get() = !IS_X86_64
 
     // a mirror without this CPU's rootfs (Hugging Face on x86_64) falls back to GitHub
     private fun useHuggingFace(mirror: RootfsMirror) = mirror == RootfsMirror.HUGGING_FACE && mirror in ROOTFS_MIRRORS
@@ -201,15 +212,10 @@ object LocalEnvironmentManager {
     fun getTmpDir(context: Context): File = File(getPrefixDir(context), "tmp")
     fun getHomeDir(context: Context): File = File(context.filesDir, "home")
     fun getProjectsDir(context: Context): File = File(getHomeDir(context), "projects")
-    /** The phone's runtime is installed: the Ubuntu chroot when it is the chosen one, else the Termux environment. */
-    fun isInstalled(context: Context): Boolean {
-        if (AuthPreferences(context).isChrootModeSync()) {
-            return ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) != null
-        }
-        return isTermuxInstalled(context)
-    }
+    /** The phone's runtime is installed: the Termux environment. */
+    fun isInstalled(context: Context): Boolean = isTermuxInstalled(context)
 
-    /** The Termux environment (bootstrap / rootfs in the app's files) is installed, whichever runtime is chosen. */
+    /** The Termux environment (bootstrap / rootfs in the app's files) is installed. */
     fun isTermuxInstalled(context: Context): Boolean {
         val binDir = getBinDir(context)
         val homeDir = getHomeDir(context)
@@ -262,8 +268,6 @@ object LocalEnvironmentManager {
      * an update replaced it. Called on every server start and new terminal; only rewrites what changed.
      */
     fun ensureClaudeWrapper(context: Context) {
-        val authPrefs = AuthPreferences(context)
-        if (authPrefs.isChrootModeSync()) return
         try {
             val prefix = getPrefixDir(context).absolutePath
             val home = getHomeDir(context).absolutePath
@@ -358,7 +362,6 @@ object LocalEnvironmentManager {
      * changed.
      */
     fun ensureOpenCodeWrapper(context: Context) {
-        if (AuthPreferences(context).isChrootModeSync()) return
         try {
             val prefix = getPrefixDir(context).absolutePath
             val home = getHomeDir(context).absolutePath
@@ -880,6 +883,7 @@ object LocalEnvironmentManager {
             val oldEnvBytes = if (prefixDir.exists()) calculateDirectorySize(prefixDir) else 0L
             val expectedArchive = when (source) {
                 is BootstrapSource.Auto -> HARDCODED_ROOTFS_SIZE_BYTES
+                is BootstrapSource.Lite -> LITE_BOOTSTRAP_SIZE_BYTES
                 is BootstrapSource.BaseMinimum -> 35 * 1024 * 1024L
                 else -> 0L
             }
@@ -902,11 +906,14 @@ object LocalEnvironmentManager {
             var finalDownloadedSize = 0L
 
             when (source) {
-                is BootstrapSource.Auto -> {
-                    val targetUrl = rootfsUrl(source.mirror)
-                    val targetAsset = "$HARDCODED_ROOTFS_ASSET · ${source.mirror.label}"
-                    val targetSizeBytes = HARDCODED_ROOTFS_SIZE_BYTES
-                    val titlePrefix = "AntiGem Rootfs (${source.mirror.label})"
+                is BootstrapSource.Auto, is BootstrapSource.Lite -> {
+                    val lite = source is BootstrapSource.Lite
+                    if (lite && !LITE_BOOTSTRAP_AVAILABLE) return@withContext failInstall(appContext, "The Lite bootstrap is arm64 only")
+                    val auto = source as? BootstrapSource.Auto
+                    val targetUrl = if (lite) LITE_BOOTSTRAP_URL else rootfsUrl(auto!!.mirror)
+                    val targetAsset = if (lite) "$LITE_BOOTSTRAP_ASSET · Lite" else "$HARDCODED_ROOTFS_ASSET · ${auto!!.mirror.label}"
+                    val targetSizeBytes = if (lite) LITE_BOOTSTRAP_SIZE_BYTES else HARDCODED_ROOTFS_SIZE_BYTES
+                    val titlePrefix = if (lite) "Antigem Lite" else "AntiGem Rootfs (${auto!!.mirror.label})"
 
                     _installerState.value = LocalInstallerState.Downloading(
                         bytesDownloaded = 0L,
@@ -979,7 +986,8 @@ object LocalEnvironmentManager {
 
                             finalDownloadedSize = tempZipFile.length()
                             val gotSha = sha256.digest().joinToString("") { "%02x".format(it) }
-                            if (!gotSha.equals(HARDCODED_ROOTFS_SHA256, ignoreCase = true)) {
+                            val expectedSha = if (lite) LITE_BOOTSTRAP_SHA256 else HARDCODED_ROOTFS_SHA256
+                            if (!gotSha.equals(expectedSha, ignoreCase = true)) {
                                 Log.w(TAG, "Rootfs sha256 mismatch from $targetUrl: $gotSha (${finalDownloadedSize} bytes)")
                                 tempZipFile.delete()
                                 val errorMsg = L.local.environmentManager.theDownloadedEnvironmentIsNotThe
@@ -1732,18 +1740,7 @@ object LocalEnvironmentManager {
                 return@withContext false
             }
 
-            // Save installation state in preferences; the environment just installed becomes the phone's runtime
-            // (an Ubuntu chroot stays installed and can be chosen again in Settings → Where agents run).
-            // Coming from the chroot: its bridge outlives the app, so it is stopped (and its terminals closed) first
-            val wasChroot = authPreferences.isChrootModeSync()
-            if (wasChroot) {
-                log("Stopping the Ubuntu chroot's bridge: the agents move to AntiGem's built-in environment…")
-                runCatching { LocalServerManager.stopServerCompletely() }
-                runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext) }
-                runCatching { LocalTerminalManager.closeAll() }
-            }
-            authPreferences.setEnvironmentType(ai.antigem.data.local.chroot.ChrootManager.ENV_TERMUX)
-            authPreferences.applyLocalRuntimeUrls(chroot = false)
+            // Save installation state in preferences
             authPreferences.setLocalToolsInstalled(true, BOOTSTRAP_VERSION)
             authPreferences.setLocalToolsEnabled(true)
             authPreferences.setTerminalToolEnabled(true)
@@ -1755,11 +1752,7 @@ object LocalEnvironmentManager {
             )
             updateInstallNotification(appContext, L.local.environmentManager.installationComplete, L.local.environmentManager.termuxLinuxEnvironmentIsVerifiedAnd, 100, ongoing = false, force = true)
             log("✅ Local environment ready and verified! Total space: ${getFormattedDiskSpace(appContext)}")
-            if (wasChroot && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
-                LocalServerManager.startServer(appContext, forceRestart = true)
-            } else {
-                LocalTerminalManager.autoLaunchServerIfReady(appContext)
-            }
+            LocalTerminalManager.autoLaunchServerIfReady(appContext)
             return@withContext true
 
         } catch (e: Exception) {
@@ -2051,8 +2044,6 @@ object LocalEnvironmentManager {
     }
 
     fun ensureGlibcEnvironment(context: Context): Boolean {
-        val authPrefs = AuthPreferences(context)
-        if (authPrefs.isChrootModeSync()) return true
         val prefixDir = getPrefixDir(context)
         val glibcDir = File(prefixDir, "glibc")
         val glibcLib = File(glibcDir, "lib")
@@ -2616,10 +2607,6 @@ All files created here persist inside the application.
         Log.d(TAG, "[Reset] Triggering Android OS application data wipe...")
         try {
             LocalServerManager.forceKillAll()
-        } catch (_: Exception) {}
-        // nothing of an Ubuntu chroot may run (or stay mounted) while Android deletes the app's data
-        try {
-            ai.antigem.data.local.chroot.ChrootManager.stopAllBlocking(context)
         } catch (_: Exception) {}
 
         try {

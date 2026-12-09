@@ -93,14 +93,6 @@ class ScriptShortcutActivity : ComponentActivity() {
         val tick by HomeScripts.changes.collectAsState()
         val listing = remember(tick) { HomeScripts.listing(ctx) }
         var reading by remember { mutableStateOf(false) }
-        // the Ubuntu chroot's list is read through root
-        LaunchedEffect(Unit) {
-            if (listing.chroot) {
-                reading = true
-                HomeScripts.refresh(ctx)
-                reading = false
-            }
-        }
         val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,7 +112,7 @@ class ScriptShortcutActivity : ComponentActivity() {
             when {
                 reading && listing.scripts.isEmpty() -> Text(L.common.loading, color = subtle)
                 listing.error != null -> Text(
-                    L.homescreen.homeScripts.couldNotReadTheUbuntuChroot(listing.error),
+                    L.homescreen.homeScripts.couldNotReadTheShortcuts(listing.error),
                     color = MaterialTheme.colorScheme.error, fontSize = 14.sp
                 )
                 listing.scripts.isEmpty() -> Text(L.homescreen.scriptShortcut.noScriptsInShortcutsYetAdd, color = subtle, fontSize = 14.sp)

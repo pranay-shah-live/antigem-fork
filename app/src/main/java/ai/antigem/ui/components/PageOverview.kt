@@ -163,7 +163,6 @@ object PageSnapshots {
 
     fun capture(activity: Activity, mode: AppViewMode) {
         // never pictured: its card shows just its icon and whether it is locked
-        if (mode == AppViewMode.PRIVATE_SPACE) return
         val layer = sources[mode]?.takeIf { !it.isReleased && it.size.width > 0 && it.size.height > 0 }
         if (layer == null) {
             // the page hasn't been recorded yet (the overview was just turned on): a copy of the screen instead
@@ -278,8 +277,6 @@ private fun overviewPage(id: String): OverviewPage? = when (id.lowercase()) {
     "notes" -> OverviewPage("notes", AppViewMode.NOTES, L.common.notes, Icons.Outlined.EditNote)
     "files" -> OverviewPage("files", AppViewMode.FILES, L.common.files, Icons.Outlined.FolderOpen)
     "run" -> OverviewPage("run", AppViewMode.RUN, L.common.run, Icons.Outlined.PlayCircle)
-    "private" -> OverviewPage("private", AppViewMode.PRIVATE_SPACE, L.privateSpace.title, Icons.Outlined.Shield)
-    "network" -> OverviewPage("network", AppViewMode.NETWORK, L.netcap.ui.title, Icons.Outlined.SwapVert)
     "teams" -> OverviewPage("teams", AppViewMode.TEAMS, L.common.teams, Icons.Outlined.Groups)
     else -> null
 }
@@ -1049,19 +1046,6 @@ private fun pageStatus(
             )
             else -> PageStatus(L.components.pageOverview.nothingRunning)
         }
-    }
-    "private" -> {
-        // read before the page was ever opened: whether a space exists comes from its file
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        remember { ai.antigem.data.privatespace.PrivateSpace.init(ctx) }
-        val status by ai.antigem.data.privatespace.PrivateSpace.status.collectAsState()
-        PageStatus(
-            when (status) {
-                ai.antigem.data.privatespace.SpaceStatus.UNLOCKED -> L.privateSpace.overview.open
-                ai.antigem.data.privatespace.SpaceStatus.LOCKED -> L.privateSpace.overview.locked
-                ai.antigem.data.privatespace.SpaceStatus.NOT_SET_UP -> L.privateSpace.overview.notSetUp
-            }
-        )
     }
     else -> PageStatus("")
 }

@@ -66,8 +66,6 @@ object IncomingUriGuard {
             Intent.EXTRA_EXCLUDE_COMPONENTS,
             arrayOf(
                 ComponentName(context, "ai.antigem.MainActivity"),
-                ComponentName(context, "ai.antigem.ui.miniapps.MiniAppShareActivity"),
-                ComponentName(context, "ai.antigem.ui.miniapps.MiniAppInstallActivity"),
             )
         )
 }

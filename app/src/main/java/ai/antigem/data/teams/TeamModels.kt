@@ -17,14 +17,12 @@ internal val TeamJson = Json {
 @Serializable
 data class ModelChoice(val model: String = "", val effort: String = "")
 
-/** A member's face: a pet (kind + colour set, or a picture pet pack), or an emoji on a colour. */
+/** A member's face: its first letter on a colour, or an emoji on a colour. */
 @Serializable
 data class MemberLook(
-    /** "pet" | "pack" | "emoji" */
-    val kind: String = "pet",
-    val pet: String = "GEMMY",
+    /** "initial" | "emoji" */
+    val kind: String = "initial",
     val colorSet: Int = 0,
-    val packId: String? = null,
     val emoji: String = "",
     val color: String = ""
 )
@@ -100,7 +98,7 @@ data class CompanySettings(
     val chiefId: String? = null,
     /** Show member-made team chats in the normal chat list too (power users). */
     val showTeamChatsInList: Boolean = false,
-    /** Antigravity / DeepSeek Harness need a global MCP entry: "ask" | "allowed" | "declined" per agent name. */
+    /** Antigravity needs a global MCP entry: "ask" | "allowed" | "declined" per agent name. */
     val globalTools: Map<String, String> = emptyMap(),
     /**
      * Fresh-chat rules (docs/teams/02-runtime.md § Fresh chats): one card per agent ([AgentKind] name) and optional cards

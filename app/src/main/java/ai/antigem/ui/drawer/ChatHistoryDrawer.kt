@@ -171,12 +171,6 @@ fun ChatHistoryDrawer(
         isInitialGracePeriod = false
     }
     val context = LocalContext.current
-    // the Ubuntu chroot in use: the Exit dialog asks whether it stops too (preset from its exit setting)
-    val chrootInUse = remember(showExitConfirmDialog) { ai.antigem.data.local.chroot.ChrootManager.isActiveNow() }
-    var stopChrootOnExit by remember(showExitConfirmDialog) {
-        mutableStateOf(ai.antigem.data.local.chroot.ChrootManager.isActiveNow() &&
-            ai.antigem.data.local.chroot.ChrootManager.exitBehavior(context) != ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING)
-    }
     // pinned chats (app level, by conversation id) sit at the top of the list
     remember { ai.antigem.data.preferences.PinnedChats.init(context) }
     val pinnedIds by ai.antigem.data.preferences.PinnedChats.ids.collectAsState()
@@ -525,42 +519,17 @@ fun ChatHistoryDrawer(
             text = {
                 Column {
                     Text(
-                        text = if (chrootInUse) L.drawer.chatHistoryDrawer.doYouWantToExitThe
-                        else L.drawer.chatHistoryDrawer.doYouWantToExitThe2,
+                        text = L.drawer.chatHistoryDrawer.doYouWantToExitThe2,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 20.sp
                     )
-                    // the Ubuntu chroot runs outside the app: keep it working, or stop it too (this exit only)
-                    if (chrootInUse) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 8.dp).clickable { stopChrootOnExit = !stopChrootOnExit }
-                                .semantics { role = Role.Checkbox; toggleableState = ToggleableState(stopChrootOnExit) }
-                        ) {
-                            Checkbox(checked = stopChrootOnExit, onCheckedChange = { stopChrootOnExit = it }, modifier = Modifier.mergedIntoRow())
-                            Text(
-                                if (stopChrootOnExit) L.drawer.chatHistoryDrawer.alsoStopTheUbuntuChrootIts
-                                else L.drawer.chatHistoryDrawer.alsoStopTheUbuntuChrootOff,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showExitConfirmDialog = false
-                        if (chrootInUse) {
-                            val saved = ai.antigem.data.local.chroot.ChrootManager.exitBehavior(context)
-                            ai.antigem.data.local.chroot.ChrootManager.exitOverride = when {
-                                !stopChrootOnExit -> ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING
-                                saved != ai.antigem.data.local.chroot.ChrootExitBehavior.KEEP_RUNNING -> saved
-                                else -> ai.antigem.data.local.chroot.ChrootExitBehavior.STOP_ALL
-                            }
-                        }
                         try {
                             ai.antigem.data.service.AntiGemService.stop(context)
                         } catch (e: Exception) {
@@ -877,8 +846,6 @@ fun ChatHistoryDrawer(
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> L.common.claude
                                 ai.antigem.domain.model.AgentKind.OPENCODE -> L.drawer.chatHistoryDrawer.opencode
                                 ai.antigem.domain.model.AgentKind.CODEX -> L.common.codex
-                                ai.antigem.domain.model.AgentKind.LOCAL -> L.common.onDevice
-                                ai.antigem.domain.model.AgentKind.DSH -> L.common.deepseekHarness
                             }
                             add(agent to label)
                         }
@@ -1300,22 +1267,6 @@ fun ChatHistoryDrawer(
                     }
                 }
 
-                // Mini Apps: the grid of on-device apps in ~/mini-apps
-                val miniAppsContext = androidx.compose.ui.platform.LocalContext.current
-                Surface(
-                    onClick = { miniAppsContext.startActivity(android.content.Intent(miniAppsContext, ai.antigem.ui.miniapps.MiniAppsActivity::class.java)) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.Transparent,
-                    modifier = Modifier.padding(end = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Apps,
-                        contentDescription = L.drawer.chatHistoryDrawer.miniApps,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(8.dp).size(20.dp)
-                    )
-                }
-
                 // Connect to PC: which PC is in use, switch, add one
                 pcButton?.invoke()
 
@@ -1723,8 +1674,6 @@ private fun ChatHistoryItemRow(
                         ai.antigem.domain.model.AgentKind.CLAUDE -> ai.antigem.ui.components.ClaudeAccent
                         ai.antigem.domain.model.AgentKind.OPENCODE -> ai.antigem.ui.components.OpenCodeAccent
                         ai.antigem.domain.model.AgentKind.CODEX -> ai.antigem.ui.components.CodexAccent
-                        ai.antigem.domain.model.AgentKind.LOCAL -> ai.antigem.ui.components.LocalAccent
-                        ai.antigem.domain.model.AgentKind.DSH -> ai.antigem.ui.components.DshAccent
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                     modifier = Modifier.size(15.dp)
@@ -1746,8 +1695,6 @@ private fun ChatHistoryItemRow(
                 val isClaudeChat = conv.agent == ai.antigem.domain.model.AgentKind.CLAUDE
                 val isOpenCodeChat = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE
                 val isCodexChat = conv.agent == ai.antigem.domain.model.AgentKind.CODEX
-                val isLocalChat = conv.agent == ai.antigem.domain.model.AgentKind.LOCAL
-                val isDshChat = conv.agent == ai.antigem.domain.model.AgentKind.DSH
                 if (member != null) {
                     ai.antigem.ui.teams.MemberFace(member, 19.dp)
                 } else if (isJarvis) {
@@ -1761,8 +1708,6 @@ private fun ChatHistoryItemRow(
                         isClaudeChat -> ai.antigem.ui.components.ClaudeAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isOpenCodeChat -> ai.antigem.ui.components.OpenCodeAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         isCodexChat -> ai.antigem.ui.components.CodexAccent.copy(alpha = if (isSelected) 1f else 0.85f)
-                        isLocalChat -> ai.antigem.ui.components.LocalAccent.copy(alpha = if (isSelected) 1f else 0.85f)
-                        isDshChat -> ai.antigem.ui.components.DshAccent.copy(alpha = if (isSelected) 1f else 0.85f)
                         // an Antigravity chat stays white when selected (the theme accent read as another agent's colour)
                         isSelected -> MaterialTheme.colorScheme.onSurface
                         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)

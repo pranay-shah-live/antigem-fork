@@ -2,10 +2,8 @@
 set -euo pipefail
 
 # -----------------------------------------------------------------------------
-# AntiGem Fork APK Build & Output Packager
-# Builds the fork app (antigem.ai). --x86_64 builds the x86_64 APK instead of the arm64 one (gradle -Pabi=x86_64);
-# --chroot builds the arm64 APK with the Ubuntu chroot's Linux bridge (gradle -Pchroot=true). The normal arm64 release
-# leaves that bridge out; the x86_64 APK always has it. Debug builds have it unless gradle -Pchroot=false.
+# Antigem Lite APK Build & Output Packager
+# Builds the Lite app (antigem.lt). --x86_64 builds the x86_64 APK instead of the arm64 one (gradle -Pabi=x86_64).
 # -----------------------------------------------------------------------------
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,27 +12,21 @@ OUTPUT_DIR="${ROOT_DIR}/output"
 
 MODE="debug"
 ABI="arm64"
-CHROOT=""
 for arg in "$@"; do
     case "$arg" in
         --release|-r) MODE="release" ;;
         --x86_64) ABI="x86_64" ;;
-        --chroot) CHROOT="true" ;;
     esac
 done
-# file names: the arm64 build has none of these suffixes (the in-app updater asks for the name of its own build)
-SUFFIX=""
-ARCHIVE="antiGem"
+# file names: the in-app updater asks for the name of its own build (Lite)
+SUFFIX="-lite"
+ARCHIVE="antiGem-lite"
 BRIDGE_ARCH="arm64"
 GRADLE_ARGS=(-Pabi="${ABI}")
 if [[ "${ABI}" == "x86_64" ]]; then
-    SUFFIX="-x86_64"
-    ARCHIVE="antiGem-x86_64"
+    SUFFIX="-lite-x86_64"
+    ARCHIVE="antiGem-lite-x86_64"
     BRIDGE_ARCH="amd64"
-elif [[ "${CHROOT}" == "true" ]]; then
-    SUFFIX="-chroot"
-    ARCHIVE="antiGem-chroot"
-    GRADLE_ARGS+=(-Pchroot=true)
 fi
 
 echo "================================================================="

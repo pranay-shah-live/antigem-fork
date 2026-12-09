@@ -57,7 +57,6 @@ object GlobalContext {
         if (sp != null) return
         val p = context.applicationContext.getSharedPreferences("global_context", Context.MODE_PRIVATE)
         filesDir = context.applicationContext.filesDir.absolutePath
-        ai.antigem.data.render.RenderBundle.init(context)
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
         _entries.value = runCatching {
             val arr = JSONArray(p.getString("entries", "[]"))
@@ -111,21 +110,20 @@ object GlobalContext {
     // ------------------------------------------------------------------ the built-in text
 
     /** Where the agents run right now: what the built-in context tells them. */
-    enum class RunPlace { ANTIGEM, CHROOT, SERVER, PC }
+    enum class RunPlace { ANTIGEM, SERVER, PC }
 
     val runPlace: RunPlace
         get() = when {
             AuthPreferences.pcOverride != null -> RunPlace.PC
             AuthPreferences.isRemoteEndpoint() -> RunPlace.SERVER
-            ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> RunPlace.CHROOT
             else -> RunPlace.ANTIGEM
         }
 
-    /** The bridge runs on this phone: AntiGem's built-in environment or the Ubuntu chroot. */
+    /** The bridge runs on this phone: AntiGem's built-in environment. */
     val runsOnPhone: Boolean
-        get() = runPlace == RunPlace.ANTIGEM || runPlace == RunPlace.CHROOT
+        get() = runPlace == RunPlace.ANTIGEM
 
-    /** The agents can read files in the app's own folder: only in AntiGem's built-in environment (not the chroot, a server or a PC). */
+    /** The agents can read files in the app's own folder: only in AntiGem's built-in environment (not a server or a PC). */
     val canReadAppFiles: Boolean
         get() = runPlace == RunPlace.ANTIGEM
 
@@ -141,15 +139,6 @@ object GlobalContext {
                 append("- Temporary files: use \$TMPDIR ($filesDir/usr/tmp), never /tmp. Install packages with `pkg install <name>`.\n")
                 append("- Home is \$HOME ($filesDir/home); phone storage is /sdcard.\n")
                 append("- Root & phone access: the phone may be rooted (`su -c '…'`), connected to adb (`adb shell …`) or have Shizuku (`rish -c '…'`). Never use any of them on your own; only when the user asks you to.\n\n")
-            }
-            RunPlace.CHROOT -> {
-                val inst = ai.antigem.data.local.chroot.ChrootManager.activeInstallNow()
-                val user = inst?.user ?: "ubuntu"
-                append("- An Android phone, inside a rooted Ubuntu chroot (${inst?.os?.takeIf { it.isNotBlank() } ?: "Ubuntu"}): a normal glibc Ubuntu where apt, /tmp, /usr and /etc work. It shares Android's kernel and has no systemd (`systemctl` does not work): start services yourself.\n")
-                append("- You run as user `$user` (home /home/$user). `sudo` (often without a password) gives root of the WHOLE PHONE, not only of Ubuntu.\n")
-                append("- Root: never use `sudo`, `su` or root on your own; only when the user asks you to. A task needs a package? Ask the user before running `sudo apt install <name>`.\n")
-                append("- Phone storage is /sdcard and USB drives are under /storage, when the user shared them into the chroot. Folders shared into the chroot are the phone's real folders: what you delete there is deleted on the phone.\n")
-                append("- Android's own tools (`termux-*`, `am`, `pm`) are not available here. The phone may be reachable through adb (`adb shell …`), Shizuku (`rish -c '…'`) or its root (`android-su -c '…'`): use them only when the user asks you to.\n\n")
             }
             RunPlace.SERVER -> {
                 append("- On the user's own server (not the phone): the user reads and answers in the AntiGem app on their phone. Paths are paths on the server.\n")
@@ -190,9 +179,7 @@ object GlobalContext {
         val parts = mutableListOf<String>()
         if (_builtInEnabled.value) parts += builtInText()
         // Settings → STEM & diagrams: the extra blocks this chat renders (normal chats only, not Jarvis)
-        ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
         // Settings → Language → AI replies: sent even with the built-in context off
-        ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { parts += it }
         val own = active().filter { !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
@@ -281,7 +268,6 @@ object GlobalContext {
     fun jarvisGuideSection(): String? {
         val parts = mutableListOf<String>()
         if (_builtInEnabled.value) parts += "## AntiGem app context (for you and every chat you start)\n" + builtInText("###")
-        ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { parts += it }
         val own = active().filter { it.forJarvis && !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n$JARVIS_PRIORITY\n\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
@@ -303,7 +289,6 @@ object GlobalContext {
     fun taskBody(): String? {
         val parts = mutableListOf<String>()
         if (_builtInEnabled.value) parts += "[AntiGem app context: from the app, not the user. Follow it for this whole chat.]\n\n" + builtInText()
-        ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { parts += it }
         val own = active().filter { it.forJarvis }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")

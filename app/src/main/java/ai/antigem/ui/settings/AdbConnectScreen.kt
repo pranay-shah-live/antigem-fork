@@ -68,7 +68,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
 @Composable
 private fun ModePicker(mode: DeviceAccess.Mode, cardBg: Color, cardBorder: BorderStroke) {
     val modes = DeviceAccess.Mode.entries
-    val su = if (AdbConnectManager.inChroot) "android-su -c" else "su -c"
+    val su = "su -c"
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
         Column(Modifier.searchableSetting(SettingsSection.ADB_CONNECT, L.settings.adbConnect.howAntigemReachesThisPhone, keywords = "adb shizuku root mode access")
             .fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -149,13 +149,6 @@ private fun AdbSection(cardBg: Color, cardBorder: BorderStroke) {
                         Hint(L.settings.adbConnect.usuallyALibraryItNeedsSuch)
                         Button(onClick = AdbConnectManager::installAdb) {
                             Icon(Icons.Outlined.Build, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(L.settings.adbConnect.repairAdb)
-                        }
-                    }
-                    !state.installing && AdbConnectManager.inChroot -> {
-                        // the Ubuntu chroot is the phone's runtime: its agents use Ubuntu's adb
-                        Hint("adb isn't installed in the Ubuntu chroot yet. This installs Ubuntu's adb and fastboot packages: they run as your user, no sudo needed (also for USB / OTG devices).")
-                        Button(onClick = AdbConnectManager::installAdb) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(L.settings.adbConnect.installAdbAndFastboot)
                         }
                     }
                     !state.installing -> {
@@ -376,7 +369,7 @@ private fun ShizukuSection(cardBg: Color, cardBorder: BorderStroke) {
     TerminalCard(
         "rish -c 'pm list packages'\nrish dumpsys battery\nrish            # interactive",
         "rish runs commands on the phone as ${if (status.uid == 0) "root" else "the shell user"}, through AntiGem (it must be running). " +
-            if (AdbConnectManager.inChroot) L.settings.adbConnect.itWorksTheSameInThe else L.settings.adbConnect.itsAlsoInstalledInTheUbuntu,
+            L.settings.adbConnect.itsAlsoInstalledInTheUbuntu,
         cardBg, cardBorder
     )
 }
@@ -416,15 +409,7 @@ private fun RootSection(cardBg: Color, cardBorder: BorderStroke) {
         }
     }
     if (state.check == RootShell.Check.GRANTED) TestCard(DeviceAccess.Mode.ROOT, cardBg, cardBorder)
-    if (AdbConnectManager.inChroot) {
-        TerminalCard(
-            "android-su -c 'pm list packages'\nandroid-su            # interactive",
-            L.settings.adbConnect.inTheUbuntuChrootSuAnd,
-            cardBg, cardBorder
-        )
-    } else {
-        TerminalCard("su -c 'pm list packages'\nsu", L.settings.adbConnect.theTerminalUsesThePhonesOwn, cardBg, cardBorder)
-    }
+    TerminalCard("su -c 'pm list packages'\nsu", L.settings.adbConnect.theTerminalUsesThePhonesOwn, cardBg, cardBorder)
 }
 
 /** Runs `id` through [mode], to see it work. */

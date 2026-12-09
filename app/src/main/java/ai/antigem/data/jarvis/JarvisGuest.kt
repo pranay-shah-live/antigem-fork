@@ -49,10 +49,6 @@ object JarvisGuest {
             JarvisChatNotes.add(chatId, L.jarvis.inChat.noAgent)
             return
         }
-        if (agent == AgentKind.LOCAL) {
-            JarvisChatNotes.add(chatId, L.jarvis.inChat.localChat)
-            return
-        }
         // one question at a time: the next one waits (or is refused) until this answer is in the chat
         val busy = running[chatId]
             ?: JarvisManagers.guestFor(chatId)?.guestChatId?.takeIf { JarvisTasks.find(it)?.active == true }

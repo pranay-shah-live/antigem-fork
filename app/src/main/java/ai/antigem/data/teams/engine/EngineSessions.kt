@@ -2,7 +2,6 @@ package ai.antigem.data.teams.engine
 
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.agent.codex.CodexChatBackend
-import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.model.AgentKind
@@ -43,8 +42,6 @@ abstract class EngineSession(val agent: AgentKind, val nativeId: String) {
      * agents that can't pre-approve them in their config ask, and this answers. True when something was approved.
      */
     open fun approveTeamTools(): Boolean = false
-
-    protected fun isTeamTool(name: String) = name.contains(EngineRunner.GLOBAL_NAME) || name.contains("mcp__${EngineRunner.MCP_NAME}__")
 
     protected fun sigOf(msgs: List<ChatMessage>): String {
         val last = msgs.lastOrNull()
@@ -91,23 +88,6 @@ class OpenCodeSession(val b: OpenCodeChatBackend, id: String) : EngineSession(Ag
     override suspend fun send(text: String) = b.sendMessage(text)
     override suspend fun stop() = b.stopStreaming()
     override fun release() = b.stop()
-}
-
-class DshSession(val b: DshChatBackend, id: String) : EngineSession(AgentKind.DSH, id) {
-    override fun snapshot(): Snapshot {
-        val msgs = b.messages.value
-        val running = b.isCurrentChatActivelyRunning.value
-        return Snapshot(running, b.pendingApprovals.value.isNotEmpty(), b.conversationError.value ?: errorCard(msgs, running), sigOf(msgs), msgs.size)
-    }
-    override suspend fun messages() = b.messages.value
-    override suspend fun send(text: String) = b.sendMessage(text)
-    override suspend fun stop() = b.stopStreaming()
-    override fun release() = b.stop()
-    override fun approveTeamTools(): Boolean {
-        val mine = b.pendingApprovals.value.filter { !it.isQuestion && isTeamTool(it.toolName) }
-        mine.forEach { b.approve(it.key) }
-        return mine.isNotEmpty()
-    }
 }
 
 /** Antigravity: chats live in the hub; the app's AGY backend lists them, the hub holds their steps. */

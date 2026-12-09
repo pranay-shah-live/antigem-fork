@@ -213,7 +213,7 @@ object TeamCore {
         }
     }
 
-    /** Antigravity / DeepSeek Harness members need one global MCP entry: asked once in Needs you (09-safety.md § Agents…). */
+    /** Antigravity members need one global MCP entry: asked once in Needs you (09-safety.md § Agents…). */
     fun askGlobalToolsOnce(agent: AgentKind) {
         if (!engine.sharedTools(agent)) return
         if (files.readCompany().globalTools[agent.name] != null) return
@@ -272,7 +272,6 @@ object TeamCore {
         val name = cleanName(n.name)
         require(name.isNotEmpty()) { "A member needs a one-word name" }
         require(_members.value.none { it.name.equals(name, true) }) { "There is already a member called $name" }
-        require(n.agent != AgentKind.LOCAL) { "On-device chats can't be team members" }
         val m = Member(
             id = "m_" + UUID.randomUUID().toString().replace("-", "").take(10), name = name, role = n.role.trim(), about = n.about.trim(),
             look = n.look, agent = n.agent.name, talk = ModelChoice(n.model.trim(), n.effort.trim()),

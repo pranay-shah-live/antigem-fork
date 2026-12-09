@@ -133,14 +133,9 @@ class AuthPreferences(private val context: Context) {
         val AGY_BINARY_PATH = stringPreferencesKey("agy_binary_path")
         val CLAUDE_BINARY_PATH = stringPreferencesKey("claude_binary_path")
         val HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_terminal_launcher_onboarding")
-        val IS_GEMMY_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_gemmy_enabled")
-        val HAS_SEEN_GEMMY_INTRO = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_gemmy_intro")
         val HAS_COMPLETED_SECURITY_REVIEW = androidx.datastore.preferences.core.booleanPreferencesKey("has_completed_security_review")
-        val PET_SETTINGS_JSON = stringPreferencesKey("pet_settings_json")
         val TERMINAL_LAUNCHER_STYLE = stringPreferencesKey("terminal_launcher_style") // "ANTITERM" or "TERMUX"
         val IS_TERMINAL_LAUNCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_launcher_enabled")
-        val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "TERMUX" or "UBUNTU_CHROOT"
-        val CHROOT_USERNAME = stringPreferencesKey("chroot_username")
 
         const val DEFAULT_BRIDGE_BINARY_PATH = "~/../usr/bin/agy_ide_bridge"
         const val DEFAULT_AGY_BINARY_PATH = "~/.local/bin/agy"
@@ -220,17 +215,9 @@ class AuthPreferences(private val context: Context) {
         val DEFAULT_HUB_URL = "http://127.0.0.1:${ai.antigem.BuildConfig.HUB_PORT}"
         val DEFAULT_BRIDGE_HTTP_URL = "http://127.0.0.1:${ai.antigem.BuildConfig.BRIDGE_PORT}"
 
-        /**
-         * The rooted Ubuntu chroot listens on ports of its own (Termux's + this): its bridge can outlive the app, so a
-         * chroot bridge still running never blocks the Termux one after a switch (and both could run at once).
-         */
-        const val CHROOT_PORT_OFFSET = 100
-        val DEFAULT_CHROOT_HUB_URL = "http://127.0.0.1:${ai.antigem.BuildConfig.HUB_PORT + CHROOT_PORT_OFFSET}"
-        val DEFAULT_CHROOT_BRIDGE_HTTP_URL = "http://127.0.0.1:${ai.antigem.BuildConfig.BRIDGE_PORT + CHROOT_PORT_OFFSET}"
-
-        /** This phone's default addresses for the Termux environment or the Ubuntu chroot. */
-        fun defaultLocalHubUrl(chroot: Boolean) = if (chroot) DEFAULT_CHROOT_HUB_URL else DEFAULT_HUB_URL
-        fun defaultLocalBridgeUrl(chroot: Boolean) = if (chroot) DEFAULT_CHROOT_BRIDGE_HTTP_URL else DEFAULT_BRIDGE_HTTP_URL
+        /** This phone's default addresses. */
+        fun defaultLocalHubUrl() = DEFAULT_HUB_URL
+        fun defaultLocalBridgeUrl() = DEFAULT_BRIDGE_HTTP_URL
 
         /** The defaults every install used before ports became per app; a saved copy of them follows the new default. */
         private const val LEGACY_HUB_URL = "http://127.0.0.1:1235"
@@ -385,7 +372,7 @@ class AuthPreferences(private val context: Context) {
         /** Settings that also live in the SharedPreferences copy, with the same names and types. */
         private val MIRRORED_STRINGS = listOf(
             AGY_BINARY_PATH, AGY_BRIDGE_BINARY_PATH, AGY_BRIDGE_HTTP_URL, AGY_HUB_URL, APP_THEME_MODE, CHAT_HEADER_ITEMS,
-            CHROOT_USERNAME, CLAUDE_BINARY_PATH, ENVIRONMENT_TYPE, FLOATING_SWITCHER_HANDLE_ICON, FLOATING_SWITCHER_ITEMS,
+            CLAUDE_BINARY_PATH, FLOATING_SWITCHER_HANDLE_ICON, FLOATING_SWITCHER_ITEMS,
             FLOATING_SWITCHER_ORIENTATION, PAGE_OVERVIEW_LAYOUT, PAGE_OVERVIEW_MODE, SECURITY_TOKEN, TERMINAL_CURSOR_STYLE,
             TERMINAL_DRAWER_SWIPE_AREA, TERMINAL_EXTRA_KEYS, TERMINAL_SESSION_SHORTCUTS, TERMINAL_THEME,
         )
@@ -419,8 +406,7 @@ class AuthPreferences(private val context: Context) {
             MIRRORED_INTS.forEach { k -> (saved[k.name] as? Int)?.let { prefs[k] = it } }
             MIRRORED_FLOATS.forEach { k -> (saved[k.name] as? Float)?.let { prefs[k] = it } }
             val toolsInstalled = runCatching {
-                ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(ctx) ||
-                    ai.antigem.data.local.chroot.ChrootManager.activeInstall(ctx) != null
+                ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(ctx)
             }.getOrDefault(false)
             if (toolsInstalled) {
                 prefs[IS_LOCAL_TOOLS_INSTALLED] = true
@@ -857,35 +843,9 @@ class AuthPreferences(private val context: Context) {
 
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
-    fun isChrootModeSync(): Boolean = syncPrefs.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
-
     /** Waits until the settings saved with apply() are on disk (an empty commit writes after them), e.g. before exit(). */
     fun flushSync() {
         syncPrefs.edit().commit()
-    }
-
-    fun saveEnvironmentTypeSync(type: String) {
-        syncPrefs.edit().putString("environment_type", type).commit()
-    }
-
-    suspend fun setEnvironmentType(type: String) {
-        context.dataStore.edit { prefs ->
-            prefs[ENVIRONMENT_TYPE] = type
-        }
-        saveEnvironmentTypeSync(type)
-    }
-
-    fun getChrootUsernameSync(): String = syncPrefs.getString("chroot_username", "ubuntu") ?: "ubuntu"
-
-    fun saveChrootUsernameSync(username: String) {
-        syncPrefs.edit().putString("chroot_username", username).commit()
-    }
-
-    suspend fun setChrootUsername(username: String) {
-        context.dataStore.edit { prefs ->
-            prefs[CHROOT_USERNAME] = username
-        }
-        saveChrootUsernameSync(username)
     }
 
     fun saveRemoteModeSync(enabled: Boolean) {
@@ -956,23 +916,6 @@ class AuthPreferences(private val context: Context) {
     }
 
     /** Paths ON THE SERVER (blank = automatic: the bridge the app installs, `agy`/`claude` found by the bridge). */
-    /** The Ubuntu chroot's agent paths, inside the chroot ("" = the default: where each agent's own installer puts it). */
-    fun getChrootBridgeBinSync(): String = syncPrefs.getString("chroot_bridge_bin", "") ?: ""
-    fun getChrootAgyBinSync(): String = syncPrefs.getString("chroot_agy_bin", "") ?: ""
-    fun getChrootClaudeBinSync(): String = syncPrefs.getString("chroot_claude_bin", "") ?: ""
-    fun getChrootOpenCodeBinSync(): String = syncPrefs.getString("chroot_opencode_bin", "") ?: ""
-    fun getChrootCodexBinSync(): String = syncPrefs.getString("chroot_codex_bin", "") ?: ""
-
-    fun saveChrootBinariesSync(bridge: String, agy: String, claude: String, openCode: String, codex: String) {
-        syncPrefs.edit()
-            .putString("chroot_bridge_bin", bridge.trim())
-            .putString("chroot_agy_bin", agy.trim())
-            .putString("chroot_claude_bin", claude.trim())
-            .putString("chroot_opencode_bin", openCode.trim())
-            .putString("chroot_codex_bin", codex.trim())
-            .apply()
-    }
-
     fun getRemoteBridgeBinSync(): String = syncPrefs.getString("remote_bridge_bin", "") ?: ""
     fun getRemoteAgyBinSync(): String = syncPrefs.getString("remote_agy_bin", "") ?: ""
     fun getRemoteClaudeBinSync(): String = syncPrefs.getString("remote_claude_bin", "") ?: ""
@@ -1047,18 +990,6 @@ class AuthPreferences(private val context: Context) {
                 prefs[AGY_BRIDGE_HTTP_URL] = trimmed
             }
         }
-    }
-
-    /**
-     * The phone's runtime changed (Termux ↔ Ubuntu chroot): addresses that were the other runtime's defaults become
-     * this one's. An address the user set stays as it is; server mode keeps its server addresses.
-     */
-    suspend fun applyLocalRuntimeUrls(chroot: Boolean) {
-        if (currentRemoteMode) return
-        val hub = storedHubUrl.trim().trimEnd('/')
-        val bridge = storedBridgeHttpUrl.trim().trimEnd('/')
-        if (hub.isEmpty() || hub == defaultLocalHubUrl(!chroot)) saveAgyHubUrl(defaultLocalHubUrl(chroot))
-        if (bridge.isEmpty() || bridge == defaultLocalBridgeUrl(!chroot)) saveAgyBridgeHttpUrl(defaultLocalBridgeUrl(chroot))
     }
 
     suspend fun saveThemeMode(mode: String) {
@@ -1238,31 +1169,30 @@ class AuthPreferences(private val context: Context) {
 
     val floatingSwitcherItems: Flow<List<String>> = context.dataStore.data
         .map {
-            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files,private"
+            val raw = it[FLOATING_SWITCHER_ITEMS] ?: "chat,ide,terminal,browser,notes,files"
             withNotesSwitcherItem(raw.split(",").map { s -> s.trim() }.filter { s -> s.isNotEmpty() })
         }
 
     fun getFloatingSwitcherItemsSync(): List<String> {
-        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files,private") ?: "chat,ide,terminal,browser,notes,files,private"
+        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files") ?: "chat,ide,terminal,browser,notes,files"
         return withNotesSwitcherItem(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
     }
 
-    /** Lists saved before Notes / Files / Private Space existed get them at the end, until the user customizes the switcher items themselves. */
+    /** Lists saved before Notes / Files existed get them at the end, until the user customizes the switcher items themselves. */
     private fun withNotesSwitcherItem(items: List<String>): List<String> {
-        // "network" was the Network Interceptor's page, which this build no longer ships: drop it so a saved tile
-        // doesn't show up as a dead button with no page behind it
-        val withoutRetired = items.filter { it != "network" }
+        // "network" and "private" were pages this build no longer ships: drop them so a saved tile doesn't show up
+        // as a dead button with no page behind it
+        val withoutRetired = items.filter { it != "network" && it != "private" }
         val withNotes = if ("notes" in withoutRetired || syncPrefs.getBoolean("floating_switcher_items_has_notes", false)) withoutRetired else withoutRetired + "notes"
         val withFiles = if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"
-        val withPrivate = if ("private" in withFiles || syncPrefs.getBoolean("floating_switcher_items_has_private", false)) withFiles else withFiles + "private"
-        return if ("teams" in withPrivate || syncPrefs.getBoolean("floating_switcher_items_has_teams", false)) withPrivate else withPrivate + "teams"
+        return if ("teams" in withFiles || syncPrefs.getBoolean("floating_switcher_items_has_teams", false)) withFiles else withFiles + "teams"
     }
 
     suspend fun saveFloatingSwitcherItems(items: List<String>) {
         val raw = items.joinToString(",")
         syncPrefs.edit().putString("floating_switcher_items", raw)
             .putBoolean("floating_switcher_items_has_notes", true).putBoolean("floating_switcher_items_has_files", true)
-            .putBoolean("floating_switcher_items_has_private", true).putBoolean("floating_switcher_items_has_teams", true).apply()
+            .putBoolean("floating_switcher_items_has_teams", true).apply()
         context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
     }
 
@@ -1559,20 +1489,6 @@ class AuthPreferences(private val context: Context) {
         context.dataStore.edit { it[HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING] = seen }
     }
 
-    /** The floating pet (Gemmy and friends): on by default (Settings → Pets). */
-    val isGemmyEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_GEMMY_ENABLED] ?: true }
-
-    suspend fun setGemmyEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[IS_GEMMY_ENABLED] = enabled }
-    }
-
-    /** The one-time "Meet Gemmy" dialog was answered; Gemmy only appears after that. */
-    val hasSeenGemmyIntro: Flow<Boolean> = context.dataStore.data.map { it[HAS_SEEN_GEMMY_INTRO] ?: false }
-
-    suspend fun setHasSeenGemmyIntro(seen: Boolean) {
-        context.dataStore.edit { it[HAS_SEEN_GEMMY_INTRO] = seen }
-    }
-
     /** The one-time AI security review (passed all 7 questions or explicitly accepted risk). */
     val hasCompletedSecurityReview: Flow<Boolean> = context.dataStore.data.map {
         it[HAS_COMPLETED_SECURITY_REVIEW] ?: false
@@ -1580,14 +1496,6 @@ class AuthPreferences(private val context: Context) {
 
     suspend fun setHasCompletedSecurityReview(completed: Boolean) {
         context.dataStore.edit { it[HAS_COMPLETED_SECURITY_REVIEW] = completed }
-    }
-
-    /** Settings → Pets as JSON (ui.components.pet.PetSettings); "" = all defaults. */
-    val petSettingsJson: Flow<String> = context.dataStore.data.map { it[PET_SETTINGS_JSON] ?: "" }
-
-    /** Changes the pet settings in one atomic edit: [transform] gets the saved JSON ("" when none) and returns the new one. */
-    suspend fun updatePetSettingsJson(transform: (String) -> String) {
-        context.dataStore.edit { it[PET_SETTINGS_JSON] = transform(it[PET_SETTINGS_JSON] ?: "") }
     }
 
     val terminalLauncherStyle: Flow<String> = context.dataStore.data.map {

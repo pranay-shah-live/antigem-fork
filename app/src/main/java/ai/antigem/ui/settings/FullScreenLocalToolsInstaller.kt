@@ -87,17 +87,6 @@ fun FullScreenLocalToolsInstaller(
     // 0: Auto GitHub, 1: Base minimum, 2: Local ZIP File
     var selectedSourceType by remember { mutableStateOf(0) }
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
-    // the rooted Ubuntu chroot has its own full-page setup
-    var showChrootSetup by remember { mutableStateOf(false) }
-    if (showChrootSetup) {
-        ai.antigem.ui.settings.chroot.ChrootSetupDialog(
-            onDismiss = { showChrootSetup = false },
-            onDone = {
-                showChrootSetup = false
-                onComplete()
-            }
-        )
-    }
     var showLogs by remember { mutableStateOf(false) }
     var selectedMirror by remember { mutableStateOf(RootfsMirror.GITHUB) }
     // the site of the last full-rootfs download started here; null when the last install was something else
@@ -108,7 +97,7 @@ fun FullScreenLocalToolsInstaller(
     ) { uri: Uri? ->
         if (uri != null) {
             selectedFileUri = uri
-            selectedSourceType = 2
+            selectedSourceType = 3
         }
     }
 
@@ -122,9 +111,13 @@ fun FullScreenLocalToolsInstaller(
             0 -> installFull()
             1 -> {
                 lastMirror = null
-                LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.BaseMinimum)
+                LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.Lite)
             }
             2 -> {
+                lastMirror = null
+                LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.BaseMinimum)
+            }
+            3 -> {
                 val uri = selectedFileUri
                 when {
                     uri != null -> {
@@ -193,8 +186,7 @@ fun FullScreenLocalToolsInstaller(
                             selectedMirror = selectedMirror,
                             onSelectMirror = { selectedMirror = it },
                             onSelect = { selectedSourceType = it },
-                            onPickZip = { zipPickerLauncher.launch("*/*") },
-                            onOpenChroot = { showChrootSetup = true }
+                            onPickZip = { zipPickerLauncher.launch("*/*") }
                         )
 
                         is LocalInstallerState.Discovering -> InstallerCard {
@@ -277,7 +269,8 @@ fun FullScreenLocalToolsInstaller(
                         PrimaryButton(
                             text = when (selectedSourceType) {
                                 0 -> "Install (${LocalEnvironmentManager.ROOTFS_SIZE_LABEL})"
-                                1 -> L.settings.fullScreenLocalToolsInstaller.installMinimal33Mb
+                                1 -> L.settings.fullScreenLocalToolsInstaller.installLite218Mb
+                                2 -> L.settings.fullScreenLocalToolsInstaller.installMinimal33Mb
                                 else -> if (selectedFileUri != null) L.settings.fullScreenLocalToolsInstaller.installFromZip else L.settings.fullScreenLocalToolsInstaller.chooseAZipFile
                             },
                             icon = Icons.Default.Download,
@@ -479,8 +472,7 @@ private fun SourcePicker(
     selectedMirror: RootfsMirror,
     onSelectMirror: (RootfsMirror) -> Unit,
     onSelect: (Int) -> Unit,
-    onPickZip: () -> Unit,
-    onOpenChroot: () -> Unit
+    onPickZip: () -> Unit
 ) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SourceOption(
@@ -497,32 +489,33 @@ private fun SourcePicker(
                 }
             }
         }
+        if (LocalEnvironmentManager.LITE_BOOTSTRAP_AVAILABLE) {
+            SourceOption(
+                icon = Icons.Outlined.Bolt,
+                title = L.settings.fullScreenLocalToolsInstaller.lite,
+                tag = LocalEnvironmentManager.LITE_BOOTSTRAP_SIZE_LABEL,
+                description = L.settings.fullScreenLocalToolsInstaller.liteDescription,
+                selected = selected == 1,
+                onClick = { onSelect(1) }
+            )
+        }
         SourceOption(
             icon = Icons.Outlined.Bolt,
             title = L.settings.fullScreenLocalToolsInstaller.minimal,
             tag = "~33 MB",
             description = L.settings.fullScreenLocalToolsInstaller.cleanTermuxBaseForGetbootstraparchCore(LocalEnvironmentManager.getBootstrapArch()),
-            selected = selected == 1,
-            onClick = { onSelect(1) }
-        )
-        SourceOption(
-            icon = Icons.Outlined.Storage,
-            title = L.common.ubuntuChrootRoot,
-            tag = "Rooted phones · Magisk / KernelSU / APatch",
-            description = L.settings.fullScreenLocalToolsInstaller.aRealUbuntuInsteadOfAntigems,
-            selected = false,
-            onClick = onOpenChroot,
-            choice = false
+            selected = selected == 2,
+            onClick = { onSelect(2) }
         )
         SourceOption(
             icon = Icons.Outlined.FolderOpen,
             title = L.settings.fullScreenLocalToolsInstaller.fromAZipFile,
             tag = null,
             description = L.settings.fullScreenLocalToolsInstaller.aBootstrapBackupOrCustomRootfs,
-            selected = selected == 2,
-            onClick = { onSelect(2) }
+            selected = selected == 3,
+            onClick = { onSelect(3) }
         ) {
-            AnimatedVisibility(visible = selected == 2) {
+            AnimatedVisibility(visible = selected == 3) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
                     OutlinedButton(
                         onClick = onPickZip,

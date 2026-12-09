@@ -112,52 +112,20 @@ val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "a
 require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
 val isX86 = targetAbi == "x86_64"
 
-// The rooted Ubuntu chroot runs a Linux build of the bridge (~4 MB), so the normal arm64 release leaves it out and the
-// chroot one carries it: `-Pchroot=true` (AntiGem-Fork-v<version>-chroot.apk). The x86_64 APK always has it (there is one
-// x86_64 APK). Without the flag debug builds have it and release builds don't; `-Pchroot=false` leaves it out of debug
-// builds too (to see the normal build's "Get the chroot build" page).
-val chrootProp = (findProperty("chroot") as String?)?.trim()?.lowercase()?.ifEmpty { null }
 val persistentDebugKeystore = (findProperty("debugKeystore") as String?)?.trim()?.ifEmpty { null }
 val persistentDebugStorePassword = (findProperty("debugStorePassword") as String?)?.trim()?.ifEmpty { null }
 val persistentDebugKeyAlias = (findProperty("debugKeyAlias") as String?)?.trim()?.ifEmpty { null }
-require(chrootProp == null || chrootProp == "true" || chrootProp == "false") { "-Pchroot must be true or false, not $chrootProp" }
-fun hasChroot(buildType: String): Boolean = isX86 || when (chrootProp) {
-    "true" -> true
-    "false" -> false
-    else -> buildType == "debug"
-}
-// the APK's name suffix in a release: the in-app updater downloads the file of its own kind
-val apkSuffix = when {
-    isX86 -> "-x86_64"
-    chrootProp == "true" -> "-chroot"
-    else -> ""
-}
+// the APK's name suffix in a release: the in-app updater downloads the file of its own kind (the Lite app)
+val apkSuffix = if (isX86) "-lite-x86_64" else "-lite"
 
-
-val netcapProp = (findProperty("netcap") as String?)?.trim()?.lowercase()?.ifEmpty { null }
-require(netcapProp == null || netcapProp == "bundle" || netcapProp == "download") { "-Pnetcap must be bundle or download, not $netcapProp" }
-fun bundlesNetcap(buildType: String): Boolean = when (netcapProp) {
-    "bundle" -> true
-    "download" -> false
-    else -> buildType == "debug"
-}
-val netcapPin: Map<*, *> = rootProject.file("netcap/release.json").let { f ->
-    if (!f.exists()) throw GradleException("netcap/release.json is missing (the engine's pinned version)")
-    StrictJson.parse(f.readText()) as? Map<*, *> ?: throw GradleException("netcap/release.json must be one JSON object")
-}
-val netcapVersion = netcapPin["version"] as? String ?: throw GradleException("netcap/release.json needs \"version\"")
-val netcapArch = if (isX86) "amd64" else "arm64"
-val netcapAsset = (netcapPin["assets"] as? Map<*, *>)?.get(netcapArch) as? Map<*, *>
-val netcapSha256 = netcapAsset?.get("sha256") as? String
-val netcapSize = (netcapAsset?.get("size") as? Number)?.toLong() ?: 0L
-val netcapUrl = "https://github.com/antigem/antigem/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
 
 android {
     namespace = "ai.antigem"
     compileSdk = 37
     compileSdkMinor = 1
     defaultConfig {
-        applicationId = "antigem.ai"
+        // Antigem Lite: a separate app (same 10-byte length as com.termux) installed beside the full antigem.ai app.
+        applicationId = "antigem.lt"
         minSdk = 24
         targetSdk = 28
         versionCode = appVersionCode
@@ -168,12 +136,8 @@ android {
         ndk { abiFilters += if (isX86) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
         // "arm64" or "x86_64": picks the glibc loader and the bundled glibc at run time
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
-        // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (AntiGem-Fork-v<version><suffix>.apk)
+        // "-lite" or "-lite-x86_64": the release file the in-app updater downloads (AntiGem-Fork-v<version><suffix>.apk)
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
-        buildConfigField("String", "NETCAP_VERSION", "\"$netcapVersion\"")
-        buildConfigField("String", "NETCAP_URL", "\"$netcapUrl\"")
-        buildConfigField("String", "NETCAP_SHA256", "\"${netcapSha256 ?: ""}\"")
-        buildConfigField("long", "NETCAP_SIZE", "${netcapSize}L")
         // a beta build (version.json's beta is newer than its stable release): its updater follows the betas too
         buildConfigField("boolean", "IS_BETA", "$isBetaBuild")
         // the version.json the updater reads follows this build's branch: merge-test builds read merge-test,
@@ -181,9 +145,10 @@ android {
         // GITHUB_REF_NAME is set by GitHub Actions on every CI run; reading it is configuration-cache safe
         // (no external process), unlike ProcessBuilder/git which Gradle's configuration cache rejects.
         val updateVersionUrl = when (System.getenv("GITHUB_REF_NAME")) {
+            "backup" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/backup/version.json"
             "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
             "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
-            else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+            else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/backup/version.json"
         }
         buildConfigField("String", "UPDATE_VERSION_URL", "\"$updateVersionUrl\"")
     }
@@ -225,14 +190,11 @@ android {
             buildConfigField("int", "BRIDGE_PORT", "1238")
             buildConfigField("int", "HUB_PORT", "1239")
             buildConfigField("int", "BROWSER_MCP_PORT", "8767")
-            // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
-            buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
         release {
             buildConfigField("int", "BRIDGE_PORT", "1236")
             buildConfigField("int", "HUB_PORT", "1237")
             buildConfigField("int", "BROWSER_MCP_PORT", "8767")
-            buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
@@ -244,7 +206,7 @@ android {
     }
 
     base {
-        // antiGem, antiGem-chroot or antiGem-x86_64
+        // antiGem-lite or antiGem-lite-x86_64
         archivesName.set("antiGem$apkSuffix")
     }
 
@@ -285,11 +247,6 @@ android {
         // jcodings (pulled in by the editor's TextMate highlighting through joni) ships character-set converters
         // (Big5, EUC-JP, GBK…, 1.1 MB) that regex matching never uses; its Unicode tables (tables/CR_*) stay
         excludes += "tables/Transcoder_*"
-      }
-      jniLibs {
-        // On-device models: LiteRT-LM's native library (22 MB) is not in the APK. The bridge downloads it from Google's
-        // Maven when the user turns the feature on, and LocalLlmEngine loads it with System.load (pkg/localllm)
-        excludes += "**/liblitertlm_jni.so"
       }
     }
 
@@ -358,10 +315,6 @@ dependencies {
   // Pure Java/Kotlin SSH Client (Persistent Termux SSH connection pool)
   implementation("com.github.mwiede:jsch:0.2.20")
 
-  // On-device models (Google AI Edge LiteRT-LM, the engine of AI Edge Gallery): only its Kotlin API is packaged, the
-  // native library is downloaded at runtime (see packaging.jniLibs). Same version as RuntimeVersion in the bridge's
-  // pkg/localllm: change both together.
-  implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.1")
   implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
 
   // HTML Parser & Web Content Scraper (Free Web Search & Webpage Reader)
@@ -453,32 +406,6 @@ val buildAgyIdeBridge = tasks.register<Exec>("buildAgyIdeBridge") {
   commandLine("go", "build", "-ldflags=-s -w", "-o", rawFile.absolutePath, "main.go")
 }
 
-// The rooted Ubuntu chroot runs a plain Linux build of the bridge: the Android one asks for Android's linker
-// (/system/bin/linker64), which a chroot does not have. Static (no cgo), so it runs on any glibc or musl rootfs.
-val agyIdeBridgeLinuxRaw = layout.buildDirectory.file("intermediates/agyIdeBridge/agy_ide_bridge_linux")
-val buildAgyIdeBridgeLinux = tasks.register<Exec>("buildAgyIdeBridgeLinux") {
-  dependsOn(syncBridgeVersion)
-  val bridgeSourceDir = layout.projectDirectory.dir("../agy_ide_bridge")
-  val rawFile = agyIdeBridgeLinuxRaw.get().asFile
-
-  doFirst {
-    rawFile.parentFile.mkdirs()
-  }
-
-  workingDir = bridgeSourceDir.asFile
-  environment("GOOS", "linux")
-  environment("GOARCH", if (isX86) "amd64" else "arm64")
-  environment("CGO_ENABLED", "0")
-  commandLine("go", "build", "-ldflags=-s -w", "-o", rawFile.absolutePath, "main.go")
-}
-
-// It is packed only into the builds with the Ubuntu chroot (hasChroot): from each variant's own generated folder
-// (LinuxBridgeAssetTask, androidComponents below), so a build without it can't pick up a copy. Builds before that
-// wrote it into src/main/assets/bin, where every build would package it: removed.
-val deleteLegacyLinuxBridgeAsset = tasks.register<Delete>("deleteLegacyLinuxBridgeAsset") {
-  delete(layout.projectDirectory.file("src/main/assets/bin/agy_ide_bridge_linux.xz"))
-}
-
 val compressAgyIdeBridge = tasks.register<Exec>("compressAgyIdeBridge") {
   dependsOn(buildAgyIdeBridge)
   val binDir = layout.projectDirectory.dir("src/main/assets/bin").asFile
@@ -520,7 +447,7 @@ val copyScriptsToAssets = tasks.register<Copy>("copyScriptsToAssets") {
 }
 
 tasks.named("preBuild") {
-  dependsOn(compressAgyIdeBridge,  deleteLegacyLinuxBridgeAsset, copyScriptsToAssets)
+  dependsOn(compressAgyIdeBridge, copyScriptsToAssets)
 }
 
 
@@ -544,17 +471,9 @@ val bundleExtensionDocs by tasks.registering(Sync::class) {
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/extensionDocAssets").get().asFile)
 tasks.named("preBuild").configure { dependsOn(bundleExtensionDocs) }
 
-// The mini app guide: served by the Mini App Developer MCP (miniapp_guide) and copied to ~/mini-apps/docs on the phone.
-val bundleMiniAppDocs by tasks.registering(Sync::class) {
-    from(rootProject.file("mini_app_docs"))
-    into(layout.buildDirectory.dir("generated/miniAppDocAssets/mini-app-docs"))
-}
-android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/miniAppDocAssets").get().asFile)
-tasks.named("preBuild").configure { dependsOn(bundleMiniAppDocs) }
-
 /**
  * am.apk: the Java code of the Linux system's `am` command (termux-am), built from the termux-am submodule
- * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as antigem.ai. Termux's own one says
+ * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as antigem.lt. Termux's own one says
  * com.termux, which Android refuses for this app; TermuxRelocation puts ours in place of it. Each app variant gets the
  * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
  * generated folder so variants built together can't mix them up.
@@ -574,33 +493,6 @@ abstract class TermuxAmAssetTask : DefaultTask() {
         bin.deleteRecursively()
         bin.mkdirs()
         apk.copyTo(File(bin, "am.apk"), overwrite = true)
-    }
-}
-
-/**
- * The Linux build of the bridge for the Ubuntu chroot, xz-compressed into <outputDir>/bin/agy_ide_bridge_linux.xz (the
- * app unpacks it in ChrootManager.linuxBridgeFile). Only the variants with the chroot get it (hasChroot).
- */
-abstract class LinuxBridgeAssetTask : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val rawBridge: RegularFileProperty
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun compress() {
-        val bin = outputDir.get().asFile.resolve("bin")
-        bin.deleteRecursively()
-        bin.mkdirs()
-        val out = File(bin, "agy_ide_bridge_linux.xz")
-        // preset 6 with an 8 MB dictionary, like the Android bridge: little memory to unpack
-        val xz = ProcessBuilder("xz", "-3", "-T0", "-c", rawBridge.get().asFile.absolutePath)
-            .redirectOutput(out)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
-        if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawBridge.get().asFile}")
     }
 }
 
@@ -1096,8 +988,8 @@ androidComponents {
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateSettingsIndex, GenerateSettingsIndexTask::outputDir)
 
-        // Every fork build uses antigem.ai, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
-        variant.applicationId.set("antigem.ai")
+        // Antigem Lite's app ID: same length as com.termux for Termux's byte-for-byte package rewrite.
+        variant.applicationId.set("antigem.lt")
 
         val amBuildType = if (variant.buildType == "release") "release" else "debug"
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {
@@ -1106,14 +998,6 @@ androidComponents {
         }
         variant.sources.assets?.addGeneratedSourceDirectory(termuxAm, TermuxAmAssetTask::outputDir)
 
-        // the Ubuntu chroot's Linux bridge: only in the builds with the chroot (the -chroot and x86_64 APKs, debug)
-        if (hasChroot(variant.buildType ?: "release")) {
-            val linuxBridge = tasks.register<LinuxBridgeAssetTask>("linuxBridgeAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
-                dependsOn(buildAgyIdeBridgeLinux)
-                rawBridge.set(agyIdeBridgeLinuxRaw)
-            }
-            variant.sources.assets?.addGeneratedSourceDirectory(linuxBridge, LinuxBridgeAssetTask::outputDir)
-        }
     }
 }
 

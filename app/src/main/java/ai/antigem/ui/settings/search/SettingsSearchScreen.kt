@@ -113,9 +113,7 @@ private fun topIcon(section: SettingsSection): Pair<ImageVector, Color> {
     val c = ai.antigem.theme.AppColors
     return when (section) {
         SettingsSection.THEMES -> Icons.Outlined.Palette to c.accentPink
-        SettingsSection.LANGUAGE -> Icons.Outlined.Translate to c.accentTeal
         SettingsSection.APPEARANCE -> Icons.Outlined.Tune to c.accentAlt
-        SettingsSection.PETS -> Icons.Outlined.Pets to c.accentPink
         SettingsSection.HOME_SCREEN -> Icons.Outlined.Widgets to c.accentTeal
         SettingsSection.FILE_PICKER -> Icons.Outlined.FolderShared to c.warning
         SettingsSection.SERVERS -> Icons.Outlined.Dns to c.info
@@ -124,26 +122,18 @@ private fun topIcon(section: SettingsSection): Pair<ImageVector, Color> {
         SettingsSection.CLAUDE -> Icons.Outlined.AutoAwesome to ai.antigem.ui.components.ClaudeAccent
         SettingsSection.OPENCODE -> Icons.Outlined.Code to ai.antigem.ui.components.OpenCodeAccent
         SettingsSection.CODEX -> Icons.Outlined.Terminal to ai.antigem.ui.components.CodexAccent
-        SettingsSection.DSH -> Icons.Outlined.Terminal to ai.antigem.ui.components.DshAccent
-        SettingsSection.LOCAL -> Icons.Outlined.Memory to ai.antigem.ui.components.LocalAccent
         SettingsSection.TEAMS -> Icons.Outlined.Groups to c.accentIndigo
         SettingsSection.JARVIS -> Icons.Outlined.RecordVoiceOver to c.accentTeal
         SettingsSection.WEBVIEW_EXTENSIONS -> Icons.Outlined.Extension to c.accentAlt
         SettingsSection.SLASH_COMMANDS -> Icons.Outlined.Bolt to c.warning
         SettingsSection.TERMINAL -> Icons.Outlined.Terminal to c.accentIndigo
-        SettingsSection.NETWORK_INTERCEPTOR -> Icons.Outlined.NetworkCheck to c.accentTeal
         SettingsSection.BACKUPS -> Icons.Outlined.Backup to c.info
         SettingsSection.DATA_PROTECTION -> Icons.Outlined.Security to c.success
         SettingsSection.PROJECT_CHECKPOINTS -> Icons.Outlined.History to c.info
-        SettingsSection.CONNECT_PC -> Icons.Outlined.Computer to c.accentTeal
-        SettingsSection.STEM_RENDERING -> Icons.Outlined.Science to c.accentTeal
         SettingsSection.DIAGNOSTICS -> Icons.Outlined.Speed to c.success
         SettingsSection.TERMUX_SUPPORT -> Icons.Outlined.Cable to c.accentIndigo
-        SettingsSection.X11_DESKTOP -> Icons.Outlined.DesktopWindows to c.accentIndigo
         SettingsSection.UTILITIES -> Icons.Outlined.Handyman to c.accentTeal
         SettingsSection.GITHUB -> Icons.Outlined.AccountTree to c.accentAlt
-        SettingsSection.REA -> Icons.Outlined.BugReport to c.accentPink
-        SettingsSection.ANDROID_DEV -> Icons.Outlined.Android to c.success
         SettingsSection.ADB_CONNECT, SettingsSection.ANDROID_AUTOMATION -> Icons.Outlined.PhoneAndroid to c.accentTeal
         SettingsSection.UPDATES -> Icons.Outlined.SystemUpdateAlt to c.info
         SettingsSection.TROUBLESHOOT -> Icons.Outlined.HealthAndSafety to c.warning

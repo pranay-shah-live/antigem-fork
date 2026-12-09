@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,19 +48,11 @@ val OpenCodeAccent = Color(0xFF10B981)
 /** Codex's color across the app. */
 val CodexAccent = Color(0xFF8B5CF6)
 
-/** The Local agent's (on-device models) color across the app. */
-val LocalAccent = Color(0xFF0EA5E9)
-
-/** DeepSeek Harness's color across the app (DeepSeek's blue). */
-val DshAccent = Color(0xFF4D6BFE)
-
 fun AgentKind.label(): String = when (this) {
     AgentKind.AGY -> L.common.antigravity
     AgentKind.CLAUDE -> L.common.claudeCode
     AgentKind.OPENCODE -> "OpenCode"
     AgentKind.CODEX -> L.common.codex
-    AgentKind.LOCAL -> L.common.onDevice
-    AgentKind.DSH -> L.common.deepseekHarness
 }
 
 fun AgentKind.accent(): Color = when (this) {
@@ -71,8 +60,6 @@ fun AgentKind.accent(): Color = when (this) {
     AgentKind.CLAUDE -> ClaudeAccent
     AgentKind.OPENCODE -> OpenCodeAccent
     AgentKind.CODEX -> CodexAccent
-    AgentKind.LOCAL -> LocalAccent
-    AgentKind.DSH -> DshAccent
 }
 
 /**
@@ -133,14 +120,12 @@ val CenteredAbovePinnedLast: Arrangement.Vertical = object : Arrangement.Vertica
     }
 }
 
-/** The letters on an agent's badge; On-device has a phone instead (no brand name to shorten). */
-private fun AgentKind.badgeLetters(): String? = when (this) {
+/** The letters on an agent's badge. */
+private fun AgentKind.badgeLetters(): String = when (this) {
     AgentKind.AGY -> "AGY"
     AgentKind.CLAUDE -> "CC"
     AgentKind.OPENCODE -> "OC"
     AgentKind.CODEX -> "CX"
-    AgentKind.LOCAL -> null
-    AgentKind.DSH -> "DS"
 }
 
 @Composable
@@ -182,11 +167,7 @@ private fun AgentBadge(
                 ) {
                     val letters = agent.badgeLetters()
                     val tint = if (isSelected) Color.White else accent
-                    if (letters != null) {
-                        Text(text = letters, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = tint, maxLines = 1)
-                    } else {
-                        Icon(imageVector = Icons.Outlined.PhoneAndroid, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-                    }
+                    Text(text = letters, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = tint, maxLines = 1)
                 }
                 statusColor?.let { dot ->
                     // the dot sits on the circle's edge, cut out of it by a ring of the page's color

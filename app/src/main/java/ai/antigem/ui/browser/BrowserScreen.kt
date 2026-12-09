@@ -150,7 +150,6 @@ fun BrowserScreen(
     var showTabOverview by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
-    var showCdpEndpoint by remember { mutableStateOf(false) }
     var isControlsVisible by remember { mutableStateOf(true) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     var footerHeightPx by remember { mutableFloatStateOf(0f) }
@@ -856,13 +855,8 @@ fun BrowserScreen(
                 android.widget.Toast.makeText(context, L.browser.screen.tabCacheCleared, android.widget.Toast.LENGTH_SHORT).show()
             },
             onClearBrowsingData = { showClearDataConfirm = true },
-            onAutomationEndpoint = { showCdpEndpoint = true },
             onCloseBrowser = { onClose() }
         )
-    }
-
-    if (showCdpEndpoint) {
-        ai.antigem.ui.browser.mcp.CdpEndpointSheet(onDismiss = { showCdpEndpoint = false })
     }
 
     if (showClearDataConfirm) {
@@ -968,7 +962,6 @@ private fun BrowserMenuSheet(
     onToggleDevTools: () -> Unit,
     onClearTabCache: () -> Unit,
     onClearBrowsingData: () -> Unit,
-    onAutomationEndpoint: () -> Unit,
     onCloseBrowser: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1117,18 +1110,6 @@ private fun BrowserMenuSheet(
                             color = dividerColor
                         )
                     }
-                    val endpoint by ai.antigem.ui.browser.mcp.CdpEndpoint.state.collectAsState()
-                    BrowserMenuRow(
-                        icon = Icons.Rounded.Hub,
-                        title = L.browser.cdp.menuTitle,
-                        subtitle = if (endpoint.enabled) L.browser.cdp.menuOn else L.browser.cdp.menuOff,
-                        onClick = { closeThen(onAutomationEndpoint) }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 60.dp),
-                        thickness = 0.5.dp,
-                        color = dividerColor
-                    )
                     BrowserMenuRow(
                         icon = Icons.Rounded.CleaningServices,
                         title = L.browser.screen.clearTabCache,

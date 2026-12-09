@@ -188,8 +188,7 @@ object ChatSearchCache {
                     val steps = hub.getCascadeTrajectorySteps(conv.id).getOrNull().orEmpty()
                     ai.antigem.domain.chat.TrajectoryEngine().ingestStepsDirect(steps, conv.id)
                 }
-                AgentKind.LOCAL -> viewModel.localBackend.loadMessages(conv.id)
-                else -> emptyList()
+            }
             }
         }.getOrDefault(emptyList())
     }

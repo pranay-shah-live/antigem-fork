@@ -281,7 +281,7 @@ func ollamaRoot(base string) string {
 	return base
 }
 
-// OllamaModelCaps is ollamaCaps for other agents' custom providers (DeepSeek Harness): what an Ollama server says each
+// OllamaModelCaps is ollamaCaps for other agents' custom providers: what an Ollama server says each
 // model can do, or nil when the endpoint does not look like Ollama. Ollama's context is left unknown (see ollamaCaps).
 func OllamaModelCaps(ctx context.Context, base, key string, entries []map[string]interface{}, nativeList bool) map[string]ModelCaps {
 	if !looksLikeOllama(base, entries, nativeList) {

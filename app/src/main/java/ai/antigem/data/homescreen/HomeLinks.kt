@@ -56,9 +56,8 @@ object HomeLinks {
         data class Web(val url: String) : Target
         /**
          * A script of ~/.shortcuts: in a new terminal tab, or in the background (a Run with a notification at the end).
-         * [chroot]: [path] is inside the Ubuntu chroot (links made before the chroot had scripts have no "rt").
          */
-        data class Script(val path: String, val background: Boolean, val chroot: Boolean = false) : Target
+        data class Script(val path: String, val background: Boolean) : Target
         /** One run on the Run page (the finished-script notification). */
         data class RunEntry(val id: String) : Target
         /** A Teams chat (group, team chat, side chat). */
@@ -69,7 +68,6 @@ object HomeLinks {
         data object VoiceCall : Target
         data object Jarvis : Target
         data object FloatingChat : Target
-        data object MiniApps : Target
         /** Settings; [section] a SettingsSection name (null: the main page). */
         data class Settings(val section: String? = null) : Target
     }
@@ -84,7 +82,6 @@ object HomeLinks {
             is Target.Web -> b.authority("web").appendQueryParameter("u", target.url)
             is Target.Script -> b.authority("script").appendQueryParameter("p", target.path)
                 .appendQueryParameter("bg", if (target.background) "1" else "0")
-                .apply { if (target.chroot) appendQueryParameter("rt", "chroot") }
             is Target.RunEntry -> b.authority("run").appendPath(target.id)
             is Target.TeamChat -> b.authority("team").appendPath(target.id)
             Target.TeamNeeds -> b.authority("team-needs")
@@ -92,7 +89,6 @@ object HomeLinks {
             Target.VoiceCall -> b.authority("voice")
             Target.Jarvis -> b.authority("jarvis")
             Target.FloatingChat -> b.authority("float")
-            Target.MiniApps -> b.authority("miniapps")
             is Target.Settings -> {
                 b.authority("settings")
                 target.section?.let { b.appendPath(it.lowercase()) }
@@ -114,8 +110,7 @@ object HomeLinks {
                 "web" -> Target.Web(uri.getQueryParameter("u")?.takeIf { it.isNotBlank() } ?: return null)
                 "script" -> Target.Script(
                     uri.getQueryParameter("p")?.takeIf { it.isNotBlank() } ?: return null,
-                    uri.getQueryParameter("bg") == "1",
-                    uri.getQueryParameter("rt") == "chroot"
+                    uri.getQueryParameter("bg") == "1"
                 )
                 "run" -> Target.RunEntry(seg.getOrNull(0) ?: return null)
                 "team" -> Target.TeamChat(seg.getOrNull(0) ?: return null)
@@ -124,7 +119,6 @@ object HomeLinks {
                 "voice" -> Target.VoiceCall
                 "jarvis" -> Target.Jarvis
                 "float" -> Target.FloatingChat
-                "miniapps" -> Target.MiniApps
                 "settings" -> Target.Settings(seg.getOrNull(0)?.uppercase())
                 else -> null
             }

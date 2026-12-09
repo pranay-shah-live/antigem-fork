@@ -441,7 +441,6 @@ object AndroidAutomation {
      * one is refused then, also when another app is the active window (split screen, a pop-up window): "all windows"
      * trees and waits would otherwise read the Private Space half, and taps, keys, intents or shell commands could work it.
      */
-    private val allowedWhilePrivateSpace = setOf("android_get_status", "android_get_device_info", "android_version", "android_list_apps")
 
     /**
      * Tools that don't use the Accessibility service: they work even when it is turned off. Everything else reads or
@@ -456,10 +455,6 @@ object AndroidAutomation {
     )
 
     suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
-        // AntiGem's Private Space on screen (on its own or beside another app): tools may not read, picture or work the screen
-        if (name !in allowedWhilePrivateSpace && ai.antigem.data.privatespace.PrivateSpace.pageOpen) {
-            return error("AntiGem's Private Space is open on screen (maybe beside another app). While it is visible, phone-control tools can't read, capture or control the screen or run shell commands. Ask the user to leave the Private Space page first.")
-        }
         // tools that don't use the Accessibility service run even while it is turned off
         apiCall(context, name, args)?.let { return it }
         val svc = AutomationAccessibilityService.instance

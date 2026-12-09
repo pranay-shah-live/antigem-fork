@@ -15,7 +15,6 @@ import ai.antigem.data.voice.VoiceCallLaunchActivity
 import ai.antigem.data.voice.VoiceCallLauncher
 import ai.antigem.ui.bubble.FloatingChatActivity
 import ai.antigem.ui.chat.ChatViewModelHolder
-import ai.antigem.ui.miniapps.MiniAppsActivity
 
 /**
  * The invisible screen every home-screen shortcut, app-icon menu entry and widget tap opens (see [HomeLinks]). It
@@ -51,8 +50,6 @@ class HomeLaunchActivity : Activity() {
                 else startActivity(Intent(this, JarvisTalkActivity::class.java).setAction(JarvisLauncher.ACTION_TALK))
             HomeLinks.Target.TerminalWindow ->
                 startActivity(Intent(this, TerminalActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            HomeLinks.Target.MiniApps ->
-                startActivity(Intent(this, MiniAppsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             HomeLinks.Target.FloatingChat -> if (trusted && appRunning()) openFloating() else openApp(intent)
             is HomeLinks.Target.Reply -> {
                 // the floating window shows the chat on screen: open this one first (the app opens it instead when it

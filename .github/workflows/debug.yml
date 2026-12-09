@@ -1,6 +1,6 @@
 name: Debug APK
 
-# Debug build of this branch; the persistent keystore lets future antigem.ai builds update in place.
+# Debug build of this branch; the persistent keystore lets future antigem.lt (Antigem Lite) builds update in place.
 on:
   workflow_dispatch:
 
@@ -13,6 +13,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Lite static checks
+        run: python3 scripts/lite/check_lite.py
 
       # termux-am (termux/TermuxAm): am.apk is built from it. The other embedded folders are not submodules.
       - name: Fetch the termux-am submodule
@@ -40,20 +43,6 @@ jobs:
         run: |
           test -n "$KEYSTORE_BASE64" || { echo "Missing RELEASE_KEYSTORE_BASE64 secret"; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-
-      # vite writes into app/src/main/assets/web-sync and Gradle does not build it, so the
-      # APK would otherwise ship whatever bundle happens to be committed.
-      - name: Set up Node 22
-        uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: web-sync-ui/package-lock.json
-
-      - name: Build Web Sync UI bundle
-        run: |
-          npm --prefix web-sync-ui ci
-          npm --prefix web-sync-ui run build
 
       - name: Build debug APK (arm64)
         run: |

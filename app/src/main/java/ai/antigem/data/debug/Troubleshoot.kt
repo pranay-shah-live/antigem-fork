@@ -11,7 +11,6 @@ import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.SystemStatus
@@ -53,7 +52,7 @@ import java.util.concurrent.TimeUnit
 object Troubleshoot {
     enum class Level { OK, INFO, WARN, BAD }
     enum class Action { RESTART_SERVER, STOP_AGY_PROCESSES, OPEN_SERVERS, OPEN_AGY_CLI, OPEN_AGENTS }
-    enum class Kind { SETUP, NETWORK, BRIDGE, AGY, CLAUDE, OPENCODE, CODEX, DSH, INTERNET, PROCESSES }
+    enum class Kind { SETUP, NETWORK, BRIDGE, AGY, CLAUDE, OPENCODE, CODEX, INTERNET, PROCESSES }
 
     data class Finding(
         val level: Level,
@@ -120,7 +119,6 @@ object Troubleshoot {
 
     private class Facts {
         var localPhone = false
-        var chroot = false
         var remote = false
         var pc = false
         var bridgeUrl = ""
@@ -243,8 +241,7 @@ object Troubleshoot {
         val T = L.settings.troubleshoot
         f.pc = AuthPreferences.pcOverride != null
         f.remote = AuthPreferences.currentRemoteMode
-        f.chroot = !f.remote && runCatching { ChrootManager.isActiveNow() }.getOrDefault(false)
-        f.localPhone = !f.remote && !f.chroot
+        f.localPhone = !f.remote
         f.bridgeUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         f.hubUrl = AuthPreferences.currentHubUrl.trimEnd('/')
         f.bridgeLoopback = AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(f.bridgeUrl))
@@ -253,7 +250,6 @@ object Troubleshoot {
         val mode = when {
             AuthPreferences.pcOverride != null -> T.modePc(AuthPreferences.pcOverride?.pcName.orEmpty())
             f.remote -> if (AuthPreferences.currentRemoteTunnel) T.modeServerTunnel else T.modeServer
-            f.chroot -> T.modeChroot
             else -> T.modePhone
         }
         val rows = mutableListOf(
@@ -290,8 +286,6 @@ object Troubleshoot {
         AgentKind.CLAUDE -> L.common.claudeCode
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.CODEX -> L.common.codex
-        AgentKind.LOCAL -> "On-device"
-        AgentKind.DSH -> L.common.deepseekHarness
     }
 
     // ---- network --------------------------------------------------------------------------------------------------
@@ -655,7 +649,7 @@ object Troubleshoot {
         val client = AgyBridgeService.instance.client.newBuilder()
             .readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
         val kinds = listOf(AgentKind.AGY to "/api/agy/cli", AgentKind.CLAUDE to "/api/claude/status",
-            AgentKind.OPENCODE to "/api/opencode/status", AgentKind.CODEX to "/api/codex/status", AgentKind.DSH to "/api/dsh/status")
+            AgentKind.OPENCODE to "/api/opencode/status", AgentKind.CODEX to "/api/codex/status")
         kinds.filter { it.first in f.agentsOn }.map { (kind, path) ->
             async {
                 val on = kind in f.agentsOn
@@ -692,9 +686,6 @@ object Troubleshoot {
                 AgentKind.CLAUDE -> Kind.CLAUDE
                 AgentKind.OPENCODE -> Kind.OPENCODE
                 AgentKind.CODEX -> Kind.CODEX
-                AgentKind.DSH -> Kind.DSH
-                // (not a server agent: never in the list above)
-                AgentKind.LOCAL -> Kind.AGY
             }
             Section(kindOf, agentName(kind), rows, if (logLines.isNotEmpty()) listOf(Lines(T.recentOutput, maskLines(logLines, 60))) else emptyList())
         }
@@ -715,7 +706,7 @@ object Troubleshoot {
     private fun collectLogs(context: Context, f: Facts, runner: List<String>): List<Log> {
         val T = L.settings.troubleshoot
         val out = mutableListOf<Log>()
-        if (runner.isNotEmpty() || f.localPhone || f.chroot) out += Log("runner", T.logServerRunner, runner)
+        if (runner.isNotEmpty() || f.localPhone) out += Log("runner", T.logServerRunner, runner)
         val log = f.report?.optJSONObject("log")
         if (log != null) {
             log.optJSONArray("lines")?.strings()?.takeIf { it.isNotEmpty() }?.let { out += Log("bridge", T.logBridgeFile(log.str("file").substringAfterLast('/')), maskLines(it)) }
@@ -876,7 +867,7 @@ object Troubleshoot {
         rep?.optJSONArray("net")?.objects()?.filter { !it.optBoolean("ok") }?.forEach { n ->
             out += Finding(Level.WARN, T.fNetTitle(n.str("name")), n.str("error"), T.fNetFix)
         }
-        for (kind in listOf(AgentKind.CLAUDE, AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.DSH, AgentKind.AGY)) {
+        for (kind in listOf(AgentKind.CLAUDE, AgentKind.OPENCODE, AgentKind.CODEX, AgentKind.AGY)) {
             if (kind !in f.agentsOn) continue
             val json = f.agents[kind] ?: continue
             val installed = json.optBoolean("installed", json.has("version"))

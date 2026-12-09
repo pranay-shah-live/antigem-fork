@@ -87,63 +87,23 @@ private val AGENT_OPTIONS get() = listOf(
         AgentKind.CODEX,
         L.common.codex,
         L.agents.setupUi.openaisCodexCliOnThisDevice
-    ),
-    AgentOption(
-        AgentKind.DSH,
-        L.common.deepseekHarness,
-        L.agents.setupUi.deepseeksCodingAgentAnyProviderOr
-    ),
-    AgentOption(
-        AgentKind.LOCAL,
-        L.common.onDevice,
-        L.agents.setupUi.chatWithAModelThatRuns
     )
 )
 
-/** Why [agent] can't run with this build or where agents run (short label, dialog text), null when it can. */
-private class Unavailable(val label: String, val detail: String)
-
-@Composable
-private fun unavailable(agent: AgentKind): Unavailable? {
-    if (agent != AgentKind.DSH) return null
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // DeepSeek Harness runs on Termux's Node.js on arm64 phones only (see docs/dsh: chroot and x86_64 are later phases)
-    val chroot = remember { ai.antigem.BuildConfig.HAS_CHROOT && ai.antigem.data.preferences.AuthPreferences(context).isChrootModeSync() }
-    return when {
-        ai.antigem.BuildConfig.TARGET_ABI == "x86_64" -> Unavailable(L.agents.setupUi.notAvailableOnThisDevice, L.agents.setupUi.dshNotOnX86)
-        chroot -> Unavailable(L.agents.setupUi.notAvailableInChroot, L.agents.setupUi.dshNotInChroot)
-        else -> null
-    }
-}
-
 /**
  * The agents to run: tap to turn each on or off (at least one stays on). With several on, the new-chat screen
- * lets you pick the agent per chat; they share the chat list, status and accounts. An agent this build (or where
- * agents run) can't run yet is greyed out: tapping it says why (one already on can still be turned off).
+ * lets you pick the agent per chat; they share the chat list, status and accounts.
  */
 @Composable
 fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, modifier: Modifier = Modifier, allowEmpty: Boolean = false) {
-    var explain by remember { mutableStateOf<Pair<String, Unavailable>?>(null) }
-    explain?.let { (title, why) ->
-        AlertDialog(
-            onDismissRequest = { explain = null },
-            title = { Text(L.agents.setupUi.notAvailableYetTitle(title), fontWeight = FontWeight.Bold) },
-            text = { Text(why.detail, fontSize = 13.5.sp, lineHeight = 19.sp) },
-            confirmButton = { TextButton(onClick = { explain = null }) { Text(L.common.ok) } }
-        )
-    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
             val accent = option.agent.accent()
-            val blocked = unavailable(option.agent)?.takeIf { !isOn }
             Surface(
                 onClick = {
-                    if (blocked != null) explain = option.title to blocked
-                    else {
-                        val next = if (isOn) selected - option.agent else selected + option.agent
-                        if (allowEmpty || next.isNotEmpty()) onSelect(next)
-                    }
+                    val next = if (isOn) selected - option.agent else selected + option.agent
+                    if (allowEmpty || next.isNotEmpty()) onSelect(next)
                 },
                 shape = RoundedCornerShape(16.dp),
                 color = if (isOn) accent.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
@@ -153,12 +113,12 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
                     toggleableState = ToggleableState(isOn)
                 }
             ) {
-                Row(Modifier.padding(14.dp).alpha(if (blocked != null) 0.5f else 1f), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     AgentMark(option.agent, size = 40.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(option.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(blocked?.label ?: option.description, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+                        Text(option.description, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
                     }
                     Spacer(Modifier.width(10.dp))
                     Box(
@@ -229,7 +189,7 @@ fun AgentsSettingsPage(
     modifier: Modifier = Modifier,
     onOpenGlobalContext: (() -> Unit)? = null,
     onOpenAgentMemory: (() -> Unit)? = null,
-    onOpenEgm: (() -> Unit)? = null
+
 ) {
     var selected by remember(enabled) { mutableStateOf(enabled) }
     var confirm by remember { mutableStateOf(false) }
@@ -265,10 +225,6 @@ fun AgentsSettingsPage(
         if (onOpenAgentMemory != null) {
             Spacer(Modifier.height(12.dp))
             ai.antigem.ui.settings.AgentMemoryEntryRow(onClick = onOpenAgentMemory)
-        }
-        if (onOpenEgm != null) {
-            Spacer(Modifier.height(12.dp))
-            ai.antigem.ui.settings.EgmEntryRow(onClick = onOpenEgm)
         }
         Spacer(Modifier.height(12.dp))
         val vibrateOnDone by ai.antigem.data.agent.ChatCompletionMonitor.vibrate.collectAsState()

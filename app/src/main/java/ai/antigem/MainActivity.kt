@@ -38,10 +38,6 @@ enum class AppViewMode {
     FILES,
     /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
     RUN,
-    /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE,
-    /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
-    NETWORK,
     /** Teams: AI members and their chats (docs/teams), kept once opened */
     TEAMS
 } 
@@ -116,7 +112,6 @@ class MainActivity : ComponentActivity() {
         ai.antigem.data.jarvis.JarvisPreferences.init(this)
         ai.antigem.data.context.GlobalContext.init(this)
         ai.antigem.data.memory.AgentMemory.init(this)
-        ai.antigem.data.egm.EgmManager.init(this)
         ai.antigem.data.remote.inspector.NetworkInspectorManager.isEnabled =
             chatViewModel.authPreferences.getNetworkInspectorEnabledSync()
         ai.antigem.data.remote.inspector.NetworkInspectorManager.isFloatingBubbleEnabled =
@@ -142,15 +137,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
         resetTerminalLauncherOnce()
         ai.antigem.data.preferences.TerminalLauncherManager.restoreTerminalActivity(this)
-        ai.antigem.data.netcap.NetcapFeature.init(this)
-        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
         ai.antigem.data.jarvis.JarvisController.attach(application, chatViewModel)
         ai.antigem.data.teams.TeamCore.attach(application, chatViewModel)
         // Jarvis over other apps (Settings → Jarvis → Screen & look → Float over other apps)
         ai.antigem.ui.jarvis.JarvisFloating.attach(this)
-        // the pet over other apps (Settings → Pets → Outside AntiGem)
-        ai.antigem.ui.components.pet.PetFloating.attach(this, chatViewModel)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
         // notifications and the in-app banner when a chat needs you or finishes (Settings → Agents)
         ai.antigem.data.attention.AgentNotifier.start(application, chatViewModel)
@@ -224,7 +215,6 @@ class MainActivity : ComponentActivity() {
                     "FILES" -> AppViewMode.FILES
                     "RUN" -> AppViewMode.RUN
                     "TEAMS" -> AppViewMode.TEAMS
-                    "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else AppViewMode.CHAT
                     else -> AppViewMode.CHAT
                 }
             }
@@ -284,10 +274,6 @@ class MainActivity : ComponentActivity() {
                             currentViewMode = AppViewMode.TEAMS
                         }
 
-                        "NETWORK" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
-                            previousViewMode = currentViewMode
-                            currentViewMode = AppViewMode.NETWORK
-                        }
                     }
                     chatViewModel.consumeRequestedViewMode()
                 }
@@ -347,23 +333,6 @@ class MainActivity : ComponentActivity() {
                     pendingUpdateInfo = info
                 }
                 appUpdateCheckDone = true
-            }
-
-            // The app in a community language: its update is looked for in the background each time the app comes to the
-            // foreground (at most every 30 minutes), and offered only once the app's own check is done and its dialog is
-            // closed (one dialog at a time)
-            androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
-                ai.antigem.i18n.LanguageUpdateCheck.start(this@MainActivity)
-            }
-            val languageUpdateOffer = ai.antigem.i18n.LanguageUpdateCheck.offer
-            var languageUpdateTurn by remember { mutableStateOf(false) }
-            LaunchedEffect(appUpdateCheckDone, pendingUpdateInfo == null, showBetaOffNotice, languageUpdateOffer) {
-                languageUpdateTurn = false
-                if (appUpdateCheckDone && pendingUpdateInfo == null && !showBetaOffNotice && languageUpdateOffer != null) {
-                    // a moment after the app's dialog closed, so it doesn't look like the same dialog coming back
-                    kotlinx.coroutines.delay(600)
-                    languageUpdateTurn = true
-                }
             }
 
             LaunchedEffect(isFloatingDiagnosticsEnabled) {
@@ -749,93 +718,6 @@ class MainActivity : ComponentActivity() {
 
                                 // Network Interceptor page: composed once opened, then kept (the list, filters and scroll stay); the
                                 // capture bubble and the capture notification open it
-                                val networkActive by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
-                                var hasEverOpenedNetwork by remember { mutableStateOf(false) }
-                                // switched off: the page goes away (back to the chat if it was showing)
-                                LaunchedEffect(networkActive) {
-                                    if (!networkActive) {
-                                        if (currentViewMode == AppViewMode.NETWORK) {
-                                            currentViewMode = if (previousViewMode == AppViewMode.NETWORK) AppViewMode.CHAT else previousViewMode
-                                        }
-                                        hasEverOpenedNetwork = false
-                                    }
-                                }
-                                if (currentViewMode == AppViewMode.NETWORK && networkActive) hasEverOpenedNetwork = true
-                                val networkPageWanted by ai.antigem.ui.netcap.NetFloating.pageWanted.collectAsState()
-                                LaunchedEffect(networkPageWanted) {
-                                    if (networkPageWanted) {
-                                        if (currentViewMode != AppViewMode.NETWORK && networkActive) {
-                                            previousViewMode = currentViewMode
-                                            currentViewMode = AppViewMode.NETWORK
-                                        }
-                                        ai.antigem.ui.netcap.NetFloating.pageShown()
-                                    }
-                                }
-                                val networkScope = rememberCoroutineScope()
-                                val openNetworkFileInIde: (String) -> Unit = { path ->
-                                    networkScope.launch {
-                                        val f = java.io.File(path)
-                                        val textual = f.extension.lowercase() in setOf("json", "txt", "html", "xml", "js", "css", "http", "md", "csv", "svg")
-                                        when (val r = ai.antigem.data.files.IdeFileLauncher.openLocal(path, f.name, f.length(), textual)) {
-                                            is ai.antigem.data.files.IdeFileLauncher.Outcome.Opened -> {
-                                                previousViewMode = currentViewMode
-                                                currentViewMode = AppViewMode.IDE
-                                            }
-                                            is ai.antigem.data.files.IdeFileLauncher.Outcome.Failed -> showToast(r.message)
-                                            is ai.antigem.data.files.IdeFileLauncher.Outcome.NeedsConfirm -> showToast(ai.antigem.i18n.L.netcap.ui.notTextFile)
-                                        }
-                                    }
-                                }
-                                val askAiFromNetwork: (String) -> Unit = { text ->
-                                    ai.antigem.data.run.RunPanel.chatHandoff.value = text
-                                    previousViewMode = currentViewMode
-                                    currentViewMode = AppViewMode.CHAT
-                                }
-                                // Settings lives on the chat screen: show the chat first (else it opens behind this page)
-                                val openNetworkSettings: (Boolean) -> Unit = { cert ->
-                                    if (cert) ai.antigem.ui.netcap.NetSettingsJump.toCert()
-                                    previousViewMode = currentViewMode
-                                    currentViewMode = AppViewMode.CHAT
-                                    chatViewModel.requestSettingsSection("NETWORK_INTERCEPTOR")
-                                }
-                                // the separate Interceptor window asks for the IDE, the chat or Settings here
-                                val handoff by ai.antigem.ui.netcap.NetHandoff.req.collectAsState()
-                                LaunchedEffect(handoff) {
-                                    when (val h = handoff ?: return@LaunchedEffect) {
-                                        is ai.antigem.ui.netcap.NetHandoff.Req.Ide -> openNetworkFileInIde(h.path)
-                                        is ai.antigem.ui.netcap.NetHandoff.Req.AskAi -> askAiFromNetwork(h.text)
-                                        is ai.antigem.ui.netcap.NetHandoff.Req.Settings -> openNetworkSettings(h.cert)
-                                    }
-                                    ai.antigem.ui.netcap.NetHandoff.consume()
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            val isVisible = currentViewMode == AppViewMode.NETWORK
-                                            alpha = if (isVisible) 1f else 0f
-                                            translationX = if (isVisible) 0f else 20000f
-                                        }
-                                        .pageSnapshotSource(AppViewMode.NETWORK, pageOverviewInUse)
-                                        .hiddenWhileOffscreen(currentViewMode == AppViewMode.NETWORK && !showPageOverview)
-                                ) {
-                                    if (hasEverOpenedNetwork) {
-                                        ai.antigem.ui.netcap.NetworkScreen(
-                                            isVisible = currentViewMode == AppViewMode.NETWORK,
-                                            onClose = {
-                                                currentViewMode =
-                                                    if (previousViewMode == AppViewMode.NETWORK) AppViewMode.CHAT else previousViewMode
-                                            },
-                                            onOpenInIde = openNetworkFileInIde,
-                                            onAskAi = askAiFromNetwork,
-                                            onOpenSettings = openNetworkSettings,
-                                            onMinimize = { explicit ->
-                                                ai.antigem.ui.netcap.NetFloating.minimize(this@MainActivity, ai.antigem.ui.netcap.NetHostKind.MAIN, explicit)
-                                            }
-                                        )
-                                    }
-                                }
-
                                 // Teams (docs/teams): composed once opened, then kept; a member strip or the pet can ask for it
                                 var hasEverOpenedTeams by remember { mutableStateOf(false) }
                                 if (currentViewMode == AppViewMode.TEAMS) hasEverOpenedTeams = true
@@ -871,20 +753,6 @@ class MainActivity : ComponentActivity() {
                                             onShowChat = {
                                                 previousViewMode = currentViewMode
                                                 currentViewMode = AppViewMode.CHAT
-                                            }
-                                        )
-                                    }
-                                }
-
-                                // Private Space (passwords, keys, private notes): composed only while it is the page shown, so nothing of
-                                // it exists off screen, and never pictured for the page overview (PageSnapshots skips it)
-                                if (currentViewMode == AppViewMode.PRIVATE_SPACE) {
-                                    // under the page overview: out of TalkBack's and the keyboard's reach
-                                    Box(modifier = Modifier.fillMaxSize().hiddenWhileOffscreen(!showPageOverview)) {
-                                        ai.antigem.ui.privatespace.PrivateSpaceScreen(
-                                            onClose = {
-                                                currentViewMode =
-                                                    if (previousViewMode == AppViewMode.PRIVATE_SPACE) AppViewMode.CHAT else previousViewMode
                                             }
                                         )
                                     }
@@ -959,8 +827,6 @@ class MainActivity : ComponentActivity() {
                                         "notes" -> AppViewMode.NOTES
                                         "files" -> AppViewMode.FILES
                                         "run" -> AppViewMode.RUN
-                                        "private" -> AppViewMode.PRIVATE_SPACE
-                                        "network" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else null
                                         "teams" -> AppViewMode.TEAMS
                                         else -> null
                                     }
@@ -1033,16 +899,6 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToRun = {
                                         previousViewMode = currentViewMode
                                         currentViewMode = AppViewMode.RUN
-                                    },
-                                    onNavigateToPrivateSpace = {
-                                        previousViewMode = currentViewMode
-                                        currentViewMode = AppViewMode.PRIVATE_SPACE
-                                    },
-                                    onNavigateToNetwork = {
-                                        if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
-                                            previousViewMode = currentViewMode
-                                            currentViewMode = AppViewMode.NETWORK
-                                        }
                                     },
                                     onNavigateToTeams = {
                                         previousViewMode = currentViewMode
@@ -1162,16 +1018,6 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                // The floating pet (Gemmy and friends: drag/fling, tap, double-tap, long-press menu; reacts to the
-                                // agent working). Shown after its one-time intro was answered and while on in Settings → Pets.
-                                ai.antigem.ui.components.PetOverlay(
-                                    prefs = chatViewModel.authPreferences,
-                                    agentWorking = chatViewModel.isCurrentChatActivelyRunning,
-                                    onOpenSettings = {
-                                        chatViewModel.requestViewMode("CHAT")
-                                        chatViewModel.requestSettingsSection("PETS")
-                                    }
-                                )
 
                                 // another chat needs you or has finished: a small banner at the top
                                 ai.antigem.ui.attention.AttentionBanner()
@@ -1206,15 +1052,6 @@ class MainActivity : ComponentActivity() {
                                     })
                                 }
 
-                                // A newer version of the community language on screen (never together with the app's)
-                                if (languageUpdateTurn && pendingUpdateInfo == null && !showBetaOffNotice && !settingsResetNotice) languageUpdateOffer?.let { offer ->
-                                    ai.antigem.ui.updater.LanguageUpdateDialog(
-                                        offer = offer,
-                                        onNotNow = { ai.antigem.i18n.LanguageUpdateCheck.notNow(this@MainActivity) },
-                                        onDone = { ai.antigem.i18n.LanguageUpdateCheck.clear() }
-                                    )
-                                }
-
                                 // Full-screen AI Security Review (shown after setup, onboarding, update, and other startup dialogs)
                                 val hasCompletedSecurityReview by chatViewModel.authPreferences.hasCompletedSecurityReview
                                     .collectAsState(initial = true)
@@ -1222,18 +1059,15 @@ class MainActivity : ComponentActivity() {
                                 val isApplyingAgentsForSecurity by chatViewModel.isApplyingAgents.collectAsState()
                                 val hasSeenLauncherForSecurity by chatViewModel.authPreferences.hasSeenTerminalLauncherOnboarding
                                     .collectAsState(initial = false)
-                                val hasSeenGemmyForSecurity by chatViewModel.authPreferences.hasSeenGemmyIntro
-                                    .collectAsState(initial = false)
                                 var dismissedSecurityForSession by androidx.compose.runtime.saveable.rememberSaveable {
                                     mutableStateOf(false)
                                 }
                                 val securityReviewNeeded = !hasCompletedSecurityReview && !dismissedSecurityForSession
                                 val securityReviewReady = securityReviewNeeded &&
                                     hasChosenAgentsForSecurity && !isApplyingAgentsForSecurity &&
-                                    hasSeenLauncherForSecurity && hasSeenGemmyForSecurity &&
+                                    hasSeenLauncherForSecurity &&
                                     appUpdateCheckDone && pendingUpdateInfo == null &&
                                     !showBetaOffNotice && !settingsResetNotice &&
-                                    languageUpdateOffer == null &&
                                     !showNetworkInspectorDialog && !showSwitcherToolsInstall &&
                                     incomingFiles == null
                                 var showSecurityReview by remember { mutableStateOf(false) }
@@ -1298,9 +1132,6 @@ class MainActivity : ComponentActivity() {
             ai.antigem.data.service.AntiGemService.start(this, fromForeground = true)
             ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(this)
         }
-        // the chroot's DNS: a network switch the callback missed while AntiGem was in the background (no root call when unchanged)
-        val chroot = ai.antigem.data.local.chroot.ChrootManager
-        if (chroot.isActiveNow()) chroot.scope.launch { chroot.refreshDns(applicationContext) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1377,15 +1208,6 @@ class MainActivity : ComponentActivity() {
             val lower = item.name.lowercase()
             if (lower.endsWith(".antigem")) {
                 chatViewModel.loadSharedConversationFromUri(this, item.uri!!, item.name)
-                return
-            }
-            // a mini app package opened with / shared to "AntiGem" instead of "Mini app installer": install it
-            if (lower.endsWith(".agapp") || intent.type == ai.antigem.data.miniapps.MiniAppSigning.MIME) {
-                val install = Intent(this, ai.antigem.ui.miniapps.MiniAppInstallActivity::class.java).setAction(Intent.ACTION_VIEW)
-                    .setDataAndType(item.uri, ai.antigem.data.miniapps.MiniAppSigning.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                // a private uri got here only from AntiGem itself (checked above): the installer may open it too
-                if (ai.antigem.data.files.IncomingUriGuard.isAntiGemPrivate(this, item.uri!!)) ai.antigem.data.files.IncomingUriGuard.signOwn(this, install)
-                startActivity(install)
                 return
             }
             // exported trajectories can arrive without the .antigem name: peek at the header

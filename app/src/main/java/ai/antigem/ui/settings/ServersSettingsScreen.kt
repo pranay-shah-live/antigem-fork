@@ -183,8 +183,6 @@ internal fun ServersSubScreen(
     onSaveServerUrls: (String, String) -> Unit,
     /** Opens the Termux environment's installer. */
     onInstallTermux: () -> Unit = {},
-    /** Opens the page of the Ubuntu chroot at this path. */
-    onManageChroot: (String) -> Unit = {},
     /** Whether the page has edits not saved yet: Settings asks before they are lost (Back, the back arrow, Done). */
     onUnsavedChanged: (Boolean) -> Unit = {}
 ) {
@@ -202,9 +200,6 @@ internal fun ServersSubScreen(
     var clearTextAsk by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var clearHostAccepted by remember { mutableStateOf<String?>(AuthPreferences.hostOf(AuthPreferences.currentBridgeHttpUrl).takeIf {
         AuthPreferences.currentRemoteMode && !AuthPreferences.currentRemoteTunnel && AuthPreferences.currentBridgeHttpUrl.startsWith("http://") }) }
-    // on this phone: the Termux environment or the rooted Ubuntu chroot
-    // only the chroot and x86_64 builds have the Ubuntu chroot (the normal one has no Linux bridge for it)
-    var phoneChroot by remember { mutableStateOf(BuildConfig.HAS_CHROOT && authPrefs.isChrootModeSync()) }
     var showFactoryReset by remember { mutableStateOf(false) }
     var confirmNewPhoneKey by remember { mutableStateOf(false) }
     var hubText by remember { mutableStateOf(currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }) }
@@ -217,13 +212,6 @@ internal fun ServersSubScreen(
     var agyBinPath by remember { mutableStateOf(custom(authPrefs.getAgyBinaryPathSync(), authPrefs.getDefaultAgyBinaryPath())) }
     var claudeBinPath by remember { mutableStateOf(custom(authPrefs.getClaudeBinaryPathSync(), authPrefs.getDefaultClaudeBinaryPath())) }
     var openCodeBinPath by remember { mutableStateOf(custom(authPrefs.getOpenCodeBinaryPathSync(), authPrefs.getDefaultOpenCodeBinaryPath())) }
-    var codexBinPath by remember { mutableStateOf(custom(authPrefs.getCodexBinaryPathSync(), authPrefs.getDefaultCodexBinaryPath())) }
-    // the Ubuntu chroot's own agent paths (blank = the default, where the agent's installer puts it)
-    var chrootBridgeBin by remember { mutableStateOf(authPrefs.getChrootBridgeBinSync()) }
-    var chrootAgyBin by remember { mutableStateOf(authPrefs.getChrootAgyBinSync()) }
-    var chrootClaudeBin by remember { mutableStateOf(authPrefs.getChrootClaudeBinSync()) }
-    var chrootOpenCodeBin by remember { mutableStateOf(authPrefs.getChrootOpenCodeBinSync()) }
-    var chrootCodexBin by remember { mutableStateOf(authPrefs.getChrootCodexBinSync()) }
 
     // SSH (loaded from the saved settings)
     var sshHost by remember { mutableStateOf("") }
@@ -279,8 +267,7 @@ internal fun ServersSubScreen(
     var profileTick by remember { mutableIntStateOf(0) }
 
     fun snapshot() = listOf(
-        remote, tunnel, phoneChroot, hubText.trim(), bridgeText.trim(), bridgeBinPath.trim(), agyBinPath.trim(), claudeBinPath.trim(), openCodeBinPath.trim(), codexBinPath.trim(),
-        chrootBridgeBin.trim(), chrootAgyBin.trim(), chrootClaudeBin.trim(), chrootOpenCodeBin.trim(), chrootCodexBin.trim(),
+        remote, tunnel, hubText.trim(), bridgeText.trim(), bridgeBinPath.trim(), agyBinPath.trim(), claudeBinPath.trim(), openCodeBinPath.trim(), codexBinPath.trim(),
         securityToken.trim(), sshHost.trim(), sshPort.trim(), sshUser.trim(), sshPass, sshKey.trim(), sshPassphrase,
         remoteBridgeBin.trim(), remoteAgyBin.trim(), remoteClaudeBin.trim(), remoteOpenCodeBin.trim(), remoteCodexBin.trim(), remoteInstallDir.trim(),
         listenBridge.trim(), listenHub.trim(), listenBind.trim(), edgeName.trim(), edgeValue.trim()
@@ -350,16 +337,10 @@ internal fun ServersSubScreen(
         remote = r; tunnel = r && t
     }
 
-    /** This phone, with the Termux environment or the Ubuntu chroot: each has its own default ports (an address set by hand stays). */
-    fun selectPhone(chroot: Boolean) {
-        if (!remote && chroot == phoneChroot) return
-        val wasRemote = remote
+    /** This phone, with the Termux environment (an address set by hand stays). */
+    fun selectPhone() {
+        if (!remote) return
         selectMode(false, false)
-        phoneChroot = chroot
-        val h = hubText.trim().trimEnd('/')
-        val b = bridgeText.trim().trimEnd('/')
-        if (wasRemote || h.isEmpty() || h == AuthPreferences.defaultLocalHubUrl(!chroot)) hubText = AuthPreferences.defaultLocalHubUrl(chroot)
-        if (wasRemote || b.isEmpty() || b == AuthPreferences.defaultLocalBridgeUrl(!chroot)) bridgeText = AuthPreferences.defaultLocalBridgeUrl(chroot)
     }
 
     var savedSnapshot by remember { mutableStateOf<String?>(null) }
@@ -622,7 +603,7 @@ internal fun ServersSubScreen(
         }
         // ----- Where does the server run? -----
         Card(Modifier.searchableSetting(
-            SettingsSection.SERVERS, L.settings.serversSettings.agentsRunOn, keywords = "runtime local chroot ssh tunnel mode"
+            SettingsSection.SERVERS, L.settings.serversSettings.agentsRunOn, keywords = "runtime local ssh tunnel mode"
         ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -632,7 +613,6 @@ internal fun ServersSubScreen(
                         Text(L.settings.serversSettings.agentsRunOn, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             when {
-                                !remote && phoneChroot -> L.settings.serversSettings.thisPhoneInTheRootedUbuntu
                                 !remote -> L.settings.serversSettings.thisPhoneInAntigemsBuiltIn
                                 tunnel -> L.settings.serversSettings.onYourServerReachedThroughThe
                                 else -> L.settings.serversSettings.theBridgeAndTheAgentsRun
@@ -645,9 +625,7 @@ internal fun ServersSubScreen(
                 Text(L.common.thisPhone, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = subtle)
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ModeOption("AntiGem", !remote && !phoneChroot, Modifier.weight(1f)) { selectPhone(false) }
-                    // the normal build can't run the chroot: it isn't offered there
-                    if (BuildConfig.HAS_CHROOT) ModeOption(L.common.ubuntuChroot, !remote && phoneChroot, Modifier.weight(1f)) { selectPhone(true) }
+                    ModeOption("AntiGem", !remote, Modifier.weight(1f)) { selectPhone() }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(L.settings.serversSettings.yourServer, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = subtle)
@@ -680,27 +658,6 @@ internal fun ServersSubScreen(
             }
         }
 
-        // ----- the chosen runtime of this phone -----
-        if (!remote) {
-            if (phoneChroot) {
-                ai.antigem.ui.settings.chroot.ChrootRuntimeCard(cardBg, cardBorder, onManage = onManageChroot, onInstalled = {
-                    // installed and made the runtime: the saved addresses moved to the chroot's ports
-                    hubText = AuthPreferences.currentHubUrl
-                    bridgeText = AuthPreferences.currentBridgeHttpUrl
-                    savedSnapshot = snapshot()
-                    if (!AuthPreferences.currentRemoteMode) showRestartDialog = true
-                })
-            } else {
-                ai.antigem.ui.settings.chroot.TermuxRuntimeCard(cardBg, cardBorder, onInstall = onInstallTermux, onFactoryReset = { showFactoryReset = true },
-                    onInstalled = {
-                        // the install switched the phone to Termux (and its addresses) already
-                        phoneChroot = false
-                        hubText = AuthPreferences.currentHubUrl
-                        bridgeText = AuthPreferences.currentBridgeHttpUrl
-                        savedSnapshot = snapshot()
-                    })
-            }
-        }
         FactoryResetDialogs(showFactoryReset) { showFactoryReset = false }
 
         // ----- The two addresses -----
@@ -1051,58 +1008,6 @@ internal fun ServersSubScreen(
                 RemoteServerManager.refreshLog(context)
                 showServerLog = true
             })
-        } else if (phoneChroot) {
-            // ----- the Ubuntu chroot's agent paths (paths inside the chroot) -----
-            Card(Modifier.searchableSetting(
-                SettingsSection.SERVERS, L.settings.serversSettings.agentPathsInTheUbuntuChroot, hint = L.settings.serversSettings.forAdvancedUseOnlyLeaveThem,
-                keywords = "binary location claude codex"
-            ).fillMaxWidth(), RoundedCornerShape(14.dp), CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Terminal, null, tint = ClaudeTerracotta, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(L.settings.serversSettings.agentPathsInTheUbuntuChroot, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(L.settings.serversSettings.forAdvancedUseOnlyLeaveThem, fontSize = 11.5.sp, color = subtle)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(chrootBridgeBin, { chrootBridgeBin = it; saveFeedback = null }, label = { Text(L.settings.serversSettings.ideBridge) },
-                        placeholder = { Text(ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(chrootAgyBin, { chrootAgyBin = it; saveFeedback = null }, label = { Text(L.settings.serversSettings.agyHubAgy) },
-                        placeholder = { Text(RemoteServerManager.DEFAULT_AGY_BIN) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(chrootClaudeBin, { chrootClaudeBin = it; saveFeedback = null }, label = { Text(L.common.claudeCode) },
-                        placeholder = { Text(RemoteServerManager.DEFAULT_CLAUDE_BIN) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(chrootOpenCodeBin, { chrootOpenCodeBin = it; saveFeedback = null }, label = { Text("OpenCode") },
-                        placeholder = { Text(RemoteServerManager.DEFAULT_OPENCODE_BIN) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(chrootCodexBin, { chrootCodexBin = it; saveFeedback = null }, label = { Text(L.common.codex) },
-                        placeholder = { Text(RemoteServerManager.DEFAULT_CODEX_BIN) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text(L.settings.serversSettings.passedToTheBridgeOnLaunch,
-                        fontSize = 11.sp, color = subtle)
-                    Text(L.settings.serversSettings.installingFromTheAppSettingsEach,
-                        fontSize = 11.sp, color = subtle)
-                    Text(L.settings.serversSettings.ideBridgeAntigemPutsThisApp(ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT),
-                        fontSize = 11.sp, color = subtle)
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            chrootBridgeBin = ""; chrootAgyBin = ""; chrootClaudeBin = ""; chrootOpenCodeBin = ""; chrootCodexBin = ""
-                            saveFeedback = L.settings.serversSettings.agentPathsResetToTheDefaults
-                            saveIsError = false
-                        },
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Outlined.RestartAlt, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(L.settings.serversSettings.resetToDefaults, fontSize = 12.sp)
-                    }
-                }
-            }
         } else {
             // ----- local binaries (AntiGem's built-in environment) -----
             Card(Modifier.searchableSetting(
@@ -1153,8 +1058,8 @@ internal fun ServersSubScreen(
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = {
-                            hubText = AuthPreferences.defaultLocalHubUrl(phoneChroot)
-                            bridgeText = AuthPreferences.defaultLocalBridgeUrl(phoneChroot)
+                            hubText = AuthPreferences.defaultLocalHubUrl()
+                            bridgeText = AuthPreferences.defaultLocalBridgeUrl()
                             bridgeBinPath = ""; agyBinPath = ""; claudeBinPath = ""; openCodeBinPath = ""; codexBinPath = ""
                             saveFeedback = L.settings.serversSettings.settingsResetToDefaultsClickSave
                             saveIsError = false
@@ -1263,16 +1168,8 @@ internal fun ServersSubScreen(
             securityToken = tokenToSave
             coroutineScope.launch {
                 authPrefs.saveSecurityToken(tokenToSave)
-                val wasChroot = authPrefs.isChrootModeSync()
                 authPrefs.saveRemoteModeSync(remote)
                 authPrefs.saveRemoteTunnelSync(remote && tunnel)
-                if (!remote) {
-                    if (phoneChroot) ai.antigem.data.local.chroot.ChrootManager.activeInstall(context)?.let {
-                        ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
-                    } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
-                }
-                // the chroot's bridge outlives the app: stop it when the agents no longer run there
-                if (wasChroot && (remote || !phoneChroot)) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
                 if (remote) {
                     authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
                     authPrefs.saveSshKeySync(sshKey, sshPassphrase)
@@ -1286,7 +1183,6 @@ internal fun ServersSubScreen(
                     authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
                     authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
                     authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
-                    authPrefs.saveChrootBinariesSync(chrootBridgeBin, chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
                 }
             }
             savedSnapshot = snapshot()
@@ -1329,8 +1225,6 @@ internal fun ServersSubScreen(
                 val hub = AuthPreferences.normalizeServerUrl(hubText, BuildConfig.HUB_PORT)
                 val bridge = AuthPreferences.normalizeServerUrl(bridgeText, BuildConfig.BRIDGE_PORT)
                 val problem = when {
-                    !remote && phoneChroot && ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) == null ->
-                        L.settings.serversSettings.installTheUbuntuChrootFirstInstall
                     bridge == null -> L.settings.serversSettings.theIdeBridgeAddressIsNot
                     hub == null -> L.settings.serversSettings.theAgyHubAddressIsNot
                     remote && tunnel && (!AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(bridge)) || !AuthPreferences.isLoopbackHost(AuthPreferences.hostOf(hub))) ->
