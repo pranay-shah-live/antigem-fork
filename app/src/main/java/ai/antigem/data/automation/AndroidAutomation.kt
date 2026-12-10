@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -66,7 +67,9 @@ object AndroidAutomation {
         "use android_get_schedule for calendar events, android_play_media for music/playback, android_call_contact + android_call_control for calls, " +
         "android_set_alarm / android_set_timer for alarms and timers, android_open_camera for camera, android_torch for the torch/flashlight, " +
         "android_get_notifications / android_reply_notification for WhatsApp/Gmail/app notifications (batch-triage 5+ items with `jev_batch` / `jev_ask`), " +
-        "android_launch_app / android_open_intent / android_list_apps for apps and deep links, and android_get_device_info / android_get_status for phone state. " +
+        "android_find_app + android_set_app_state for app management (find any package including system/lock-screen apps, then disable/enable/suspend/unsuspend/force-stop in one call), " +
+        "android_launch_app / android_open_intent for opening apps and deep links, android_list_apps for the launcher list, and android_get_device_info / android_get_status for phone state. " +
+        "APP AND SETTINGS MANAGEMENT: go straight to android_find_app + android_set_app_state (or android_adb_shell with `pm`, `dumpsys`, `settings`); NEVER open the Settings UI, and never use android_list_apps alone when the app may have no launcher icon. " +
         "All of these non-UI tools work even when the Accessibility service is off. " +
         "Screen tools (tap, swipe, type, keys, screenshots) go through ADB, Shizuku or root (`input`, `screencap`) when it is available, " +
         "and through the Accessibility service otherwise; the UI tree comes from the Accessibility service when it is on, else from `uiautomator dump`. " +
@@ -263,8 +266,26 @@ object AndroidAutomation {
             listOf("action"),
             "action" to prop("string", "Action", listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen", "split_screen"))
         ))
-        put(tool("android_list_apps", "List installed apps that can be opened, as label and package name.", emptyList(),
-            "filter" to prop("string", "Only apps whose label or package contains this")
+        put(tool("android_list_apps", "List installed apps that can be opened (launcher apps), as label and package. Use android_find_app to search system and non-launchable packages.", emptyList(),
+            "filter" to prop("string", "Only apps whose label or package contains this"),
+            "include_system" to prop("boolean", "Also list system apps (default false)")
+        ))
+        put(tool("android_find_app",
+            "Find any installed app, including system and non-launchable packages (e.g. lock screen apps), by label or package. " +
+                "Returns label, package, version and current enabled/suspended state. Use before android_set_app_state.",
+            emptyList(),
+            "query" to prop("string", "Part of the label or package name; blank lists launchable apps"),
+            "include_system" to prop("boolean", "Include system and non-launchable packages (default true)"),
+            "limit" to prop("integer", "Maximum matches (default 50, max 300)")
+        ))
+        put(tool("android_set_app_state",
+            "One-shot app control: disable (freeze, reversible), enable, suspend, unsuspend or force-stop an app by package or label, " +
+                "then verify and return the undo command. Does not uninstall. Needs shell access (ADB, Shizuku or root). " +
+                "Use android_find_app first when the package is unknown.",
+            listOf("state"),
+            "package" to prop("string", "Package name, e.g. com.glance.lockscreenM"),
+            "name" to prop("string", "App label as shown in the launcher or Settings, e.g. Glance"),
+            "state" to prop("string", "What to do", listOf("disabled", "enabled", "suspended", "unsuspended", "force-stop"))
         ))
         put(tool("android_launch_app", "Open an app by package name or by its label.", emptyList(),
             "package" to prop("string", "Package name, e.g. com.android.settings"),
@@ -447,7 +468,7 @@ object AndroidAutomation {
      * touches the screen and needs it.
      */
     private val apiTools = setOf(
-        "android_get_status", "android_get_device_info", "android_list_apps", "android_adb_shell",
+        "android_get_status", "android_get_device_info", "android_list_apps", "android_find_app", "android_set_app_state", "android_adb_shell",
         "android_install_apk", "android_uninstall_app", "android_force_stop_app",
         "android_get_schedule", "android_play_media", "android_call_contact", "android_call_control",
         "android_set_alarm", "android_set_timer", "android_open_camera", "android_torch",
@@ -655,7 +676,9 @@ object AndroidAutomation {
             when (name) {
                 "android_get_status" -> status(context, AutomationAccessibilityService.instance)
                 "android_get_device_info" -> text(deviceInfo(context, args.optString("sections")).toString(2))
-                "android_list_apps" -> listApps(context, args.optString("filter"))
+                "android_list_apps" -> listApps(context, args.optString("filter"), args.optBoolean("include_system"))
+                "android_find_app" -> findApp(context, args)
+                "android_set_app_state" -> withShell { setAppState(context, args) }
                 "android_install_apk" -> withShell {
                     val out = DeviceAccess.installApk(args.getString("path")).output.trim()
                     if (out.contains("Success")) text("Installed.\n$out") else error(out.ifBlank { "install failed" })
@@ -1499,10 +1522,137 @@ object AndroidAutomation {
             .sortedBy { it.first.lowercase() }
     }
 
-    private fun listApps(context: Context, filter: String): JSONObject {
-        val apps = launchableApps(context).filter { filter.isBlank() || it.first.contains(filter, true) || it.second.contains(filter, true) }
+    private data class AppInfo(
+        val label: String,
+        val pkg: String,
+        val system: Boolean,
+        val launchable: Boolean,
+        val version: String
+    )
+
+    /** Every installed package for the current user, launchable or not. */
+    @Suppress("DEPRECATION")
+    private fun installedApps(context: Context): List<AppInfo> {
+        val pm = context.packageManager
+        return pm.getInstalledPackages(0).mapNotNull { pi ->
+            val app = pi.applicationInfo ?: return@mapNotNull null
+            val pkg = pi.packageName
+            AppInfo(
+                label = runCatching { app.loadLabel(pm).toString() }.getOrDefault(pkg),
+                pkg = pkg,
+                system = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                    (app.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                launchable = pm.getLaunchIntentForPackage(pkg) != null,
+                version = pi.versionName.orEmpty()
+            )
+        }.sortedWith(compareBy({ it.label.lowercase() }, { it.pkg }))
+    }
+
+    /** enabled, disabled, disabled-user, disabled-until-used and/or suspended. */
+    private fun stateOf(context: Context, pkg: String): String {
+        val pm = context.packageManager
+        val parts = mutableListOf<String>()
+        val setting = runCatching { pm.getApplicationEnabledSetting(pkg) }
+            .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        when (setting) {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> parts += "disabled"
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER -> parts += "disabled-user"
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> parts += "disabled-until-used"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            runCatching { pm.isPackageSuspended(pkg) }.getOrDefault(false)
+        ) parts += "suspended"
+        return if (parts.isEmpty()) "enabled" else parts.joinToString(",")
+    }
+
+    private fun listApps(context: Context, filter: String, includeSystem: Boolean): JSONObject {
+        val apps = installedApps(context)
+            .filter { includeSystem || !it.system }
+            .filter { filter.isBlank() || it.label.contains(filter, true) || it.pkg.contains(filter, true) }
         if (apps.isEmpty()) return text("No apps match \"$filter\".")
-        return text(apps.take(500).joinToString("\n") { "${it.first} — ${it.second}" })
+        return text(apps.take(500).joinToString("\n") { "${it.label} — ${it.pkg}" })
+    }
+
+    private fun findApp(context: Context, args: JSONObject): JSONObject {
+        val query = args.optString("query").trim()
+        val includeSystem = args.optBoolean("include_system", true)
+        val limit = args.optInt("limit", 50).coerceIn(1, 300)
+        val all = installedApps(context)
+            .filter { includeSystem || !it.system }
+            .filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
+        val apps = if (query.isBlank()) all.filter { it.launchable } else all
+        if (apps.isEmpty()) return error("No installed app matches \"$query\".")
+        val shown = apps.take(limit)
+        val lines = shown.joinToString("\n") { e ->
+            val flags = mutableListOf(stateOf(context, e.pkg))
+            if (e.system) flags += "system"
+            if (!e.launchable) flags += "no launcher"
+            "${e.label} — ${e.pkg} (${flags.joinToString(", ")})${if (e.version.isBlank()) "" else " " + e.version}"
+        }
+        val more = if (apps.size > shown.size) "\n… ${apps.size - shown.size} more; narrow the query or raise limit" else ""
+        return text(lines + more)
+    }
+
+    private val corePackages = setOf("android", "com.android.systemui", "com.android.phone")
+
+    private suspend fun setAppState(context: Context, args: JSONObject): JSONObject {
+        val state = args.optString("state").trim().lowercase().replace('_', '-')
+        if (state !in setOf("disabled", "enabled", "suspended", "unsuspended", "force-stop")) {
+            return error("state must be disabled, enabled, suspended, unsuspended or force-stop.")
+        }
+        val pkgArg = args.optString("package").trim()
+        val name = args.optString("name").trim().ifBlank { args.optString("label").trim() }
+        val all = installedApps(context)
+        val app = if (pkgArg.isNotBlank()) {
+            all.firstOrNull { it.pkg == pkgArg } ?: return error("No installed package $pkgArg.")
+        } else {
+            if (name.isBlank()) return error("Give package or name.")
+            val exact = all.filter { it.label.equals(name, true) }
+            val matches = (if (exact.isNotEmpty()) exact else all.filter { it.label.contains(name, true) })
+                .distinctBy { it.pkg }
+            when {
+                matches.isEmpty() -> return error("No app called \"$name\". Use android_find_app to search.")
+                matches.size > 1 -> return error("${matches.size} apps match \"$name\": " +
+                    matches.take(8).joinToString { "${it.label} (${it.pkg})" } + ". Pass the exact package.")
+                else -> matches.first()
+            }
+        }
+        if (app.pkg == context.packageName) return error("Refusing to change Antigem itself.")
+        if (app.pkg in corePackages) return error("Refusing to change a core system package (${app.pkg}).")
+        val before = stateOf(context, app.pkg)
+        val cmd = when (state) {
+            "disabled" -> "pm disable-user --user 0 ${app.pkg}"
+            "enabled" -> "pm enable --user 0 ${app.pkg}"
+            "suspended" -> "pm suspend --user 0 ${app.pkg}"
+            "unsuspended" -> "pm unsuspend --user 0 ${app.pkg}"
+            else -> "am force-stop ${app.pkg}"
+        }
+        var result = DeviceAccess.shell(cmd, 30)
+        if (state == "disabled" && (result.exitCode != 0 || result.output.contains("Error", true))) {
+            val fallback = DeviceAccess.shell("pm disable ${app.pkg}", 30)
+            if (fallback.exitCode == 0 || fallback.output.contains("new state", true)) result = fallback
+        }
+        if (result.exitCode != 0 && !result.output.contains("new state", true)) {
+            return error("$cmd failed: ${result.output.trim().ifBlank { "exit code ${result.exitCode}" }}")
+        }
+        delay(150)
+        val after = stateOf(context, app.pkg)
+        val undo = when (state) {
+            "disabled" -> "pm enable ${app.pkg}"
+            "suspended" -> "pm unsuspend ${app.pkg}"
+            "unsuspended" -> "pm suspend --user 0 ${app.pkg}"
+            "enabled" -> "pm disable-user --user 0 ${app.pkg}"
+            else -> "none (force-stop only ends the process)"
+        }
+        val wrong = when (state) {
+            "disabled" -> !after.contains("disabled")
+            "enabled" -> after.contains("disabled")
+            "suspended" -> !after.contains("suspended")
+            "unsuspended" -> after.contains("suspended")
+            else -> false
+        }
+        val warn = if (wrong) "\nWARNING: Android still reports $after; check with android_find_app." else ""
+        return text("${app.label} — ${app.pkg}\nstate: $before -> $after\nundo: $undo$warn")
     }
 
     private fun startActivityBestEffort(context: Context, intent: Intent) {
