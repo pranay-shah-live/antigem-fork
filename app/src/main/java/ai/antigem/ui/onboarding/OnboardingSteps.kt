@@ -128,6 +128,7 @@ import kotlinx.coroutines.withContext
 internal fun WelcomeStep(updateInfo: AppUpdateInfo?, onOpenUpdate: () -> Unit, onNext: () -> Unit) {
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
             Modifier.weight(1f).widthIn(max = SetupMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {

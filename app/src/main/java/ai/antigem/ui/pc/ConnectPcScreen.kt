@@ -38,7 +38,7 @@ import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 
 /** The pairing port VS Code uses when the user types the address by hand (it is shown next to the code there). */
-private const val DEFAULT_PAIR_PORT = 1250
+private const val DEFAULT_PAIR_PORT = 1260
 
 private val PcAccent: Color get() = ai.antigem.theme.AppColors.accentTeal
 

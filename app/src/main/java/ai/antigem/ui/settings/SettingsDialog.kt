@@ -2865,9 +2865,8 @@ private fun FloatingPillsSubScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Network only while the Network Interceptor is on (Settings → Network Interceptor)
-            val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private", "teams", "network")
-                .filter { it != "network" || netcapOn }
-            val currentItems = floatingSwitcherItems.filter { it != "network" || netcapOn }.toMutableList()
+            val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private", "teams")
+            val currentItems = floatingSwitcherItems.filter { it != "network" }.toMutableList()
             val displayedList = currentItems + allAvailable.filterNot { currentItems.contains(it) }
 
             displayedList.forEach { itemId ->

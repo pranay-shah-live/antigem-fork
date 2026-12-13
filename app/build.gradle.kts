@@ -178,7 +178,9 @@ android {
         }
     }
 
-    // Local ports keep Termux, the release variant and the debug variant isolated; the fork uses antigem.ai for both.
+    // Local ports keep every install apart: the full app release (1236/1237, browser 8767), its debug
+    // (1238/1239, browser 8768) and Lite (release 1246/1247, debug 1248/1249, browser 8777/8778).
+    // Lite is a separate app that can run beside the full one, so it must never share these ports.
     buildTypes {
         debug {
             if (persistentDebugKeystore != null) {
@@ -188,14 +190,14 @@ android {
             // runs Compose with its debug overhead (measured ~21% janky frames, 150 ms frames). Minification stays
             // off, only the debuggable flag and its runtime cost are removed.
             isDebuggable = false
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
+            buildConfigField("int", "BRIDGE_PORT", "1248")
+            buildConfigField("int", "HUB_PORT", "1249")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8778")
         }
         release {
-            buildConfigField("int", "BRIDGE_PORT", "1236")
-            buildConfigField("int", "HUB_PORT", "1237")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
+            buildConfigField("int", "BRIDGE_PORT", "1246")
+            buildConfigField("int", "HUB_PORT", "1247")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8777")
             isMinifyEnabled = true
             isShrinkResources = true
             // CI passes the persistent keystore so the release APK can update the installed Lite app in place.

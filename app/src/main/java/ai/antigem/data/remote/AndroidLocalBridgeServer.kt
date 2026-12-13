@@ -176,12 +176,12 @@ class AndroidLocalBridgeServer private constructor() {
 
     /**
      * Keeps built-in local bridge MCP URLs across all harnesses pointing at [boundPort]
-     * so switching between release (8767) and debug (8768) builds does not break MCP connections.
+     * so switching between release (8777) and debug (8778) builds does not break MCP connections.
      */
     private fun syncLocalBridgeMcpPorts(context: Context) {
         val otherPort = when (boundPort) {
-            8767 -> 8768
-            8768 -> 8767
+            8777 -> 8778
+            8778 -> 8777
             else -> return
         }
         val oldPrefix = "http://127.0.0.1:$otherPort/"

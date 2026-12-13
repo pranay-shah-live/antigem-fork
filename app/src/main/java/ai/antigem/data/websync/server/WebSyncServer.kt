@@ -96,7 +96,7 @@ class WebSyncServer private constructor(context: Context) {
 
     companion object {
         private const val TAG = "WebSyncServer"
-        const val DEFAULT_PORT = 8443
+        const val DEFAULT_PORT = 8543
         private const val MAX_HEADER_BYTES = 64 * 1024
         private const val MAX_BODY_BYTES = 256L * 1024 * 1024
 

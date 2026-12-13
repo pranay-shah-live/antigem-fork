@@ -4648,7 +4648,6 @@ class Phase3AgentsJarvisPageHandler(
                         mcpAdded = srv != null
                         mcpStatus = srv?.status
                     }
-                    AgentKind.LOCAL -> Unit
                 }
                 skillInstalled = runCatching { JarvisSkill.isInstalled(agentKind) }.getOrNull()
             }
@@ -4792,7 +4791,6 @@ class Phase3AgentsJarvisPageHandler(
                     vm.saveMcpServer(McpServerSpec(serverName = name, serverUrl = url, headers = headers))
                     Result.success("Added Jarvis MCP to Antigravity")
                 }
-                AgentKind.LOCAL -> Result.failure(Exception("On-device chat does not support MCP"))
             }
         }
 
