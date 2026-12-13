@@ -7,6 +7,30 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## F2.0.9-update1 · 2026-12-13
+
+1. Fixed the app talking to another build's server: saved loopback addresses and MCP server configs are moved to this build's ports when it starts, so the full app and Antigem Lite can run together and switching between release and debug builds keeps the agents connected
+2. New way of loading chats, made so long chats open fast and can't crash the app by running out of memory: a chat now opens on its newest messages and loads older ones as you scroll up, for every agent (Antigravity, Claude Code, Codex, OpenCode and DeepSeek Harness). Chats you opened recently show at once while they load, and once you are back at the end of a chat its older part is let go again
+3. Big tool outputs in a chat come in shortened, and the full text loads when you open the tool's card. Opening a chat no longer flashes or jumps up and down while it loads
+4. Chats always open at their end (the remembered scroll position is gone). Whenever you have scrolled up, a ↓ button in the middle takes you back to the end; the ↑ button is gone
+5. Scrolling very far up a huge chat now stops loading older messages before the app could run out of memory, with a note saying so. Going back to the end of the chat frees that memory again
+6. Fixed "Loading earlier messages" spinning forever in some long chats: Claude Code chats whose process is still running (also after Stop), and Claude Code, Codex and OpenCode chats with very big turns (for Claude Code over Connect to PC, the PC side needs updating too)
+7. Custom AntiGem Plugins: a plugin now has a details page before you install it: who made and listed it, its source, license, size and links, and in plain words what it can do (the websites it can act on, its permissions, tools and skills). An update shows what it asks for that is new
+8. Developer options (tap the version in Settings → About 7 times): always get beta updates, the app's live log with a filter (shared logs hide keys, e-mail and IP addresses), runtime info (memory, threads, open ports, folder sizes), a CPU & processes pill, a pseudo-language to check translations, replay the first-run setup, show one-time notices again and restart the app. And a small surprise
+9. TalkBack: small buttons all over the app (chat, agents, Settings, Teams) are at least 48dp while TalkBack is on, every row with a switch, checkbox or radio button is one item with its name and state, and Settings search reads the number of results and keeps your place when you go back
+10. Teams: approvals now judge a member's whole command, not just its first line (a commit message followed by git push on a later line now asks first), the Needs you row shows all of it, and Always remembers chained or multi-line commands exactly
+11. Connect to PC: the PC lists each paired app by phone and app ("… · AntiGem" or "… · AntiGem Dev"), so both apps on one phone can be paired and told apart
+12. Settings search: Clear recent searches
+13. Fixed Jarvis reporting an error after it had changed a setting successfully
+14. Notes: export and import your notes from the Notes menu to back them up or move them to another phone
+15. Terminal: now uses Termux's classic black look by default; turn on Use app theme in Settings → Terminal to use the app's theme colors and wallpaper again
+16. Antigravity: if Google asks to verify your account while chatting (HTTP 403 VALIDATION_REQUIRED), AntiGem now opens the Verify Account dialog to verify in your browser
+17. Teams: Codex members using a custom provider model now run even when signed out of ChatGPT
+18. Voice call: fixed speakerphone echo loops on Qualcomm and other phones by enabling hardware echo cancellation and 48 kHz playback
+19. Terminal: fixed crashes on 16 KB page-size Android devices and emulators with 16 KB-aligned Termux native libraries
+20. Fixed crashes when Android restores screens after the app is killed in the background
+21. Added a Support / Donate page in Settings, and removed TelemetryDeck analytics from the app
+
 ## F2.0.9 · 2026-12-13
 
 1. New way of loading chats, made so long chats open fast and can't crash the app by running out of memory: a chat now opens on its newest messages and loads older ones as you scroll up, for every agent (Antigravity, Claude Code, Codex, OpenCode and DeepSeek Harness). Chats you opened recently show at once while they load, and once you are back at the end of a chat its older part is let go again
