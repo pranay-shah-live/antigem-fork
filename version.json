@@ -1,8 +1,9 @@
 {
-  "version_code": 2090006,
-  "version_name": "F2.0.9",
+  "version_code": 2090007,
+  "version_name": "F2.0.9-update1",
   "min_supported_version_code": 2,
   "changelog": [
+    "Fixed the app talking to another build's server: saved loopback addresses and MCP server configs are moved to this build's ports when it starts, so the full app and Antigem Lite can run together and switching between release and debug builds keeps the agents connected",
     "New way of loading chats, made so long chats open fast and can't crash the app by running out of memory: a chat now opens on its newest messages and loads older ones as you scroll up, for every agent (Antigravity, Claude Code, Codex, OpenCode and DeepSeek Harness). Chats you opened recently show at once while they load, and once you are back at the end of a chat its older part is let go again",
     "Big tool outputs in a chat come in shortened, and the full text loads when you open the tool's card. Opening a chat no longer flashes or jumps up and down while it loads",
     "Chats always open at their end (the remembered scroll position is gone). Whenever you have scrolled up, a ↓ button in the middle takes you back to the end; the ↑ button is gone",
