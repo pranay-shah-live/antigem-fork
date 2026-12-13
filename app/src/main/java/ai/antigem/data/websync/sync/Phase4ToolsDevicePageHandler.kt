@@ -12,10 +12,6 @@ import ai.antigem.data.files.AntiGemDocumentsProvider
 import ai.antigem.data.github.GitHubManager
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
-import ai.antigem.data.netcap.InterceptorLauncher
-import ai.antigem.data.netcap.NetcapCert
-import ai.antigem.data.netcap.NetcapFeature
-import ai.antigem.data.netcap.NetcapRootCapture
 import ai.antigem.data.pc.PcConnect
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.preferences.JumpButtonPosition
@@ -246,14 +242,8 @@ class Phase4ToolsDevicePageHandler(
         pageId == "WEBVIEW_EXTENSIONS" -> buildWebViewExtensionsPage()
         pageId == "SERVERS" -> buildServersPage()
         pageId == "GITHUB" -> buildGithubPage()
-        pageId == "NETWORK_INTERCEPTOR" -> buildNetworkInterceptorPage()
         pageId == "ANDROID_AUTOMATION" -> buildAndroidAutomationPage()
         pageId == "ADB_CONNECT" -> buildAdbConnectPage()
-        pageId == "REA" -> buildReaPage()
-        pageId == "REA_GROUPS" -> buildReaGroupsPage()
-        pageId == "ANDROID_DEV" -> buildAndroidDevPage()
-        pageId == "PETS" -> buildPetsPage()
-        pageId == "PET_EDIT" || pageId.startsWith("PET_EDIT:") -> buildPetEditPage(pageId)
         pageId == "THEMES" -> buildThemesPage()
         pageId == "APPEARANCE" -> buildAppearancePage()
         pageId == "FILE_PICKER" -> buildFilePickerPage()
@@ -272,14 +262,8 @@ class Phase4ToolsDevicePageHandler(
         pageId == "WEBVIEW_EXTENSIONS" -> handleWebViewExtensionsAction(itemId, rowId, actionId, values)
         pageId == "SERVERS" -> handleServersAction(itemId)
         pageId == "GITHUB" -> handleGithubAction(itemId, rowId, actionId, values)
-        pageId == "NETWORK_INTERCEPTOR" -> handleNetworkInterceptorAction(itemId, values)
         pageId == "ANDROID_AUTOMATION" -> handleAndroidAutomationAction(itemId)
         pageId == "ADB_CONNECT" -> handleAdbConnectAction(itemId, rowId, actionId, values)
-        pageId == "REA" -> handleReaAction(itemId, rowId, actionId)
-        pageId == "REA_GROUPS" -> handleReaGroupsAction(itemId, rowId, actionId, values)
-        pageId == "ANDROID_DEV" -> handleAndroidDevAction(itemId, rowId, actionId)
-        pageId == "PETS" -> handlePetsAction(itemId)
-        pageId == "PET_EDIT" || pageId.startsWith("PET_EDIT:") -> handlePetEditAction(pageId, itemId)
         pageId == "APPEARANCE" -> handleAppearanceAction(itemId)
         else -> WebSyncActionResult(ok = false, message = "Unknown page: $pageId", refreshPage = false)
     }
@@ -294,12 +278,8 @@ class Phase4ToolsDevicePageHandler(
         pageId == "SKILLS_PLUGINS" -> handleSkillsPluginsChange(itemId, rowId, value)
         pageId == "WEBVIEW_EXTENSIONS" -> handleWebViewExtensionsChange(itemId, rowId, value)
         pageId == "SERVERS" -> handleServersChange(itemId, value)
-        pageId == "NETWORK_INTERCEPTOR" -> handleNetworkInterceptorChange(itemId, value)
         pageId == "ANDROID_AUTOMATION" -> handleAndroidAutomationChange(itemId, value)
         pageId == "ADB_CONNECT" -> handleAdbConnectChange(itemId, value)
-        pageId == "REA" -> handleReaChange(itemId, value)
-        pageId == "PETS" -> handlePetsChange(itemId, value)
-        pageId == "PET_EDIT" || pageId.startsWith("PET_EDIT:") -> handlePetEditChange(pageId, itemId, value)
         pageId == "THEMES" -> handleThemesChange(itemId, value)
         pageId == "APPEARANCE" -> handleAppearanceChange(itemId, value)
         pageId == "FILE_PICKER" -> handleFilePickerChange(itemId, value)
@@ -313,12 +293,6 @@ class Phase4ToolsDevicePageHandler(
     private fun buildMcpPage(): JsonObject {
         val servers = adapter.mcpServers()
         val serverNames = servers.map { it.name }.toSet()
-        val reaLauncher = adapter.reaLauncher()
-        val hasRea = servers.any {
-            val cmd = it.spec?.command
-            it.spec?.serverUrl.isNullOrBlank() && cmd != null &&
-                (cmd == reaLauncher || cmd.endsWith("/rea-mcp") || cmd == "rea-mcp")
-        }
         val enabledExts = adapter.extensions().filter { it.isEnabled }
         val addForm = mcpServerAddForm()
 
@@ -387,36 +361,6 @@ class Phase4ToolsDevicePageHandler(
                 icon = "phone_android",
                 accent = "accent-teal",
                 added = AndroidLocalBridgeServer.ANDROID_AUTOMATION_MCP_NAME in serverNames
-            ),
-            WebSyncPageSchema.presetTile(
-                id = AndroidLocalBridgeServer.NETWORK_MCP_NAME,
-                name = "Network Interceptor",
-                subtitle = "Inspect HTTP(S) traffic",
-                icon = "network_check",
-                accent = "success",
-                added = AndroidLocalBridgeServer.NETWORK_MCP_NAME in serverNames
-            ),
-            WebSyncPageSchema.presetTile(
-                id = "rea",
-                name = "Reverse Engineering (REA)",
-                subtitle = "APK & native analysis in Ubuntu",
-                icon = "bug_report",
-                accent = "accent-pink",
-                added = hasRea,
-                form = listOf(
-                    WebSyncPageSchema.formField("name", "Server Name", "text", value = "rea", required = true),
-                    WebSyncPageSchema.formField(
-                        id = "mode",
-                        label = "Tool Mode",
-                        kind = "select",
-                        value = "lazy",
-                        options = listOf(
-                            SettingOptionData("lazy", "On-demand (4 gateway tools)"),
-                            SettingOptionData("direct", "Direct (all selected tools)")
-                        )
-                    ),
-                    WebSyncPageSchema.formField("groups", "Tool Groups (comma-separated, or all)", "text", value = "all")
-                )
             ),
             WebSyncPageSchema.presetTile(
                 id = "custom_plugin_mcp",
@@ -599,8 +543,7 @@ class Phase4ToolsDevicePageHandler(
             AndroidLocalBridgeServer.JARVIS_MCP_NAME to "/jarvis",
             AndroidLocalBridgeServer.THEME_MCP_NAME to "/theme",
             "google_flow_mcp" to "/flow",
-            AndroidLocalBridgeServer.ANDROID_AUTOMATION_MCP_NAME to "/android",
-            AndroidLocalBridgeServer.NETWORK_MCP_NAME to "/network"
+            AndroidLocalBridgeServer.ANDROID_AUTOMATION_MCP_NAME to "/android"
         )
         val path = localPaths[actionId]
         if (path != null && actionId != null) {
@@ -2528,11 +2471,6 @@ class Phase4ToolsDevicePageHandler(
             RootShell.check()
         }
 
-
-        override fun targetAbi(): String = BuildConfig.TARGET_ABI
-        }
-
-
         // ---- Themes, Appearance & File Picker ----
 
         override fun themeState(): ThemeState {
@@ -2626,7 +2564,6 @@ class Phase4ToolsDevicePageHandler(
         override fun setFilePickerOption(key: String, on: Boolean) {
             when (key) {
                 "enabled" -> AntiGemDocumentsProvider.setEnabled(application, on)
-                "chroot" -> AntiGemDocumentsProvider.setChrootShown(application, on)
                 "hidden" -> AntiGemDocumentsProvider.setHiddenShown(application, on)
             }
         }

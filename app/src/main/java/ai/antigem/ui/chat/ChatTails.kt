@@ -108,7 +108,7 @@ internal object ChatTails {
      * the agent's own messages once they are this chat's, else the chat's kept tail while the agent loads it.
      */
     fun pick(chatId: String?, agent: AgentKind?, msgs: List<ChatMessage>, loading: Boolean): List<ChatMessage> {
-        val id = chatId?.takeIf { agent != null && agent != AgentKind.LOCAL }
+        val id = chatId?.takeIf { agent != null }
         onChat(id, agent)
         loadingNow = loading
         if (id == null) {

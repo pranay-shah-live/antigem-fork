@@ -28,7 +28,6 @@ import ai.antigem.data.jarvis.JarvisPhrases
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisSkill
 import ai.antigem.data.jarvis.JarvisVoice
-import ai.antigem.data.netcap.NetcapFeature
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.AgyHubClient
@@ -266,7 +265,6 @@ class Phase3AgentsJarvisPageHandler(
     data class McpPresetContext(
         val deviceHeadersText: String,
         val bridgePort: Int,
-        val netcapOn: Boolean,
         val plugins: List<Pair<String, String>> // id to name
     )
 
@@ -1733,9 +1731,6 @@ class Phase3AgentsJarvisPageHandler(
             name in existingNames || (bridge.isDeveloperMcpName(name) && existingNames.any { bridge.isDeveloperMcpName(it) })
 
         val tiles = buildList {
-            if (presetCtx.netcapOn) {
-                add(WebSyncPageSchema.presetTile(bridge.NETWORK_MCP_NAME, "Network Interceptor", "Inspect captured traffic", "public", "primary", added = isAdded(bridge.NETWORK_MCP_NAME)))
-            }
             if (presetCtx.plugins.isNotEmpty()) {
                 add(
                     WebSyncPageSchema.presetTile(
@@ -3169,7 +3164,6 @@ class Phase3AgentsJarvisPageHandler(
             val headersMap = parseKeyValuePairs(ctx.deviceHeadersText, ':')
             fun localUrl(path: String) = "http://127.0.0.1:${ctx.bridgePort}$path"
             return when (presetId) {
-                bridge.NETWORK_MCP_NAME -> addRemoteMcp(agent, bridge.NETWORK_MCP_NAME, localUrl("/network"), headersMap)
                 "browser_mcp" -> addRemoteMcp(agent, "browser_mcp", localUrl("/browser"), headersMap)
                 "terminal_mcp" -> addRemoteMcp(agent, "terminal_mcp", localUrl("/terminal"), headersMap)
                 bridge.ANDROID_AUTOMATION_MCP_NAME -> addRemoteMcp(agent, bridge.ANDROID_AUTOMATION_MCP_NAME, localUrl("/android"), headersMap)
@@ -4593,7 +4587,6 @@ class Phase3AgentsJarvisPageHandler(
             return McpPresetContext(
                 deviceHeadersText = headersText,
                 bridgePort = AndroidLocalBridgeServer.DEFAULT_PORT,
-                netcapOn = NetcapFeature.active.value,
                 plugins = plugins
             )
         }

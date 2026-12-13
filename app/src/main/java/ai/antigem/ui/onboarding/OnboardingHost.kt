@@ -87,7 +87,6 @@ fun OnboardingHost(
     var forward by remember { mutableStateOf(true) }
     var linux by remember { mutableStateOf(FirstSetup.linux) }
     var agents by remember { mutableStateOf(FirstSetup.agents) }
-    var gemmy by remember { mutableStateOf(FirstSetup.gemmy) }
     var terminalIcon by remember { mutableStateOf(FirstSetup.terminalIcon) }
     var terminalStyle by remember { mutableStateOf(FirstSetup.terminalStyle) }
     var safety by remember { mutableStateOf(FirstSetup.safety) }
@@ -95,7 +94,6 @@ fun OnboardingHost(
     var safetyAtIntro by remember { mutableStateOf(true) }
     var installing by remember { mutableStateOf(false) }
     var finishing by remember { mutableStateOf(false) }
-    var languageOpen by rememberSaveable { mutableStateOf(false) }
     val themeMode by viewModel.themeMode.collectAsState()
     val unsupported = remember { LocalEnvironmentManager.isUnsupported32BitDevice() }
 
@@ -124,15 +122,13 @@ fun OnboardingHost(
     val canGoBack = previous != null && !installing && !finishing &&
         !(step == SetupStep.SAFETY && (safety == null || retakeSafety) && !safetyAtIntro)
     val back: (() -> Unit)? = if (canGoBack) ({ previous?.let { go(it) } }) else null
-    BackHandler(enabled = back != null && !languageOpen) { back?.invoke() }
+    BackHandler(enabled = back != null) { back?.invoke() }
 
     fun finish() {
         if (finishing) return
         finishing = true
         scope.launch {
             val chosen = agents.ifEmpty { setOf(AgentKind.AGY) }
-            prefs.setGemmyEnabled(gemmy)
-            prefs.setHasSeenGemmyIntro(true)
             prefs.setTerminalLauncherEnabled(terminalIcon)
             prefs.setTerminalLauncherStyle(terminalStyle)
             prefs.setHasSeenTerminalLauncherOnboarding(true)
@@ -188,7 +184,6 @@ fun OnboardingHost(
                             SetupStep.WELCOME -> WelcomeStep(
                                 updateInfo = updateInfo,
                                 onOpenUpdate = onOpenUpdate,
-                                onOpenLanguage = { languageOpen = true },
                                 onNext = { go(SetupStep.PERMISSIONS) }
                             )
 
@@ -224,8 +219,6 @@ fun OnboardingHost(
                             SetupStep.LOOK -> LookStep(
                                 themeMode = themeMode,
                                 onThemeMode = { viewModel.setThemeMode(it) },
-                                gemmy = gemmy,
-                                onGemmy = { gemmy = it; FirstSetup.setGemmy(it) },
                                 terminalIcon = terminalIcon,
                                 terminalStyle = terminalStyle,
                                 onTerminal = { on, style ->
@@ -260,7 +253,6 @@ fun OnboardingHost(
                             SetupStep.DONE -> DoneStep(
                                 linux = linux,
                                 agents = agents,
-                                gemmy = gemmy,
                                 terminalIcon = terminalIcon,
                                 safety = safety,
                                 finishing = finishing,
@@ -270,8 +262,6 @@ fun OnboardingHost(
                     }
                 }
             }
-            // over the welcome page (the setup's own sheet, not another window)
-            LanguagePickerSheet(visible = languageOpen, onDismiss = { languageOpen = false })
         }
     }
 }

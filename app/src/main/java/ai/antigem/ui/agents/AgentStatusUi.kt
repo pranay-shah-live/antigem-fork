@@ -309,7 +309,7 @@ fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp 
 @Composable
 fun AgentMark(agent: AgentKind, modifier: Modifier = Modifier, size: Dp = 32.dp, statusColor: Color? = null) {
     val badgeTint = agent.accent().copy(alpha = 0.15f)
-    val logoSize = size * (if (agent == AgentKind.LOCAL) 0.52f else 0.65f)
+    val logoSize = size * 0.65f
     Box(modifier.size(size)) {
         Box(
             Modifier.size(size).clip(CircleShape).background(badgeTint).clearAndSetSemantics { },

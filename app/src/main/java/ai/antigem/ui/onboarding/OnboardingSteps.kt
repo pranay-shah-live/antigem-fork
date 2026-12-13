@@ -4,8 +4,6 @@ import ai.antigem.data.preferences.TerminalLauncherManager
 import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.i18n.L
-import ai.antigem.i18n.LanguageManager
-import ai.antigem.i18n.LanguageRepo
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.ChatWallpaper
 import ai.antigem.theme.AppTheme
@@ -16,7 +14,6 @@ import ai.antigem.theme.themeHasWallpaper
 import ai.antigem.ui.agents.AgentMark
 import ai.antigem.ui.agents.AgentSelector
 import ai.antigem.ui.components.AppPermissionsCard
-import ai.antigem.ui.components.GemmyPreview
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.rememberAppPermissionsState
 import androidx.compose.animation.AnimatedVisibility
@@ -126,44 +123,11 @@ import kotlinx.coroutines.withContext
 
 // ------------------------------------------------------------------ welcome
 
-/**
- * The first page: what AntiGem is, the language button (top corner; opens [onOpenLanguage]), a suggestion to use the
- * phone's own language when the community has translated the app into it, and a newer app version when there is one.
- */
+/** The first page: what AntiGem is, and a newer app version when there is one. */
 @Composable
-internal fun WelcomeStep(updateInfo: AppUpdateInfo?, onOpenUpdate: () -> Unit, onOpenLanguage: () -> Unit, onNext: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { LanguageManager.refreshList() } } }
-    val currentLabel = LanguageManager.languages.firstOrNull { it.id == LanguageManager.currentId }?.label ?: "English"
-
-    // the phone speaks another language: is the app translated into it? (only then is the list fetched)
-    val phoneLanguage = remember { java.util.Locale.getDefault().language.lowercase() }
-    LaunchedEffect(phoneLanguage) {
-        if (phoneLanguage.isNotEmpty() && phoneLanguage != LanguageManager.ENGLISH) LanguageRepo.refresh(maxAgeMs = 10 * 60_000L)
-    }
-    val suggestion = if (phoneLanguage.isEmpty() || phoneLanguage == LanguageManager.ENGLISH || LanguageManager.currentId != LanguageManager.ENGLISH) null
-    else LanguageRepo.packs.filter { it.code.substringBefore('-').substringBefore('_').lowercase() == phoneLanguage }.maxByOrNull { it.percent }
-    var switching by remember { mutableStateOf(false) }
+internal fun WelcomeStep(updateInfo: AppUpdateInfo?, onOpenUpdate: () -> Unit, onNext: () -> Unit) {
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // the language button, in the top corner
-        Row(Modifier.widthIn(max = SetupMaxWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.End) {
-            Surface(
-                onClick = onOpenLanguage,
-                shape = RoundedCornerShape(50),
-                color = AppColors.card,
-                border = BorderStroke(1.dp, AppColors.border.copy(alpha = 0.6f)),
-                modifier = Modifier.semantics { contentDescription = "${L.common.language}: $currentLabel" }.staggerIn(6)
-            ) {
-                Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(currentLabel, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AppColors.onBackground, maxLines = 1)
-                    Icon(Icons.Default.ExpandMore, contentDescription = null, tint = AppColors.textSecondary, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        Column(
             Modifier.weight(1f).widthIn(max = SetupMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -195,27 +159,6 @@ internal fun WelcomeStep(updateInfo: AppUpdateInfo?, onOpenUpdate: () -> Unit, o
                 FeatureRow(Icons.Outlined.Terminal, L.onboarding.steps.featureLinuxTitle, L.onboarding.steps.featureLinuxText)
                 Spacer(Modifier.height(14.dp))
                 FeatureRow(Icons.Outlined.Tune, L.onboarding.steps.featureChoiceTitle, L.onboarding.steps.featureChoiceText)
-            }
-            AnimatedVisibility(visible = suggestion != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                val pack = suggestion
-                if (pack != null) {
-                    SetupCard(Modifier.padding(top = 12.dp), tint = MaterialTheme.colorScheme.primary) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RowIcon(Icons.Outlined.Translate)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(L.onboarding.steps.languageSuggest(pack.label), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                                Text(L.onboarding.steps.languageSuggestPercent(pack.percent), fontSize = 12.sp, color = AppColors.textSecondary)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            if (switching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            else TextButton(onClick = {
-                                switching = true
-                                scope.launch { useLanguagePack(pack); switching = false }
-                            }) { Text(L.onboarding.steps.useLanguage, fontWeight = FontWeight.SemiBold) }
-                        }
-                    }
-                }
             }
             if (updateInfo != null) {
                 SetupCard(Modifier.padding(top = 12.dp).staggerIn(3), tint = AppColors.info) {
@@ -323,7 +266,7 @@ internal fun AgentsStep(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> 
         hero = {
             HeroCircle(MaterialTheme.colorScheme.primary, size = 84) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AgentKind.entries.filter { it != AgentKind.LOCAL }.chunked(3).forEach { agents ->
+                    AgentKind.entries.chunked(3).forEach { agents ->
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             agents.forEach { AgentMark(it, size = 22.dp) }
                         }
@@ -363,8 +306,6 @@ internal fun AgentsStep(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> 
 internal fun LookStep(
     themeMode: String,
     onThemeMode: (String) -> Unit,
-    gemmy: Boolean,
-    onGemmy: (Boolean) -> Unit,
     terminalIcon: Boolean,
     terminalStyle: String,
     onTerminal: (Boolean, String) -> Unit,
@@ -427,24 +368,6 @@ internal fun LookStep(
         ThemeRowScrollbar(listState, Modifier.fillMaxWidth().padding(horizontal = 4.dp).staggerIn(4))
         Spacer(Modifier.height(6.dp))
         Text(L.onboarding.steps.lookWallpaperNote, fontSize = 11.5.sp, lineHeight = 16.sp, color = AppColors.textSecondary, modifier = Modifier.fillMaxWidth().staggerIn(4))
-
-        // Gemmy
-        SetupSectionTitle(L.onboarding.steps.lookBuddy, Modifier.padding(top = 10.dp).staggerIn(5))
-        SetupCard(Modifier.staggerIn(5)) {
-            SetupSwitchRow(
-                title = L.onboarding.gemmyIntro.showGemmy,
-                subtitle = if (gemmy) L.onboarding.gemmyIntro.itWillFloatOnYourScreens else L.onboarding.gemmyIntro.itStaysHidden,
-                checked = gemmy,
-                onChange = onGemmy,
-                leading = {
-                    Box(Modifier.size(56.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-                        GemmyPreview(zoom = 0.85f, modifier = Modifier.alpha(if (gemmy) 1f else 0.4f))
-                    }
-                }
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(L.onboarding.gemmyIntro.changeInPets, fontSize = 11.5.sp, lineHeight = 16.sp, color = AppColors.textSecondary)
-        }
 
         // the separate Terminal icon
         SetupSectionTitle(L.onboarding.steps.lookExtras, Modifier.padding(top = 10.dp).staggerIn(6))
@@ -661,7 +584,6 @@ internal fun SafetyDoneStep(result: FirstSetup.Safety, onNext: () -> Unit, onRet
 internal fun DoneStep(
     linux: FirstSetup.Linux?,
     agents: Set<AgentKind>,
-    gemmy: Boolean,
     terminalIcon: Boolean,
     safety: FirstSetup.Safety?,
     finishing: Boolean,
@@ -711,7 +633,6 @@ internal fun DoneStep(
                     )
                     add(Triple(L.settings.dialog.agents, agents.joinToString(", ") { it.label() }, true))
                     add(Triple(L.common.theme, ThemeManager.current.name, true))
-                    add(Triple(L.onboarding.steps.sumGemmy, if (gemmy) L.common.on else L.common.off, true))
                     add(Triple(L.onboarding.steps.sumTerminalIcon, if (terminalIcon) L.common.on else L.common.off, true))
                     add(
                         Triple(

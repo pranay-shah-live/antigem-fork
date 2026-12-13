@@ -1279,18 +1279,6 @@ private fun BrowserMenuSheet(
                             color = dividerColor
                         )
                     }
-                    val endpoint by ai.antigem.ui.browser.mcp.CdpEndpoint.state.collectAsState()
-                    BrowserMenuRow(
-                        icon = Icons.Rounded.Hub,
-                        title = L.browser.cdp.menuTitle,
-                        subtitle = if (endpoint.enabled) L.browser.cdp.menuOn else L.browser.cdp.menuOff,
-                        onClick = { closeThen(onAutomationEndpoint) }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 60.dp),
-                        thickness = 0.5.dp,
-                        color = dividerColor
-                    )
                     BrowserMenuToggleRow(
                         icon = Icons.Rounded.UploadFile,
                         title = L.browser.screen.fileUploads,

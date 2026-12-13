@@ -38,12 +38,6 @@ internal fun AgentLogo(
             R.drawable.agent_logo_opencode_on_light
         }
         AgentKind.CODEX -> R.drawable.agent_logo_codex
-        AgentKind.DSH -> R.drawable.agent_logo_deepseek_harness
-        AgentKind.LOCAL -> null
     }
-    if (logo == null) {
-        Icon(Icons.Outlined.Memory, contentDescription, tint = agent.accent(), modifier = modifier)
-    } else {
-        Image(painterResource(logo), contentDescription, modifier = modifier)
-    }
+    Image(painterResource(logo), contentDescription, modifier = modifier)
 }

@@ -423,7 +423,6 @@ class Phase2ContextPageHandler(
 
     private fun runPlaceDescription(runPlace: GlobalContext.RunPlace): String = when (runPlace) {
         GlobalContext.RunPlace.ANTIGEM -> "AntiGem's built-in environment on this phone"
-        GlobalContext.RunPlace.CHROOT -> "Ubuntu chroot on this phone"
         GlobalContext.RunPlace.SERVER -> "Remote server"
         GlobalContext.RunPlace.PC -> "Computer through Connect to PC"
     }
@@ -1931,8 +1930,6 @@ class Phase2ContextPageHandler(
         AgentKind.CLAUDE -> "Claude Code"
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.CODEX -> "Codex"
-        AgentKind.DSH -> "DeepSeek Harness"
-        AgentKind.LOCAL -> "Local"
     }
 
     private fun decodeCheckpointPath(pageId: String): String {

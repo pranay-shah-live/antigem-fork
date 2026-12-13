@@ -130,7 +130,7 @@ class Phase1InfoPageHandler(
             applicationId = BuildConfig.APPLICATION_ID,
             buildType = BuildConfig.BUILD_TYPE,
             targetAbi = BuildConfig.TARGET_ABI,
-            hasChroot = BuildConfig.HAS_CHROOT,
+            hasChroot = false,
             isBeta = BuildConfig.IS_BETA,
             supportedAbis = runCatching { Build.SUPPORTED_ABIS?.toList().orEmpty() }.getOrDefault(emptyList()),
             manufacturer = runCatching { Build.MANUFACTURER.orEmpty() }.getOrDefault(""),

@@ -144,15 +144,11 @@ private fun AgentBadge(
     onClick: () -> Unit
 ) {
     val accent = agent.accent()
-    val badgeColor = when {
-        agent == AgentKind.LOCAL -> if (isSelected) accent else accent.copy(alpha = 0.14f)
-        else -> accent.copy(alpha = if (isSelected) 0.22f else 0.14f)
-            .compositeOver(MaterialTheme.colorScheme.surface)
-    }
+    val badgeColor = accent.copy(alpha = if (isSelected) 0.22f else 0.14f)
+        .compositeOver(MaterialTheme.colorScheme.surface)
     val name = agent.label()
     val badgeLabel = when (agent) {
         AgentKind.CLAUDE -> L.common.claude
-        AgentKind.DSH -> "DeepSeek"
         else -> name
     }
     val description = if (statusLabel.isNullOrBlank()) name else "$name, $statusLabel"
@@ -165,11 +161,7 @@ private fun AgentBadge(
             .selectable(selected = isSelected, role = Role.Tab, onClick = onClick)
             .semantics { contentDescription = description }
     ) {
-        if (agent == AgentKind.LOCAL) {
-            Icon(Icons.Outlined.PhoneAndroid, null, tint = if (isSelected) Color.White else accent, modifier = Modifier.size(20.dp))
-        } else {
-            AgentLogo(agent, Modifier.size(28.dp), background = badgeColor)
-        }
+        AgentLogo(agent, Modifier.size(28.dp), background = badgeColor)
     }
 }
 

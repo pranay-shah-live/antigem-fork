@@ -1119,16 +1119,6 @@ class MainActivity : ComponentActivity() {
                                 val prefsForNotices = chatViewModel.authPreferences
                                 val securityReviewDone by prefsForNotices.hasCompletedSecurityReview.collectAsState(initial = true)
                                 val launcherQuestionDone by prefsForNotices.hasSeenTerminalLauncherOnboarding.collectAsState(initial = true)
-                                val gemmyIntroDone by prefsForNotices.hasSeenGemmyIntro.collectAsState(initial = true)
-                                // "Meet Gemmy" isn't asked after the setup any more (new users pick it on the setup's "Make it
-                                // yours" page). Someone from before who never answered it never saw Gemmy: it is marked as
-                                // answered with Gemmy off, so Settings → Pets' switch works for them (the pet needs both).
-                                LaunchedEffect(setupDone, gemmyIntroDone) {
-                                    if (setupDone && !gemmyIntroDone) {
-                                        prefsForNotices.setGemmyEnabled(false)
-                                        prefsForNotices.setHasSeenGemmyIntro(true)
-                                    }
-                                }
                                 // answered now (their saved flag follows a moment later)
                                 var answeredNotices by remember { mutableStateOf(emptySet<String>()) }
                                 val otherDialogOpen = showNetworkInspectorDialog || showSwitcherToolsInstall || incomingFiles != null

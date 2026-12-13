@@ -88,15 +88,15 @@ object RunManager {
     fun find(id: String): RunEntry? = _runs.value.find { it.id == id }
 
     fun start(context: Context, name: String, command: String, folder: String, origin: String = "panel"): RunEntry {
-        return start(context, name, command, folder, origin)
+        return startSession(context, name, command, folder, origin)
     }
 
     internal suspend fun startHomeScript(context: Context, name: String, command: String, folder: String): RunEntry {
         withContext(Dispatchers.IO) { LocalPtySession.prepareRuntime(context, termux = true) }
-        return start(context, name, command, folder, origin = "home")
+        return startSession(context, name, command, folder, origin = "home")
     }
 
-    private fun start(context: Context, name: String, command: String, folder: String, origin: String,
+    private fun startSession(context: Context, name: String, command: String, folder: String, origin: String,
                       ): RunEntry {
         appContext = context.applicationContext
         val id = UUID.randomUUID().toString()

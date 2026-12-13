@@ -285,15 +285,6 @@ class WebSyncSettingsRegistry(context: Context) {
             }
         ),
         SettingDescriptor(
-            key = "gemmy_enabled",
-            category = "Appearance",
-            title = "Gemmy Pet",
-            description = "Show the interactive Gemmy companion in the UI",
-            type = SettingType.BOOLEAN,
-            read = { it.isGemmyEnabled.firstOrNull() ?: false },
-            write = { prefs, v -> prefs.setGemmyEnabled(asBool(v)); true }
-        ),
-        SettingDescriptor(
             key = "use_ssh_terminal",
             category = "Environment & Device",
             title = "Use SSH Terminal",

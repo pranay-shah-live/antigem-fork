@@ -211,11 +211,34 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         GLOBAL_CONTEXT, AGENT_MEMORY -> AGENTS
         AGENT_HISTORY -> AGENT_MEMORY
         CHANGELOG -> ABOUT
-        LANGUAGE_TEXTS -> LANGUAGE
         FLOATING_PILLS -> APPEARANCE
         DIAGNOSTICS, DEV_LOGS, DEV_RUNTIME -> DEVELOPER
         else -> if (jarvisPage != null) JARVIS else MAIN
     }
+}
+
+/**
+ * Search opened a result. [page]: that result's page while it is open (Back there goes back to the results; null while
+ * the results show again). The rest is the page search was opened from, as it was: it comes back when search closes,
+ * so Back goes result → results → where the search started (not to the result's page left under the results).
+ */
+private data class SearchReturn(
+    val page: SettingsSection?,
+    val from: SettingsSection,
+    val claudePage: ai.antigem.ui.claude.ClaudeSettingsPage,
+    val openCodePage: ai.antigem.ui.opencode.OpenCodeSettingsPage,
+    val codexPage: ai.antigem.ui.codex.CodexSettingsPage,
+)
+
+/** This page is [page], or Back leads from it to [page] (a page opened from it, or from one of those). */
+private fun SettingsSection.leadsBackTo(page: SettingsSection): Boolean {
+    var s = this
+    repeat(10) {
+        if (s == page) return true
+        if (s == SettingsSection.MAIN) return false
+        s = s.parent
+    }
+    return false
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -469,8 +492,6 @@ fun SettingsDialog(
             claudePage = r.claudePage
             openCodePage = r.openCodePage
             codexPage = r.codexPage
-            dshPage = r.dshPage
-            petEditId = r.petEditId
             currentSection = r.from
         }
         searchReturn = null
@@ -521,7 +542,7 @@ fun SettingsDialog(
     fun openSearchResult(e: ai.antigem.ui.settings.search.SettingsIndexEntry) {
         leave {
             // the page search was opened from, as it is now (the first result's; later results keep it)
-            val from = searchReturn ?: SearchReturn(null, currentSection, claudePage, openCodePage, codexPage, dshPage, petEditId)
+            val from = searchReturn ?: SearchReturn(null, currentSection, claudePage, openCodePage, codexPage)
             when (e.section) {
                 SettingsSection.CLAUDE_PAGE -> e.page?.let { p -> ai.antigem.ui.claude.ClaudeSettingsPage.entries.firstOrNull { it.name == p }?.let { claudePage = it } }
                 SettingsSection.OPENCODE_PAGE -> e.page?.let { p -> ai.antigem.ui.opencode.OpenCodeSettingsPage.entries.firstOrNull { it.name == p }?.let { openCodePage = it } }
@@ -2844,7 +2865,6 @@ private fun FloatingPillsSubScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Network only while the Network Interceptor is on (Settings → Network Interceptor)
-            val netcapOn by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
             val allAvailable = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private", "teams", "network")
                 .filter { it != "network" || netcapOn }
             val currentItems = floatingSwitcherItems.filter { it != "network" || netcapOn }.toMutableList()

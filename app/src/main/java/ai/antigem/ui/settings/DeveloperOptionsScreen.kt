@@ -2,7 +2,6 @@ package ai.antigem.ui.settings
 
 import ai.antigem.data.debug.DeveloperOptions
 import ai.antigem.i18n.L
-import ai.antigem.i18n.LanguageManager
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.QuotaGreen
@@ -129,7 +128,6 @@ internal fun DeveloperOptionsScreen(
                     scope.launch {
                         DeveloperOptions.setEnabled(context, on)
                         if (!on) {
-                            if (LanguageManager.pseudo) LanguageManager.showPseudo(false)
                             ai.antigem.data.debug.PerfMeter.switchTo(false)
                             onTurnedOff()
                         }
@@ -174,18 +172,6 @@ internal fun DeveloperOptionsScreen(
                 }
             }
             SearchableSetting(
-                SettingsSection.DEVELOPER, L.settings.developer.pseudo, hint = L.settings.developer.pseudoHint,
-                keywords = "translation language untranslated layout i18n"
-            ) {
-                DevSwitchRow(L.settings.developer.pseudo, L.settings.developer.pseudoHint, LanguageManager.pseudo) { on ->
-                    scope.launch {
-                        // en.json is read once (off the main thread), then the table is built from it
-                        withContext(Dispatchers.Default) { LanguageManager.source() }
-                        LanguageManager.showPseudo(on)
-                    }
-                }
-            }
-            SearchableSetting(
                 SettingsSection.DEVELOPER, L.settings.developer.replaySetup, hint = L.settings.developer.replaySetupHint,
                 keywords = "onboarding welcome first launch"
             ) {
@@ -223,9 +209,8 @@ internal fun DeveloperOptionsScreen(
 private suspend fun replaySetup(context: Context) {
     val app = context.applicationContext
     val agents = ai.antigem.data.agent.AgentPreferences.enabledSync(app)
-    val gemmy = ai.antigem.data.preferences.AuthPreferences(app).isGemmyEnabled.first()
     val launcher = ai.antigem.data.preferences.TerminalLauncherManager
-    ai.antigem.ui.onboarding.FirstSetup.replay(agents, gemmy, launcher.isLauncherEnabled(app), launcher.getLauncherStyle(app))
+    ai.antigem.ui.onboarding.FirstSetup.replay(agents, false, launcher.isLauncherEnabled(app), launcher.getLauncherStyle(app))
 }
 
 /** Closes the app and opens it again (as the network inspector's restart does). */
