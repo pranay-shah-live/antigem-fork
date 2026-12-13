@@ -158,7 +158,7 @@ internal fun LinuxSetupStep(
     var readyAs by rememberSaveable {
         mutableStateOf(
             if (!unsupported && LocalEnvironmentManager.isInstalled(context)) {
-                if (authPreferences.isChrootModeSync()) FirstSetup.Linux.CHROOT else FirstSetup.Linux.INSTALLED
+                FirstSetup.Linux.INSTALLED
             } else null
         )
     }
@@ -183,7 +183,6 @@ internal fun LinuxSetupStep(
     var mirror by rememberSaveable { mutableStateOf(RootfsMirror.GITHUB) }
     // the site of the last full download started here (null: the last install was something else)
     var lastMirror by rememberSaveable { mutableStateOf<RootfsMirror?>(null) }
-    var showChrootSetup by remember { mutableStateOf(false) }
 
     val zipPicker = rememberFilePickerLauncher(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -216,16 +215,6 @@ internal fun LinuxSetupStep(
                 }
             }
         }
-    }
-
-    if (showChrootSetup) {
-        ai.antigem.ui.settings.chroot.ChrootSetupDialog(
-            onDismiss = { showChrootSetup = false },
-            onDone = {
-                showChrootSetup = false
-                readyAs = FirstSetup.Linux.CHROOT
-            }
-        )
     }
 
     val state = installerState
@@ -279,8 +268,7 @@ internal fun LinuxSetupStep(
                     mirror = mirror,
                     onSelectMirror = { mirror = it },
                     onSelect = { source = it },
-                    onPickZip = { zipPicker.launch("*/*") },
-                    onOpenChroot = { showChrootSetup = true }
+                    onPickZip = { zipPicker.launch("*/*") }
                 )
                 Spacer(Modifier.height(16.dp))
                 DeviceInfoLine()
@@ -345,12 +333,11 @@ internal fun LinuxSetupStep(
             }
 
             LinuxPhase.DONE -> {
-                val chroot = readyAs == FirstSetup.Linux.CHROOT
                 SetupPage(
                     icon = null,
                     hero = { AnimatedCheckMark(size = 96.dp, color = AppColors.success) },
                     title = L.onboarding.linuxSetup.installedTitle,
-                    subtitle = if (chroot) L.onboarding.linuxSetup.chrootReady else L.onboarding.linuxSetup.installedSubtitle,
+                    subtitle = L.onboarding.linuxSetup.installedSubtitle,
                     bottom = {
                         SetupPrimaryButton(
                             text = if (standalone) L.settings.fullScreenLocalToolsInstaller.continueToAntigem else L.onboarding.linuxSetup.nextAgents,
@@ -359,7 +346,7 @@ internal fun LinuxSetupStep(
                         )
                     }
                 ) {
-                    if (!chroot) InstallSteps(state, done = true)
+                    InstallSteps(state, done = true)
                     (state as? LocalInstallerState.Success)?.totalDiskUsageFormatted?.takeIf { it.isNotBlank() }?.let { used ->
                         Spacer(Modifier.height(12.dp))
                         Text(
@@ -617,8 +604,7 @@ private fun SourcePicker(
     mirror: RootfsMirror,
     onSelectMirror: (RootfsMirror) -> Unit,
     onSelect: (SourceKind) -> Unit,
-    onPickZip: () -> Unit,
-    onOpenChroot: () -> Unit
+    onPickZip: () -> Unit
 ) {
     // the other ways stay folded unless one of them is picked
     var others by rememberSaveable { mutableStateOf(selected != SourceKind.FULL) }
@@ -665,15 +651,6 @@ private fun SourcePicker(
                     description = L.settings.fullScreenLocalToolsInstaller.cleanTermuxBaseForGetbootstraparchCore(LocalEnvironmentManager.getBootstrapArch()),
                     selected = selected == SourceKind.MINIMAL,
                     onClick = { onSelect(SourceKind.MINIMAL) }
-                )
-                ChoiceCard(
-                    icon = Icons.Outlined.Storage,
-                    title = L.common.ubuntuChrootRoot,
-                    tag = L.onboarding.linuxSetup.rootedTag,
-                    description = L.settings.fullScreenLocalToolsInstaller.aRealUbuntuInsteadOfAntigems,
-                    selected = false,
-                    onClick = onOpenChroot,
-                    choice = false
                 )
                 ChoiceCard(
                     icon = Icons.Outlined.FolderOpen,

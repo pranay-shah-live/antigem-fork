@@ -74,7 +74,7 @@ object TeamTools {
     private fun tool(name: String, description: String, props: JSONObject, required: List<String> = emptyList()) = JSONObject().apply {
         put("name", name)
         put("description", description)
-        // the shared entries (Antigravity, DeepSeek Harness) identify the caller with `me`
+        // the shared entry (Antigravity) identifies the caller with `me`
         props.put("me", JSONObject().put("type", "string").put("description", "Your member token, only if your instructions gave you one"))
         put("inputSchema", JSONObject().put("type", "object").put("properties", props).apply {
             if (required.isNotEmpty()) put("required", JSONArray(required))

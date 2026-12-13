@@ -15,7 +15,7 @@ import java.util.UUID
 /**
  * Jarvis' replies that the app added to a normal chat (Jarvis called in with "/jarvis …", see [JarvisGuest]).
  *
- * A chat's message list belongs to its agent (Claude Code, OpenCode, Codex, DeepSeek Harness, Antigravity), so the app
+ * A chat's message list belongs to its agent (Claude Code, OpenCode, Codex, Antigravity), so the app
  * cannot write into the agent's own transcript. These messages are kept here, tagged `author = "jarvis"`, and merged
  * into the chat on screen ([ai.antigem.ui.chat.ChatViewModel.messages]). They survive a restart; the agent itself never
  * sees them, so its own memory of the conversation stays exactly as it was.

@@ -116,10 +116,6 @@ fun GeminiTheme(
         }
     }
 
-    // the app language (Settings → Language, or language_mcp): a new value redraws every screen once in the new
-    // language, keeping its state; a right-to-left language turns the layout around
-    val languageVersion = ai.antigem.i18n.LanguageManager.version
-    val rtl = ai.antigem.i18n.LanguageManager.isRtl
     // Compose's own copies (selected text, text fields) skip text too big for the clipboard instead of crashing
     val context = androidx.compose.ui.platform.LocalContext.current
     val platformClipboard = androidx.compose.ui.platform.LocalClipboard.current
@@ -129,9 +125,7 @@ fun GeminiTheme(
     }
     val provided = buildList {
         add(LocalIsDarkTheme provides darkTheme)
-        add(ai.antigem.i18n.LocalLanguageVersion provides languageVersion)
         add(androidx.compose.ui.platform.LocalClipboard provides safeClipboard)
-        if (rtl) add(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl)
     }.toTypedArray()
     // the theme's font, for the few themes that have one (TEST, see ThemeExtras)
     val themeId = ThemeManager.themeFor(darkTheme).id

@@ -3,7 +3,7 @@ package ai.antigem.i18n
 /**
  * Texts a language may not change: the buttons, titles and descriptions of the screens where the user approves or
  * refuses something (agent approvals, UserConfirm questions, mini app permissions and MCP calls, plugin approval,
- * chat imports, links to other apps). A downloaded or user-made language (or a model through language_mcp, or a mini
+ * chat imports, links to other apps). A downloaded or user-made language (or a model, or a mini
  * app) could otherwise make "Deny" say "Allow". No translation ships in the app, so these always show in English.
  *
  * The list holds every L key those screens use (taken from AgentApprovalPanel, UserConfirmHost, the Claude / AGY /

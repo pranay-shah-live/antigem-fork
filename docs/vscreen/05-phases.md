@@ -74,7 +74,6 @@ the first thing Phase 1 checks.
 
 ## Open questions for the user
 
-1. The six decisions in 00-README.md (who turns it on, size, idle stop, closing apps on stop, Private Space,
-   notification).
+1. The five decisions in 00-README.md (who turns it on, size, idle stop, closing apps on stop, notification).
 2. Should the AI be able to call `android_virtual_screen start` itself when the toggle is off? Proposal: no.
 3. First version in Shizuku mode only, ADB/root following in Phase 3, or all three before any release?

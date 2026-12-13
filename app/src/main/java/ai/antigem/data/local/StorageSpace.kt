@@ -15,7 +15,7 @@ object StorageSpace {
     /** Kept free after an install: apt / npm caches and temp files during it, and room for the app to keep working. */
     const val MARGIN_BYTES = 200L * 1024 * 1024
 
-    /** Free bytes on [dir]'s partition (/data when [dir] can't be read, e.g. a root-only chroot path); -1 when unknown. */
+    /** Free bytes on [dir]'s partition (/data when [dir] can't be read, e.g. a root-only path); -1 when unknown. */
     fun freeBytes(dir: File): Long =
         runCatching { StatFs(dir.absolutePath).availableBytes }
             .recoverCatching { StatFs(Environment.getDataDirectory().absolutePath).availableBytes }

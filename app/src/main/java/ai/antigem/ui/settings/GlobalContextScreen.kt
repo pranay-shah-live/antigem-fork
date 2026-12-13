@@ -108,7 +108,6 @@ fun GlobalContextScreen() {
                 Text(
                     L.settings.globalContext.tellsTheAgentWhereItRuns(when (GlobalContext.runPlace) {
                         GlobalContext.RunPlace.ANTIGEM -> L.settings.globalContext.antigemsBuiltInEnvironmentOnThis
-                        GlobalContext.RunPlace.CHROOT -> L.settings.globalContext.theUbuntuChrootOnThisPhone
                         GlobalContext.RunPlace.SERVER -> L.settings.globalContext.yourServer
                         GlobalContext.RunPlace.PC -> L.settings.globalContext.yourComputerThroughConnectToPc
                     }),

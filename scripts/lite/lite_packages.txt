@@ -1,0 +1,79 @@
+# Antigem Lite bootstrap - apt packages to keep.
+#
+# Everything here (plus its hard dependencies and the Termux base essentials) goes
+# into the Lite bootstrap. Anything else can be installed later with `pkg install`.
+# One package per line; comments and blank lines are ignored.
+#
+# Keep this list aligned with the retained features: Terminal, IDE, Files, Git,
+# Checkpoints, Run, PC connect, WebView/plugins, Android Automation + Shizuku,
+# JEV, Virtual Screen, Notes, home-screen widgets, floating chat bubble,
+# Claude Code / Codex / OpenCode / Antigravity, Jarvis + Teams (for now),
+# AGY Cloud (off by default), memory/context, skills/MCP, search, voice, SSH.
+
+# --- base runtime -----------------------------------------------------------
+bash
+coreutils
+dash
+debianutils
+diffutils
+patch
+file
+findutils
+gawk
+grep
+sed
+tar
+gzip
+bzip2
+xz-utils
+zstd
+less
+ncurses
+ncurses-utils
+readline
+util-linux
+procps
+psmisc
+tree
+apt
+dpkg
+termux-tools
+termux-keyring
+termux-exec
+termux-am
+termux-am-socket
+termux-auth
+termux-core
+ca-certificates
+openssl
+resolv-conf
+libandroid-support
+
+# --- terminal / IDE --------------------------------------------------------
+tmux
+nano
+zsh
+
+# --- git, network, PC connect ----------------------------------------------
+git
+openssh
+openssh-sftp-server
+gnupg
+curl
+wget
+gh
+rsync
+
+# --- agent harnesses and their runtimes -------------------------------------
+nodejs
+npm
+python
+python-pip
+ripgrep
+jq
+unzip
+zip
+
+# --- Android automation / Shizuku ------------------------------------------
+android-tools
+termux-api

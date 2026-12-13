@@ -29,14 +29,13 @@ import org.json.JSONObject
  * over the bridge socket the app keeps open anyway, only when something changes); Antigravity chats from the chat-list
  * stream the app already follows. Nothing here polls or reads a chat.
  *
- * [AgentNotifier] turns it into notifications and the in-app banner; the floating pet reads it too.
+ * [AgentNotifier] turns it into notifications and the in-app banner.
  */
 object AttentionHub {
     private const val TAG = "AttentionHub"
 
     const val APPROVAL = "approval"
     const val QUESTION = "question"
-    const val PLAN = "plan"
 
     const val WORKING = "working"
     const val DONE = "done"
@@ -137,7 +136,6 @@ object AttentionHub {
         "claude" -> AgentKind.CLAUDE
         "opencode" -> AgentKind.OPENCODE
         "codex" -> AgentKind.CODEX
-        "dsh" -> AgentKind.DSH
         else -> null
     }
 
@@ -145,7 +143,6 @@ object AttentionHub {
         AgentKind.CLAUDE -> "claude"
         AgentKind.OPENCODE -> "opencode"
         AgentKind.CODEX -> "codex"
-        AgentKind.DSH -> "dsh"
         else -> ""
     }
 
@@ -245,19 +242,15 @@ object AttentionHub {
 
     // ------------------------------------------------------------------ acting on it
 
-    /**
-     * The item can be answered without opening the chat ([action] approve / deny, a simple question's option, or a
-     * DeepSeek Harness plan review: approve, or deny = keep planning).
-     */
+    /** The item can be answered without opening the chat ([action] approve / deny, or a simple question's option). */
     fun canAnswerOutside(c: ChatState, item: Item): Boolean = when (item.kind) {
         APPROVAL -> true
-        QUESTION -> (c.agent == AgentKind.CLAUDE || c.agent == AgentKind.DSH) && item.options.isNotEmpty()
-        PLAN -> c.agent == AgentKind.DSH
+        QUESTION -> c.agent == AgentKind.CLAUDE && item.options.isNotEmpty()
         else -> false
     }
 
-    /** Answered with approve / deny buttons (an approval, or a plan review: approve or keep planning). */
-    fun isYesNo(item: Item): Boolean = item.kind == APPROVAL || item.kind == PLAN
+    /** Answered with approve / deny buttons (an approval). */
+    fun isYesNo(item: Item): Boolean = item.kind == APPROVAL
 
     /** Approves, denies or answers [itemId] of [chatId]. [action]: "approve", "deny" or "answer" (with [answer]). */
     suspend fun answer(

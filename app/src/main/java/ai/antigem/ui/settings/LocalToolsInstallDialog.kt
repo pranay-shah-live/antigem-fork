@@ -77,23 +77,6 @@ fun LocalToolsInstallDialog(
 
     // 0: Auto GitHub, 1: Direct URL, 2: Local ZIP File
     var selectedSourceType by remember { mutableStateOf(0) }
-    // the rooted Ubuntu chroot has its own full-page setup
-    var showChrootSetup by remember { mutableStateOf(false) }
-    if (showChrootSetup) {
-        ai.antigem.ui.settings.chroot.ChrootSetupDialog(
-            onDismiss = { showChrootSetup = false },
-            onDone = {
-                showChrootSetup = false
-                // the bridge moves into the chroot (it was installed as this phone's runtime)
-                ai.antigem.data.local.chroot.ChrootManager.scope.launch {
-                    ai.antigem.data.local.LocalServerManager.stopServerCompletely()
-                    ai.antigem.data.local.LocalTerminalManager.closeAll()
-                    ai.antigem.data.local.LocalServerManager.startServer(context, forceRestart = true)
-                }
-                onDismiss()
-            }
-        )
-    }
     var directUrlText by remember { mutableStateOf("") }
     var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -385,34 +368,56 @@ fun LocalToolsInstallDialog(
                                 }
                             }
 
-                            // The rooted Ubuntu chroot: opens its own full-page setup
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(role = Role.Button) { showChrootSetup = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            // Option: Antigem Lite's own bootstrap (arm64)
+                            if (LocalEnvironmentManager.LITE_BOOTSTRAP_AVAILABLE) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selectedSourceType == 3) ClaudeTerracotta else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .selectable(selected = selectedSourceType == 3, role = Role.RadioButton) { selectedSourceType = 3 }
                                 ) {
-                                    Icon(Icons.Outlined.Storage, contentDescription = null, tint = ClaudeTerracotta, modifier = Modifier.padding(horizontal = 12.dp).size(20.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = L.common.ubuntuChrootRoot,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = selectedSourceType == 3,
+                                            onClick = { selectedSourceType = 3 },
+                                            colors = RadioButtonDefaults.colors(selectedColor = ClaudeTerracotta),
+                                            modifier = Modifier.clearAndSetSemantics { }
                                         )
-                                        Text(
-                                            text = L.settings.localToolsInstall.aRealUbuntuForRootedPhones,
-                                            fontSize = 11.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = L.settings.fullScreenLocalToolsInstaller.lite,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(ai.antigem.theme.AppColors.accentTeal.copy(alpha = 0.15f))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(LocalEnvironmentManager.LITE_BOOTSTRAP_SIZE_LABEL, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = ai.antigem.theme.AppColors.accentTeal)
+                                                }
+                                            }
+                                            Text(
+                                                text = L.settings.fullScreenLocalToolsInstaller.liteDescription,
+                                                fontSize = 11.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
-                                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
 
@@ -969,6 +974,9 @@ fun LocalToolsInstallDialog(
                                         1 -> {
                                             LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.BaseMinimum)
                                         }
+                                        3 -> {
+                                            LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.Lite)
+                                        }
                                         2 -> {
                                             if (selectedFileUri != null) {
                                                 val source = BootstrapSource.LocalZipUri(selectedFileUri!!)
@@ -993,6 +1001,7 @@ fun LocalToolsInstallDialog(
                                     text = when (selectedSourceType) {
                                         0 -> L.settings.localToolsInstall.downloadInstallAntigem350mb
                                         1 -> L.settings.localToolsInstall.downloadBaseTermux33mb
+                                        3 -> L.settings.localToolsInstall.downloadLite218mb
                                         else -> if (selectedFileUri != null) L.settings.localToolsInstall.installLocalZip else L.settings.localToolsInstall.chooseZip
                                     },
                                     color = Color.White,
@@ -1077,6 +1086,7 @@ fun LocalToolsInstallDialog(
                                         when (selectedSourceType) {
                                             0 -> LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.Auto)
                                             1 -> LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.BaseMinimum)
+                                            3 -> LocalEnvironmentManager.launchInstall(context, authPreferences, BootstrapSource.Lite)
                                             2 -> {
                                                 val source = selectedFileUri?.let { BootstrapSource.LocalZipUri(it) } ?: BootstrapSource.Auto
                                                 LocalEnvironmentManager.launchInstall(context, authPreferences, source)

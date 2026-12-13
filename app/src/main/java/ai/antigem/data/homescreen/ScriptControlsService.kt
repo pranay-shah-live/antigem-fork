@@ -45,7 +45,6 @@ class ScriptControlsService : ControlsProviderService() {
         val app = applicationContext
         val pub = ControlsPublisher()
         scope.launch {
-            // the Ubuntu chroot's list is read through root: fresh when the user is choosing
             val listing = runCatching { HomeScripts.refresh(app) }.getOrElse { HomeScripts.listing(app) }
             listing.scripts.forEach { s -> pub.emit(control(app, s, stateful = false)) }
             pub.complete()
@@ -59,8 +58,7 @@ class ScriptControlsService : ControlsProviderService() {
         live += pub
         pub.onCancel = { live -= pub }
         scope.launch {
-            var listing = HomeScripts.listing(app)
-            if (listing.chroot && !listing.read) listing = runCatching { HomeScripts.refresh(app) }.getOrDefault(listing)
+            val listing = HomeScripts.listing(app)
             controlIds.forEach { id -> pub.emit(controlFor(app, id, listing)) }
         }
         return pub
@@ -92,14 +90,12 @@ class ScriptControlsService : ControlsProviderService() {
 
         private fun parse(id: String): HomeLinks.Target.Script? {
             if (!id.startsWith("script:")) return null
-            val rest = id.removePrefix("script:")
-            val chroot = rest.startsWith("chroot:")
-            val path = if (chroot) rest.removePrefix("chroot:") else rest
-            return if (path.startsWith("/")) HomeLinks.Target.Script(path, background = false, chroot = chroot) else null
+            val path = id.removePrefix("script:")
+            return if (path.startsWith("/")) HomeLinks.Target.Script(path, background = false) else null
         }
 
         private fun find(listing: HomeScripts.Listing, t: HomeLinks.Target.Script): HomeScripts.Script? =
-            listing.scripts.firstOrNull { it.path == t.path && it.chroot == t.chroot }
+            listing.scripts.firstOrNull { it.path == t.path }
 
         private fun run(app: Context, id: String) {
             val t = parse(id) ?: return
@@ -109,7 +105,7 @@ class ScriptControlsService : ControlsProviderService() {
                 return
             }
             // where the script is now decides how it runs, as on the widget
-            val target = HomeLinks.Target.Script(s.path, s.background, s.chroot)
+            val target = HomeLinks.Target.Script(s.path, s.background)
             if (s.background) {
                 HomeScripts.runInBackground(app, target) { st ->
                     setState(
@@ -178,7 +174,6 @@ class ScriptControlsService : ControlsProviderService() {
                     .setTitle(s.label)
                     .setSubtitle(subtitle)
                     .setStructure(L.homescreen.scriptsWidget.scripts)
-                    .apply { if (s.chroot) setZone(L.homescreen.scriptControls.ubuntu) }
                     .setDeviceType(DeviceTypes.TYPE_ROUTINE)
                     .apply { if (Build.VERSION.SDK_INT >= 31) setCustomIcon(icon(app, s.background)) }
                     .build()
@@ -187,7 +182,6 @@ class ScriptControlsService : ControlsProviderService() {
                 .setTitle(s.label)
                 .setSubtitle(subtitle)
                 .setStructure(L.homescreen.scriptsWidget.scripts)
-                .apply { if (s.chroot) setZone(L.homescreen.scriptControls.ubuntu) }
                 .setDeviceType(DeviceTypes.TYPE_ROUTINE)
                 .setStatus(Control.STATUS_OK)
                 .setControlTemplate(StatelessTemplate(id))

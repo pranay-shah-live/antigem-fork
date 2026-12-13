@@ -120,31 +120,19 @@ import ai.antigem.ui.components.talkBackFocusMark
 enum class SettingsSection(private val titleText: () -> String, private val subtitleText: () -> String) {
     MAIN({ L.settings.dialog.settingsPreferences }, { L.settings.dialog.configureYourAntigemExperience }),
     THEMES({ L.common.themes }, { L.settings.dialog.lightAndDarkModeAndThe }),
-    LANGUAGE({ L.common.language }, { L.settings.dialog.theAppsLanguageYourOwnTranslations }),
     /** The texts of one language (which one: the dialog's languageTextsId). */
-    LANGUAGE_TEXTS({ L.settings.dialog.languageTexts }, { L.settings.dialog.everyTextOfTheAppWith }),
     APPEARANCE({ L.settings.dialog.appearance }, { L.settings.dialog.appearanceSubtitle }),
     FLOATING_PILLS({ L.settings.dialog.navigationPills }, { L.settings.dialog.navigationPillsSubtitle }),
-    PETS({ L.pets.settings.title }, { L.pets.settings.subtitle }),
-    /** One pet's page (which one: the dialog's petEditId). */
-    PET_EDIT({ L.pets.settings.editTitle }, { L.pets.settings.editSubtitle }),
-    /** Settings → Pets → Pet Store: pets published on GitHub. */
-    PET_STORE({ L.pets.store.title }, { L.pets.store.subtitle }),
-    HOME_SCREEN({ L.settings.dialog.homeScreen }, { L.settings.dialog.widgetsShortcutsToChatsAndPages }),
-    FILE_PICKER({ L.settings.dialog.filesInOtherApps }, { L.settings.dialog.antigemsAndUbuntusHomeFoldersIn }),
-    STEM_RENDERING({ L.settings.dialog.stemDiagrams }, { L.settings.dialog.chemistryGraphsGeometrySimulations }),
-    SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
     CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
     WEB_SYNC({ "Web Sync" }, { "Control this phone's chats and agents from a desktop browser" }),
-    NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
+    HOME_SCREEN({ L.settings.dialog.homeScreen }, { L.settings.dialog.widgetsShortcutsToChatsAndPages }),
+    FILE_PICKER({ L.settings.dialog.filesInOtherApps }, { L.settings.dialog.antigemsAndUbuntusHomeFoldersIn }),
+    SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.whereAgentsRunSubtitle }),
     WEBVIEW_EXTENSIONS({ L.settings.dialog.customAntigemPlugins }, { L.settings.dialog.installAndManagePluginsMcpTools }),
     SLASH_COMMANDS({ L.settings.dialog.slashCommands }, { L.settings.dialog.yourOwnCommandsAndWhatThey }),
     MCP({ L.settings.dialog.mcpServers }, { L.settings.dialog.modelContextProtocolToolsIntegrations }),
     SKILLS_PLUGINS({ L.settings.dialog.skillsPlugins }, { L.settings.dialog.agentCapabilitiesGooglePluginsAnd }),
     TERMINAL({ L.common.terminal }, { L.settings.dialog.fontCursorAndColorsAndSsh }),
-    UBUNTU_CHROOT({ L.common.ubuntuChroot }, { L.settings.dialog.statusMountsSharedFoldersStoragePackages }),
-    /** Not a page: shown in place of a Termux-only page while the Ubuntu chroot is the phone's runtime. */
-    TERMUX_ONLY({ L.settings.dialog.termuxOnly }, { L.settings.dialog.worksWithTheTermuxEnvironment }),
     BACKUPS({ L.settings.dialog.backupsRestore }, { L.settings.dialog.backUpTheLinuxEnvironmentAgent }),
     DATA_PROTECTION({ L.settings.dialog.dataLossProtection }, { L.settings.dialog.uninstallShieldAppInfoClearData }),
     PROJECT_CHECKPOINTS({ L.settings.dialog.projectCheckpoints }, { L.settings.dialog.goBackToBeforeAnyChat }),
@@ -162,15 +150,10 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     CODEX({ L.common.codex }, { L.settings.dialog.accountCliUsageLimitsPermissionsMcp }),
     /** One Codex page (which one: the dialog's codexPage). */
     CODEX_PAGE({ L.common.codex }, { L.settings.dialog.accountCliUsageLimitsPermissionsMcp }),
-    LOCAL({ L.common.onDevice }, { L.settings.dialog.modelsOnThisPhonesGpuChat }),
-    DSH({ L.common.deepseekHarness }, { L.settings.dialog.installProvidersAndKeysMcpServers }),
-    /** One DeepSeek Harness page (which one: the dialog's dshPage). */
-    DSH_PAGE({ L.common.deepseekHarness }, { L.settings.dialog.installProvidersAndKeysMcpServers }),
     AGENTS({ L.settings.dialog.agents }, { L.settings.dialog.runAntigravityClaudeCodeOpencodeCodex }),
     GLOBAL_CONTEXT({ L.settings.dialog.globalContext }, { L.settings.dialog.whatEveryChatIsToldAbout }),
     AGENT_MEMORY({ L.settings.dialog.agentMemoryHistory }, { L.settings.dialog.memoriesEveryAgentKeepsAcrossChats }),
     AGENT_HISTORY({ L.settings.dialog.savedChats }, { L.settings.dialog.theChatHistoryTheAgentsCan }),
-    EGM({ L.settings.dialog.egmElephantGoldfish }, { L.settings.dialog.planADesignAndHaveFresh }),
     TEAMS({ L.common.teams }, { L.settings.dialog.aiMembersAndTeamsNotificationsQuiet }),
     JARVIS({ L.common.jarvis }, { L.settings.dialog.handsFreeVoiceControlOfThe }),
     JARVIS_AGENT({ L.settings.dialog.jarvisAgent }, { L.settings.dialog.whichAgentAndModelJarvisTalks }),
@@ -189,12 +172,8 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     GITHUB({ "GitHub" }, { L.settings.dialog.signInWithTheGithubCli }),
     ADB_CONNECT({ L.settings.dialog.adbConnect }, { L.settings.dialog.shellAccessToThisPhoneThrough }),
     ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
-    REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
-    REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
-    ANDROID_DEV({ L.settings.dialog.androidDevelopment }, { L.settings.dialog.buildKotlinComposeFlutterAndReact }),
-    TERMUX_SUPPORT({ L.settings.dialog.termuxSupport }, { L.settings.dialog.termuxApiAndTheX11Desktop }),
+    TERMUX_SUPPORT({ L.settings.dialog.termuxSupport }, { L.settings.dialog.termuxApiAndCompanionApps }),
     TERMUX_API({ "Termux:API" }, { L.settings.dialog.howTermuxApiCommandsAreHandled }),
-    X11_DESKTOP({ L.settings.dialog.x11Desktop }, { L.settings.dialog.linuxDesktopAppsWithTermuxX11 }),
     UPDATES({ L.settings.dialog.updates }, { L.settings.dialog.betaUpdatesAndHowOftenAntigem }),
     /** Unlocked by tapping the version in About 7 times (ai.antigem.data.debug.DeveloperOptions). */
     DEVELOPER({ L.settings.developer.title }, { L.settings.developer.subtitle }),
@@ -228,59 +207,15 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
-        DSH_PAGE -> DSH
         TERMUX_API -> TERMUX_SUPPORT
-        // with the Ubuntu chroot the X11 row is on the main page (Termux Support is Termux-only there)
-        X11_DESKTOP -> if (chrootRunsPhone()) MAIN else TERMUX_SUPPORT
-        REA_GROUPS -> REA
-        UBUNTU_CHROOT -> SERVERS
-        GLOBAL_CONTEXT, AGENT_MEMORY, EGM -> AGENTS
+        GLOBAL_CONTEXT, AGENT_MEMORY -> AGENTS
         AGENT_HISTORY -> AGENT_MEMORY
         CHANGELOG -> ABOUT
         LANGUAGE_TEXTS -> LANGUAGE
-        PET_EDIT, PET_STORE -> PETS
         FLOATING_PILLS -> APPEARANCE
         DIAGNOSTICS, DEV_LOGS, DEV_RUNTIME -> DEVELOPER
         else -> if (jarvisPage != null) JARVIS else MAIN
     }
-}
-
-/**
- * Pages that run the Termux environment's own tools (Termux:API, backups, the GitHub CLI). REA, Android development
- * and the X11 desktop work in the Ubuntu chroot too (they install into it), so they are not here.
- */
-private val TERMUX_ONLY_SECTIONS = setOf(
-    SettingsSection.TERMUX_SUPPORT, SettingsSection.TERMUX_API, SettingsSection.BACKUPS, SettingsSection.GITHUB
-)
-
-/** The Ubuntu chroot is this phone's runtime (not server mode): Termux-only pages show a notice instead. */
-private fun chrootRunsPhone(): Boolean =
-    !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && ai.antigem.data.local.chroot.ChrootManager.isActiveNow()
-
-/**
- * Search opened a result. [page]: that result's page while it is open (Back there goes back to the results; null while
- * the results show again). The rest is the page search was opened from, as it was: it comes back when search closes,
- * so Back goes result → results → where the search started (not to the result's page left under the results).
- */
-private data class SearchReturn(
-    val page: SettingsSection?,
-    val from: SettingsSection,
-    val claudePage: ai.antigem.ui.claude.ClaudeSettingsPage,
-    val openCodePage: ai.antigem.ui.opencode.OpenCodeSettingsPage,
-    val codexPage: ai.antigem.ui.codex.CodexSettingsPage,
-    val dshPage: ai.antigem.ui.dsh.DshSettingsPage,
-    val petEditId: String,
-)
-
-/** This page is [page], or Back leads from it to [page] (a page opened from it, or from one of those). */
-private fun SettingsSection.leadsBackTo(page: SettingsSection): Boolean {
-    var s = this
-    repeat(10) {
-        if (s == page) return true
-        if (s == SettingsSection.MAIN) return false
-        s = s.parent
-    }
-    return false
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -422,9 +357,6 @@ fun SettingsDialog(
     codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
     /** Opens on this Codex page (e.g. Account & CLI from an Install button). */
     initialCodexPage: ai.antigem.ui.codex.CodexSettingsPage? = null,
-    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
-    /** Opens on this DeepSeek Harness page (e.g. Install from the chat's setup card). */
-    initialDshPage: ai.antigem.ui.dsh.DshSettingsPage? = null,
     /** Antigravity's status and Google account, for its Account & CLI page (null: Antigravity is off). */
     agyStatus: ai.antigem.ui.agents.AgentStatusEntry? = null,
     agyAuth: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(),
@@ -442,14 +374,7 @@ fun SettingsDialog(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var currentSection by remember { mutableStateOf(initialSection ?: if (initialClaudePage != null && claude != null) SettingsSection.CLAUDE_PAGE else SettingsSection.MAIN) }
-    // the Ubuntu chroot shown on its page (null: the one in use)
-    var chrootManagePath by remember { mutableStateOf<String?>(null) }
     var claudePage by remember { mutableStateOf(initialClaudePage ?: ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
-    // Settings → Language → the texts of this language
-    var languageTextsId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ai.antigem.i18n.LanguageManager.currentId) }
-    var petEditId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ai.antigem.ui.components.pet.PetKind.GEMMY.id) }
-    // Settings → Pets keeps its place while a pet's page or the store is open (back returns to where it was)
-    val petsList = androidx.compose.foundation.lazy.rememberLazyListState()
     var openCodePage by remember { mutableStateOf(initialOpenCodePage ?: ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER) }
     LaunchedEffect(initialOpenCodePage) {
         if (initialOpenCodePage != null && openCode != null) {
@@ -462,13 +387,6 @@ fun SettingsDialog(
         if (initialCodexPage != null && codex != null) {
             codexPage = initialCodexPage
             currentSection = SettingsSection.CODEX_PAGE
-        }
-    }
-    var dshPage by remember { mutableStateOf(initialDshPage ?: ai.antigem.ui.dsh.DshSettingsPage.SERVER) }
-    LaunchedEffect(initialDshPage) {
-        if (initialDshPage != null && dsh != null) {
-            dshPage = initialDshPage
-            currentSection = SettingsSection.DSH_PAGE
         }
     }
     LaunchedEffect(initialSection) { if (initialSection != null) currentSection = initialSection }
@@ -488,8 +406,6 @@ fun SettingsDialog(
             SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> claude != null && ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
             SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> openCode != null && ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
             SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> codex != null && ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
-            SettingsSection.DSH, SettingsSection.DSH_PAGE -> dsh != null && ai.antigem.domain.model.AgentKind.DSH in enabledAgents
-            SettingsSection.LOCAL -> ai.antigem.domain.model.AgentKind.LOCAL in enabledAgents
             SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI, SettingsSection.AGY_CLOUD, SettingsSection.AGY_VOICE,
             SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS, SettingsSection.COMMANDS -> ai.antigem.domain.model.AgentKind.AGY in enabledAgents
             // Developer options and the pages in it only while they are on
@@ -500,7 +416,7 @@ fun SettingsDialog(
     // built off the main thread when Settings opens (a few ms), again for another language or other agents
     var searchIndex by remember { mutableStateOf<ai.antigem.ui.settings.search.SettingsSearchIndex?>(null) }
     val mcpNames = mcpServers.map { it.name }
-    LaunchedEffect(ai.antigem.i18n.LanguageManager.currentId, ai.antigem.i18n.LanguageManager.version, enabledAgents, mcpNames, claude, openCode, codex, dsh, developerOn) {
+    LaunchedEffect(enabledAgents, mcpNames, claude, openCode, codex) {
         searchIndex = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             runCatching {
                 val search = ai.antigem.ui.settings.search.SettingsSearchData
@@ -610,8 +526,6 @@ fun SettingsDialog(
                 SettingsSection.CLAUDE_PAGE -> e.page?.let { p -> ai.antigem.ui.claude.ClaudeSettingsPage.entries.firstOrNull { it.name == p }?.let { claudePage = it } }
                 SettingsSection.OPENCODE_PAGE -> e.page?.let { p -> ai.antigem.ui.opencode.OpenCodeSettingsPage.entries.firstOrNull { it.name == p }?.let { openCodePage = it } }
                 SettingsSection.CODEX_PAGE -> e.page?.let { p -> ai.antigem.ui.codex.CodexSettingsPage.entries.firstOrNull { it.name == p }?.let { codexPage = it } }
-                SettingsSection.DSH_PAGE -> e.page?.let { p -> ai.antigem.ui.dsh.DshSettingsPage.entries.firstOrNull { it.name == p }?.let { dshPage = it } }
-                SettingsSection.PET_EDIT -> e.page?.let { petEditId = it }
                 else -> Unit
             }
             val nav = ai.antigem.ui.settings.search.SettingsSearchNav
@@ -641,7 +555,6 @@ fun SettingsDialog(
     }
 
     // the Language page's lists are read ahead (once, off the main thread), so it opens complete instead of filling in
-    LaunchedEffect(Unit) { ai.antigem.i18n.LanguageRepo.prewarm() }
 
     val isDark = isAppInDarkTheme()
     val cardBg = ai.antigem.theme.AppColors.card
@@ -670,11 +583,10 @@ fun SettingsDialog(
                     val isClaudePage = currentSection == SettingsSection.CLAUDE_PAGE && claude != null
                     val isOpenCodePage = currentSection == SettingsSection.OPENCODE_PAGE && openCode != null
                     val isCodexPage = currentSection == SettingsSection.CODEX_PAGE && codex != null
-                    val isDshPage = currentSection == SettingsSection.DSH_PAGE && dsh != null
                     Column {
                         Text(
                             text = if (isClaudePage) L.settings.dialog.claudeCodeTitle(claudePage.title) else if (isOpenCodePage) "OpenCode · ${openCodePage.title}"
-                                else if (isCodexPage) "Codex · ${codexPage.title}" else if (isDshPage) dshPage.title else currentSection.title,
+                                else if (isCodexPage) "Codex · ${codexPage.title}" else currentSection.title,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -688,7 +600,7 @@ fun SettingsDialog(
                         if (currentSection != SettingsSection.MAIN) {
                             Text(
                                 text = if (isClaudePage) claudePage.subtitle else if (isOpenCodePage) openCodePage.subtitle
-                                    else if (isCodexPage) codexPage.subtitle else if (isDshPage) dshPage.subtitle else currentSection.subtitle,
+                                    else if (isCodexPage) codexPage.subtitle else currentSection.subtitle,
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                                 maxLines = 1,
@@ -745,27 +657,7 @@ fun SettingsDialog(
                     .weight(1f),
                 label = "SettingsSectionTransition"
             ) { section ->
-                // pages that use the Termux environment's tools: a notice while the Ubuntu chroot runs this phone
-                val termuxOnly = section in TERMUX_ONLY_SECTIONS && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
-                    ai.antigem.data.local.chroot.ChrootManager.isActiveNow()
-                when (if (termuxOnly) SettingsSection.TERMUX_ONLY else section) {
-                    SettingsSection.TERMUX_ONLY -> ai.antigem.ui.settings.chroot.TermuxOnlyNotice(section.title, cardBg, cardBorder,
-                        note = if (section == SettingsSection.BACKUPS) L.settings.dialog.theUbuntuChrootHasItsOwn else null) {
-                        currentSection = SettingsSection.SERVERS
-                    }
-                    SettingsSection.UBUNTU_CHROOT -> ai.antigem.ui.settings.chroot.ChrootManageScreen(
-                        path = chrootManagePath,
-                        cardBg = cardBg,
-                        cardBorder = cardBorder,
-                        onOpenTerminal = {
-                            onOpenLocalTerminal()
-                            onDismiss()
-                        },
-                        onDeleted = {
-                            chrootManagePath = null
-                            currentSection = SettingsSection.SERVERS
-                        }
-                    )
+                when (section) {
                     SettingsSection.MAIN -> MainSettingsMenu(
                         themeMode = themeMode,
                         isServerOnline = isServerOnline,
@@ -780,26 +672,10 @@ fun SettingsDialog(
                         claude = claude,
                         openCode = openCode,
                         codex = codex,
-                        dsh = dsh,
                         onSearch = { searchOpen = true },
                         onNavigate = { currentSection = it }
                     )
 
-                    SettingsSection.LANGUAGE -> LanguageScreen(onOpenTexts = { languageTextsId = it; currentSection = SettingsSection.LANGUAGE_TEXTS })
-                    SettingsSection.LANGUAGE_TEXTS -> LanguageTextsScreen(languageTextsId, onOpen = { languageTextsId = it })
-                    SettingsSection.PETS -> PetsSettingsScreen(
-                        onEditPet = { petEditId = it.id; currentSection = SettingsSection.PET_EDIT },
-                        onEditPack = { petEditId = "pack:$it"; currentSection = SettingsSection.PET_EDIT },
-                        onCloseSettings = onDismiss,
-                        onOpenStore = { currentSection = SettingsSection.PET_STORE },
-                        listState = petsList
-                    )
-                    SettingsSection.PET_STORE -> PetStoreScreen()
-                    SettingsSection.PET_EDIT -> if (petEditId.startsWith("pack:")) {
-                        PackEditScreen(petEditId.removePrefix("pack:"), onGone = { currentSection = SettingsSection.PETS })
-                    } else {
-                        PetEditScreen(ai.antigem.ui.components.pet.PetKind.of(petEditId))
-                    }
 
                     SettingsSection.THEMES -> ThemesSubScreen(
                         themeMode = themeMode,
@@ -851,29 +727,17 @@ fun SettingsDialog(
                         cardBorder = cardBorder,
                         onSaveServerUrls = onSaveServerUrls,
                         onInstallTermux = onInstallLocalTools,
-                        onManageChroot = { path ->
-                            leave {
-                                chrootManagePath = path
-                                currentSection = SettingsSection.UBUNTU_CHROOT
-                            }
-                        },
                         onUnsavedChanged = { serversUnsaved = it }
                     )
 
                     SettingsSection.CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(cardBg = cardBg, cardBorder = cardBorder)
-
                     SettingsSection.WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(cardBg = cardBg, cardBorder = cardBorder)
 
-                    SettingsSection.NETWORK_INTERCEPTOR -> ai.antigem.ui.settings.NetcapSettingsScreen(
-                        cardBg = cardBg,
-                        cardBorder = cardBorder
-                    )
 
                     SettingsSection.WEBVIEW_EXTENSIONS -> WebViewExtensionsScreen(onChanged = onRefreshMcpServers)
 
                     SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
 
-                    SettingsSection.LOCAL -> ai.antigem.ui.local.LocalAgentSettingsScreen()
 
                     SettingsSection.PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen()
 
@@ -896,9 +760,7 @@ fun SettingsDialog(
                         isCascadePluginsLoading = isCascadePluginsLoading,
                         installingCascadePluginId = installingCascadePluginId,
                         onSearchCascadePlugins = onSearchCascadePlugins,
-                        onInstallCascadePlugin = onInstallCascadePlugin,
-                        onOpenRea = { currentSection = SettingsSection.REA },
-                        onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
+                        onInstallCascadePlugin = onInstallCascadePlugin
                     )
 
                     SettingsSection.SKILLS_PLUGINS -> SkillsAndPluginsSubScreen(
@@ -1010,14 +872,11 @@ fun SettingsDialog(
                         isApplying = isApplyingAgents,
                         onApply = onApplyAgents,
                         onOpenGlobalContext = { currentSection = SettingsSection.GLOBAL_CONTEXT },
-                        onOpenAgentMemory = { currentSection = SettingsSection.AGENT_MEMORY },
-                        onOpenEgm = { currentSection = SettingsSection.EGM }
+                        onOpenAgentMemory = { currentSection = SettingsSection.AGENT_MEMORY }
                     )
                     SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen()
-                    SettingsSection.EGM -> EgmScreen(cardBg = cardBg, cardBorder = cardBorder)
                     SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY })
                     SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()
-                    SettingsSection.STEM_RENDERING -> StemRenderingScreen()
                     // the same settings as Teams ⋮ → Settings (docs/teams/08-ui.md § Settings → Teams)
                     SettingsSection.TEAMS -> ai.antigem.ui.teams.TeamsSettingsContent(
                         vm = ai.antigem.ui.chat.ChatViewModelHolder.get(androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application),
@@ -1099,35 +958,19 @@ fun SettingsDialog(
                     SettingsSection.CODEX_PAGE -> if (codex != null) {
                         ai.antigem.ui.codex.CodexSettingsScreen(
                             codex, codexPage,
-                            onOpenRea = { currentSection = SettingsSection.REA },
-                            onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
-                        )
-                    }
-                    SettingsSection.DSH -> if (dsh != null) {
-                        ai.antigem.ui.dsh.DshSettingsGroup(dsh, cardBg) { page ->
-                            dshPage = page
-                            currentSection = SettingsSection.DSH_PAGE
-                        }
-                    }
-                    SettingsSection.DSH_PAGE -> if (dsh != null) {
-                        ai.antigem.ui.dsh.DshSettingsScreen(
-                            dsh, dshPage,
-                            onOpenRea = { currentSection = SettingsSection.REA },
-                            onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
+
                         )
                     }
                     SettingsSection.OPENCODE_PAGE -> if (openCode != null) {
                         ai.antigem.ui.opencode.OpenCodeSettingsScreen(
                             openCode, openCodePage,
-                            onOpenRea = { currentSection = SettingsSection.REA },
-                            onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
+
                         )
                     }
                     SettingsSection.CLAUDE_PAGE -> if (claude != null) {
                         ai.antigem.ui.claude.ClaudeSettingsScreen(
                             claude, claudePage,
-                            onOpenRea = { currentSection = SettingsSection.REA },
-                            onOpenReaGroups = { currentSection = SettingsSection.REA_GROUPS }
+
                         ) { currentSection = SettingsSection.CLAUDE }
                     }
                     SettingsSection.UTILITIES -> UtilitiesSubScreen(
@@ -1158,29 +1001,6 @@ fun SettingsDialog(
                     SettingsSection.TERMUX_API -> TermuxApiSubScreen(
                         cardBg = cardBg,
                         cardBorder = cardBorder
-                    )
-                    SettingsSection.X11_DESKTOP -> X11DesktopScreen(
-                        cardBg = cardBg,
-                        cardBorder = cardBorder,
-                        onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT }
-                    )
-                    SettingsSection.REA -> ReaScreen(
-                        cardBg = cardBg,
-                        cardBorder = cardBorder,
-                        onOpenGroups = { currentSection = SettingsSection.REA_GROUPS },
-                        onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
-                        onOpenPlugins = { currentSection = SettingsSection.WEBVIEW_EXTENSIONS }
-                    )
-                    SettingsSection.ANDROID_DEV -> AndroidDevScreen(
-                        cardBg = cardBg,
-                        cardBorder = cardBorder,
-                        onOpenAdbConnect = { currentSection = SettingsSection.ADB_CONNECT },
-                        onOpenPlugins = { currentSection = SettingsSection.WEBVIEW_EXTENSIONS }
-                    )
-                    SettingsSection.REA_GROUPS -> ReaGroupsScreen(
-                        cardBg = cardBg,
-                        cardBorder = cardBorder,
-                        onOpenRea = { currentSection = SettingsSection.REA }
                     )
                     SettingsSection.ABOUT -> AboutSubScreen(
                         cardBg = cardBg,
@@ -1261,7 +1081,6 @@ private fun MainSettingsMenu(
     claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
     codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
-    dsh: ai.antigem.data.agent.dsh.DshChatBackend? = null,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = setOf(ai.antigem.domain.model.AgentKind.AGY),
     onSearch: (() -> Unit)? = null,
     onNavigate: (SettingsSection) -> Unit
@@ -1271,10 +1090,7 @@ private fun MainSettingsMenu(
     val openCodeOn = ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
     val openCodeState = openCode?.state?.collectAsState()?.value
     val codexOn = ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
-    val localOn = ai.antigem.domain.model.AgentKind.LOCAL in enabledAgents
     val codexState = codex?.state?.collectAsState()?.value
-    val dshOn = ai.antigem.domain.model.AgentKind.DSH in enabledAgents
-    val dshState = dsh?.state?.collectAsState()?.value
     val c = ai.antigem.theme.AppColors
     val appContext = LocalContext.current
     // read again whenever the main page comes back (it leaves the composition while a page is open)
@@ -1306,8 +1122,6 @@ private fun MainSettingsMenu(
     val activeMcp = mcpServers.count { it.isEnabled }
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
-    val reaRow = rememberReaRow(onNavigate)
-    val androidDevRow = rememberAndroidDevRow(onNavigate)
     // Connect to PC: off / on / the PC in use
     val pcContext = LocalContext.current
     LaunchedEffect(Unit) { ai.antigem.data.pc.PcConnect.init(pcContext) }
@@ -1328,15 +1142,6 @@ private fun MainSettingsMenu(
         when { !webSyncEnabled -> L.common.off; webSyncClients > 0 -> "$webSyncClients connected"; else -> L.common.on },
         if (webSyncClients > 0) QuotaGreen else null)
 
-    val netcapRow = row(SettingsSection.NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck, c.accentIndigo)
-
-    // STEM & diagrams: whether the render bundle is installed
-    val stemContext = LocalContext.current
-    remember { ai.antigem.data.render.RenderBundle.init(stemContext) }
-    val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsState()
-    val stemRow = row(SettingsSection.STEM_RENDERING, Icons.Outlined.Science, c.accentTeal,
-        if (stemInstalled) L.common.installed else null, if (stemInstalled) QuotaGreen else null)
-
     // Claude Code's row shows the account state (signed in / plan / signed out)
     var claudeValue: String? = null
     var claudeColor: Color? = null
@@ -1353,13 +1158,6 @@ private fun MainSettingsMenu(
         claudeColor = state.dotColor
     }
 
-    // Pets row: the chosen pet's name, or Off
-    val petContext = LocalContext.current
-    val petPrefs = remember(petContext) { ai.antigem.data.preferences.AuthPreferences(petContext) }
-    val petOn by petPrefs.isGemmyEnabled.collectAsState(initial = true)
-    val petJson by petPrefs.petSettingsJson.collectAsState(initial = "")
-    val petValue = if (!petOn) L.common.off else ai.antigem.ui.components.pet.PetSettings.fromJson(petJson).displayName()
-
     SettingsRowList(
         scrollState = scrollState,
         cardBg = cardBg,
@@ -1367,23 +1165,15 @@ private fun MainSettingsMenu(
         groups = listOf(
             listOf(
                 row(SettingsSection.THEMES, Icons.Outlined.Palette, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
-                row(SettingsSection.LANGUAGE, Icons.Outlined.Translate, c.accentTeal,
-                    ai.antigem.i18n.LanguageManager.currentId.let { id -> ai.antigem.i18n.LanguageManager.languages.firstOrNull { it.id == id }?.name ?: if (id == ai.antigem.i18n.LanguageManager.ENGLISH) L.settings.dialog.english else id }),
                 row(SettingsSection.APPEARANCE, Icons.Outlined.Tune, c.accentAlt),
-                row(SettingsSection.PETS, Icons.Outlined.Pets, c.accentPink, petValue),
                 row(SettingsSection.HOME_SCREEN, Icons.Outlined.Widgets, c.accentTeal),
                 row(SettingsSection.FILE_PICKER, Icons.Outlined.FolderShared, c.warning, if (filePickerOn) L.common.on else L.common.off),
-                stemRow,
-                // where agents run (Termux, Ubuntu chroot or a server), and whether the app reaches it
+                // where agents run (Termux or a server), and whether the app reaches it
                 row(SettingsSection.SERVERS, Icons.Outlined.Dns, c.info,
-                    when {
-                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> L.common.server
-                        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.common.ubuntuChroot
-                        else -> "AntiGem"
-                    } + if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
+                    (if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) L.common.server else "AntiGem") +
+                        if (serverColor == QuotaGreen) "" else " · $serverValue", serverColor),
                 pcRow,
                 webSyncRow,
-                netcapRow
             ),
             listOfNotNull(
                 row(SettingsSection.AGENTS, Icons.Outlined.SmartToy, MaterialTheme.colorScheme.primary, when {
@@ -1396,14 +1186,12 @@ private fun MainSettingsMenu(
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> L.common.claude
                                 ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
                                 ai.antigem.domain.model.AgentKind.CODEX -> L.common.codex
-                                ai.antigem.domain.model.AgentKind.LOCAL -> L.common.onDevice
-                                ai.antigem.domain.model.AgentKind.DSH -> L.common.deepseekHarness
+                                else -> it.name
                             }
                         }
                     claudeOn -> L.common.claudeCode
                     openCodeOn -> "OpenCode"
                     codexOn -> L.common.codex
-                    dshOn -> L.common.deepseekHarness
                     else -> L.common.antigravity
                 }),
                 if (agyOn) agentRow(SettingsSection.ANTIGRAVITY, AgentKind.AGY,
@@ -1413,9 +1201,6 @@ private fun MainSettingsMenu(
                     if (openCodeState == ai.antigem.data.agent.opencode.OpenCodeState.READY) QuotaGreen else c.warning) else null,
                 if (codex != null && codexOn) agentRow(SettingsSection.CODEX, AgentKind.CODEX, codexState?.label,
                     if (codexState == ai.antigem.data.agent.codex.CodexState.READY) QuotaGreen else c.warning) else null,
-                if (dsh != null && dshOn) agentRow(SettingsSection.DSH, AgentKind.DSH, dshState?.label,
-                    if (dshState == ai.antigem.data.agent.dsh.DshState.READY) QuotaGreen else c.warning) else null,
-                if (localOn) row(SettingsSection.LOCAL, Icons.Outlined.Memory, ai.antigem.ui.components.LocalAccent) else null,
                 row(SettingsSection.TEAMS, Icons.Outlined.Groups, c.accentIndigo),
                 row(SettingsSection.JARVIS, Icons.Outlined.RecordVoiceOver, c.accentTeal, if (jarvisOn) L.common.on else L.common.off,
                     if (jarvisOn) QuotaGreen else null)
@@ -1431,12 +1216,7 @@ private fun MainSettingsMenu(
                 githubRow,
                 deviceTools.adb,
                 deviceTools.automation,
-                reaRow,
-                androidDevRow,
-                // Termux:API and X11, used by the Termux packages in the terminal; with the Ubuntu chroot only X11
-                // works (Termux Support is Termux-only there), so its row takes the place of the menu
-                if (chrootRunsPhone()) rememberX11Row(onNavigate)
-                else row(SettingsSection.TERMUX_SUPPORT, Icons.Outlined.Cable, c.accentIndigo),
+                row(SettingsSection.TERMUX_SUPPORT, Icons.Outlined.Cable, c.accentIndigo),
                 // Utilities only shows once it has something in it (its old items are rows of their own now)
                 if (utilityRows(onNavigate).isNotEmpty()) row(SettingsSection.UTILITIES, Icons.Outlined.Handyman, c.accentTeal) else null
             ),
@@ -1495,8 +1275,6 @@ private fun AntigravitySettingsMenu(
         groups = listOf(
             listOf(
                 SettingsRowItem(Icons.Outlined.Terminal, GeminiBlue, SettingsSection.AGY_CLI.title, cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
-                SettingsRowItem(Icons.Outlined.Cloud, GeminiBlue, SettingsSection.AGY_CLOUD.title,
-                    if (cloudOn) L.common.on else L.common.off, if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) },
                 SettingsRowItem(Icons.Outlined.HeadsetMic, GeminiBlue, SettingsSection.AGY_VOICE.title,
                     if (voiceBubbleOn) L.settings.dialog.floatingOn else null, if (voiceBubbleOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_VOICE) }
             ),
@@ -1518,44 +1296,17 @@ private fun TermuxSupportMenu(
 ) {
     val context = LocalContext.current
     val c = ai.antigem.theme.AppColors
-    LaunchedEffect(Unit) {
-        ai.antigem.data.x11.X11DesktopManager.init(context)
-        ai.antigem.data.x11.X11DesktopManager.refresh()
-    }
-    val x11 by ai.antigem.data.x11.X11DesktopManager.state.collectAsState()
     val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
         ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL) L.settings.dialog.termuxApiApp else L.common.builtIn
-    val (x11Value, x11Color) = when {
-        x11.running -> L.common.running to QuotaGreen
-        else -> null to null
-    }
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
             listOf(
                 SettingsRowItem(Icons.Outlined.Api, c.accentTeal, SettingsSection.TERMUX_API.title,
-                    apiMode) { onNavigate(SettingsSection.TERMUX_API) },
-                SettingsRowItem(Icons.Outlined.DesktopWindows, c.accentIndigo, SettingsSection.X11_DESKTOP.title,
-                    x11Value, x11Color) { onNavigate(SettingsSection.X11_DESKTOP) }
+                    apiMode) { onNavigate(SettingsSection.TERMUX_API) }
             )
         )
     )
-}
-
-/** The X11 Desktop row of the main settings page (Ubuntu chroot mode), with whether the X server runs. */
-@Composable
-private fun rememberX11Row(onNavigate: (SettingsSection) -> Unit): SettingsRowItem {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        ai.antigem.data.x11.X11DesktopManager.init(context)
-        ai.antigem.data.x11.X11DesktopManager.refresh()
-    }
-    val x11 by ai.antigem.data.x11.X11DesktopManager.state.collectAsState()
-    val c = ai.antigem.theme.AppColors
-    return SettingsRowItem(Icons.Outlined.DesktopWindows, c.accentIndigo, SettingsSection.X11_DESKTOP.title,
-        if (x11.running) L.common.running else null, if (x11.running) QuotaGreen else null) {
-        onNavigate(SettingsSection.X11_DESKTOP)
-    }
 }
 
 /** What Settings → Utilities lists. Empty for now: when it is, the Utilities row is hidden. Add future handy tools here. */
@@ -1587,55 +1338,6 @@ private fun rememberGitHubRow(onNavigate: (SettingsSection) -> Unit): SettingsRo
     }
     return SettingsRowItem(Icons.Outlined.AccountTree, c.accentAlt, SettingsSection.GITHUB.title, value, color) {
         onNavigate(SettingsSection.GITHUB)
-    }
-}
-
-/** The REA row of the main settings page, with the setup state. */
-@Composable
-private fun rememberReaRow(onNavigate: (SettingsSection) -> Unit): SettingsRowItem? {
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        ai.antigem.data.rea.ReaManager.init(context)
-        ai.antigem.data.rea.ReaManager.refresh()
-    }
-    val rea by ai.antigem.data.rea.ReaManager.state.collectAsState()
-    val c = ai.antigem.theme.AppColors
-    val (value, color) = when {
-        rea.busy -> L.common.installing to c.info
-        rea.usable && rea.requiredDone -> (rea.reaVersion?.let { "v$it" } ?: L.common.ready) to QuotaGreen
-        rea.installed.isNotEmpty() -> L.common.partlySetUp to c.warning
-        else -> null to null
-    }
-    return SettingsRowItem(Icons.Outlined.BugReport, c.accentPink, SettingsSection.REA.title, value, color) {
-        onNavigate(SettingsSection.REA)
-    }
-}
-
-/** The Android Development row of the main settings page, with the setup state. */
-@Composable
-private fun rememberAndroidDevRow(onNavigate: (SettingsSection) -> Unit): SettingsRowItem? {
-    // its setup (arm64 aapt2, rebuilt NDK, qemu for x86-only tools) is for arm64 phones only: hidden in the x86_64 build
-    if (ai.antigem.BuildConfig.TARGET_ABI == "x86_64") return null
-    val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        ai.antigem.data.androiddev.AndroidDevManager.init(context)
-        ai.antigem.data.androiddev.AndroidDevManager.refresh()
-    }
-    val dev by ai.antigem.data.androiddev.AndroidDevManager.state.collectAsState()
-    val c = ai.antigem.theme.AppColors
-    val (value, color) = when {
-        dev.busy -> L.common.working to c.info
-        dev.anyReady -> ai.antigem.data.androiddev.AndroidDevManager.Framework.entries.filter { dev.ready(it) }
-            .joinToString(" · ") { when (it) {
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.KOTLIN -> L.settings.dialog.kotlin
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.FLUTTER -> L.settings.dialog.flutter
-                ai.antigem.data.androiddev.AndroidDevManager.Framework.REACT_NATIVE -> "RN"
-            } } to QuotaGreen
-        dev.installed.any { it == ai.antigem.data.androiddev.AndroidDevManager.Component.SDK || it == ai.antigem.data.androiddev.AndroidDevManager.Component.LAUNCHER } -> L.common.partlySetUp to c.warning
-        else -> null to null
-    }
-    return SettingsRowItem(Icons.Outlined.Android, c.success, SettingsSection.ANDROID_DEV.title, value, color) {
-        onNavigate(SettingsSection.ANDROID_DEV)
     }
 }
 
@@ -3920,13 +3622,10 @@ private fun McpSubScreen(
     isCascadePluginsLoading: Boolean = false,
     installingCascadePluginId: String? = null,
     onSearchCascadePlugins: (String) -> Unit = {},
-    onInstallCascadePlugin: (ai.antigem.data.remote.dto.AvailableCascadePluginDto) -> Unit = {},
-    onOpenRea: () -> Unit = {},
-    onOpenReaGroups: () -> Unit = {}
+    onInstallCascadePlugin: (ai.antigem.data.remote.dto.AvailableCascadePluginDto) -> Unit = {}
 ) {
     var showDialog by remember { mutableStateOf(false) }
     var chooseWebViewExtension by remember { mutableStateOf(false) }
-    var showReaDialog by remember { mutableStateOf(false) }
     var showCascadeCatalogDialog by remember { mutableStateOf(false) }
     var serverToEdit by remember { mutableStateOf<ai.antigem.domain.model.McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
@@ -4168,8 +3867,6 @@ private fun McpSubScreen(
                 McpPreset(L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, ClaudeTerracotta, null),
                 McpPreset(L.common.pluginDeveloper, L.settings.dialog.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, GeminiPurple,
                     localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-                McpPreset(L.common.miniAppDeveloper, L.settings.dialog.buildTestSignMiniApps, androidx.compose.material.icons.Icons.Outlined.Apps, GeminiBlue,
-                    localSpec(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
                 McpPreset(L.common.browser, L.common.controlTheInAppBrowser, Icons.Outlined.Language, GeminiBlue, localSpec("browser_mcp", "/browser")),
                 McpPreset(L.common.terminal, L.settings.dialog.runCommandsInTheTerminal, Icons.Outlined.Terminal, QuotaGreen, localSpec("terminal_mcp", "/terminal")),
                 McpPreset(L.settings.dialog.android, L.settings.dialog.tapTypeReadThisPhone, Icons.Outlined.PhoneAndroid, ai.antigem.theme.AppColors.accentTeal,
@@ -4177,14 +3874,8 @@ private fun McpSubScreen(
                 McpPreset(L.common.notesToDos, L.settings.dialog.readEditYourNotes, Icons.Outlined.EditNote, ai.antigem.theme.AppColors.warning, localSpec(bridge.NOTES_MCP_NAME, "/notes")),
                 McpPreset(L.common.jarvis, L.settings.dialog.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
                 McpPreset(L.common.theme, L.settings.dialog.createSwitchAppThemes, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentAlt, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                McpPreset(L.common.language, L.settings.dialog.translateTheAppAddLanguages, Icons.Outlined.Translate, ai.antigem.theme.AppColors.accentTeal, localSpec(bridge.LANGUAGE_MCP_NAME, "/language")),
-                McpPreset(L.pets.packs.mcpTitle, L.pets.packs.mcpSub, Icons.Outlined.Pets, ai.antigem.theme.AppColors.accentPink, localSpec(bridge.PET_MCP_NAME, "/pet")),
                 McpPreset(L.common.stitch, L.settings.dialog.googleStitchUiDesignApiKey, Icons.Outlined.Palette, ai.antigem.theme.AppColors.accentPink,
-                    ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),
-                // REA runs in the terminal's proot-distro Ubuntu; the tile picks its tool groups
-                McpPreset("REA", L.settings.dialog.reverseEngineeringApkNative, Icons.Outlined.BugReport, ai.antigem.theme.AppColors.accentPink, null,
-                    onClick = { showReaDialog = true },
-                    added = mcpServers.any { it.spec?.serverUrl.isNullOrBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.spec?.command) })
+                    ai.antigem.domain.model.McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
             ).filterNotNull()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 presets.chunked(2).forEach { row ->
@@ -4780,27 +4471,6 @@ private fun McpSubScreen(
                     Text(L.common.cancel)
                 }
             }
-        )
-    }
-
-    // REA preset (the same in every agent's MCP settings): a stdio server running the rea-mcp launcher
-    if (showReaDialog) {
-        val reaServers = mcpServers.mapNotNull { srv ->
-            srv.spec?.takeIf { it.serverUrl.isBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.command) }?.let { srv.name to it }
-        }.toMap()
-        ReaServerDialog(
-            agent = "Antigravity",
-            existing = reaServers.mapValues { it.value.env },
-            takenNames = mcpServers.map { it.name }.toSet(),
-            canReplace = true,
-            onDismiss = { showReaDialog = false },
-            onSave = { name, env ->
-                val base = reaServers[name] ?: ai.antigem.domain.model.McpServerSpec(serverName = name)
-                onSaveServer(base.copy(serverName = name, command = ai.antigem.data.rea.ReaManager.LAUNCHER, args = emptyList(), env = env), null)
-                showReaDialog = false
-            },
-            onOpenRea = { showReaDialog = false; onOpenRea() },
-            onOpenGroups = { showReaDialog = false; onOpenReaGroups() }
         )
     }
 
@@ -5428,7 +5098,7 @@ private fun TerminalSubScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = if (remoteMode) L.settings.dialog.terminalOnTheRemoteServer else L.settings.dialog.useTerminalViaSsh, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            text = if (remoteMode) L.settings.dialog.runsOnYourRemoteServerOver else if (useSshTerminal) L.settings.dialog.directSshToTermuxSshdWithout else L.settings.dialog.builtInChrootRootfsEnvironment,
+                            text = if (remoteMode) L.settings.dialog.runsOnYourRemoteServerOver else if (useSshTerminal) L.settings.dialog.directSshToTermuxSshdWithout else L.settings.dialog.builtInRootfsEnvironment,
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
@@ -10457,7 +10127,7 @@ private fun AboutSubScreen(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
-                // which APK this is: normal (AntiGem-v….apk), chroot (-chroot.apk) or x86_64 (-x86_64.apk, has the chroot)
+                // which APK this is: normal (AntiGem-v….apk) or x86_64 (-x86_64.apk)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -10469,11 +10139,8 @@ private fun AboutSubScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = when {
-                            BuildConfig.TARGET_ABI == "x86_64" -> "x86_64"
-                            BuildConfig.HAS_CHROOT -> "${L.settings.dialog.variantChroot} · ${BuildConfig.TARGET_ABI}"
-                            else -> "${L.settings.dialog.variantNormal} · ${BuildConfig.TARGET_ABI}"
-                        },
+                        text = if (BuildConfig.TARGET_ABI == "x86_64") "x86_64"
+                            else "${L.settings.dialog.variantNormal} · ${BuildConfig.TARGET_ABI}",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace,

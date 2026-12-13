@@ -13,7 +13,6 @@ import ai.antigem.data.agent.codex.CodexProvider
 import ai.antigem.data.agent.codex.CodexProviderModel
 import ai.antigem.data.agent.codex.CodexProviderTestResult
 import ai.antigem.data.agent.codex.CodexState
-import ai.antigem.data.agent.dsh.DshMcpServer
 import ai.antigem.data.agent.opencode.OpenCodeCustomModel
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
 import ai.antigem.data.agent.opencode.OpenCodePreferences
@@ -31,7 +30,6 @@ import ai.antigem.data.jarvis.JarvisSkill
 import ai.antigem.data.jarvis.JarvisVoice
 import ai.antigem.data.netcap.NetcapFeature
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.AndroidLocalBridgeServer
@@ -123,7 +121,6 @@ class Phase3AgentsJarvisPageHandler(
 
     data class AgentsState(
         val enabledAgents: Set<AgentKind>,
-        val dshUnavailableReason: String?,
         val vibrateDone: Boolean,
         val vibrateNeedsYou: Boolean,
         val notificationsOn: Boolean,
@@ -682,13 +679,6 @@ class Phase3AgentsJarvisPageHandler(
             SettingOptionData(AgentKind.CLAUDE.name, "Claude Code", "Anthropic's Claude Code CLI on this device"),
             SettingOptionData(AgentKind.OPENCODE.name, "OpenCode", "Open-source coding agent with 200+ providers"),
             SettingOptionData(AgentKind.CODEX.name, "Codex", "OpenAI's Codex CLI on this device"),
-            SettingOptionData(
-                AgentKind.DSH.name,
-                "DeepSeek Harness",
-                st.dshUnavailableReason?.takeIf { AgentKind.DSH !in st.enabledAgents }
-                    ?: "DeepSeek's coding agent with any provider"
-            ),
-            SettingOptionData(AgentKind.LOCAL.name, "On-Device", "Chat with a local model (no tools)")
         )
         val alertItems = buildList {
             add(WebSyncPageSchema.toggleItem("vibrate_done", "Vibrate when a chat finishes", st.vibrateDone, "One light buzz when a chat finishes"))
@@ -1783,7 +1773,6 @@ class Phase3AgentsJarvisPageHandler(
                     form = listOf(WebSyncPageSchema.formField("api_key", "Google Stitch API Key", "password", required = true))
                 )
             )
-            add(WebSyncPageSchema.presetTile("rea", "REA", "Reverse engineering APK/native", "build", "warning", added = servers.any { ReaManager.isReaCommand(it.commandText.split(' ').firstOrNull()) }))
             add(
                 WebSyncPageSchema.presetTile(
                     id = "custom_server",
@@ -1983,7 +1972,6 @@ class Phase3AgentsJarvisPageHandler(
             AgentKind.CLAUDE.name -> "Claude Code"
             AgentKind.OPENCODE.name -> "OpenCode"
             AgentKind.CODEX.name -> "Codex"
-            AgentKind.DSH.name -> "DeepSeek Harness"
             else -> "Not set"
         }
         val policyBadge = when (st.permissionPolicy) {
@@ -2040,7 +2028,6 @@ class Phase3AgentsJarvisPageHandler(
             SettingOptionData(AgentKind.AGY.name, "Antigravity"),
             SettingOptionData(AgentKind.OPENCODE.name, "OpenCode"),
             SettingOptionData(AgentKind.CODEX.name, "Codex"),
-            SettingOptionData(AgentKind.DSH.name, "DeepSeek Harness")
         )
         val modelOpts = listOf(SettingOptionData("", "Default model")) +
             st.availableModels.map { (id, label) -> SettingOptionData(id, label) }
@@ -3201,7 +3188,6 @@ class Phase3AgentsJarvisPageHandler(
                     val srvUrl = "http://127.0.0.1:${ctx.bridgePort}/mcp?extension=$pluginId"
                     addRemoteMcp(agent, srvName, srvUrl, headersMap)
                 }
-                "rea" -> addLocalMcp(agent, "rea_mcp", listOf(ReaManager.LAUNCHER), emptyMap())
                 "custom_server" -> addOrEditMcpFromForm(agent, null, values)
                 else -> WebSyncActionResult(ok = false, message = "Unknown preset: $presetId", refreshPage = false)
             }
@@ -3406,9 +3392,6 @@ class Phase3AgentsJarvisPageHandler(
                     return WebSyncActionResult(ok = false, message = "At least one agent must stay enabled", refreshPage = false)
                 }
                 val current = adapter.getAgentsState()
-                if (AgentKind.DSH in picked && AgentKind.DSH !in current.enabledAgents && current.dshUnavailableReason != null) {
-                    return WebSyncActionResult(ok = false, message = current.dshUnavailableReason, refreshPage = false)
-                }
                 adapter.setEnabledAgents(picked)
                 WebSyncActionResult(
                     ok = true,
@@ -3608,7 +3591,7 @@ class Phase3AgentsJarvisPageHandler(
     private fun handleJarvisAgentChange(itemId: String, value: JsonElement?): WebSyncActionResult = when (itemId) {
         "jarvis_agent" -> {
             val v = value.strVal()
-            if (v !in setOf("CLAUDE", "AGY", "OPENCODE", "CODEX", "DSH")) {
+            if (v !in setOf("CLAUDE", "AGY", "OPENCODE", "CODEX")) {
                 return WebSyncActionResult(ok = false, message = "Invalid agent: $v", refreshPage = false)
             }
             adapter.setJarvisAgent(v)
@@ -3932,20 +3915,10 @@ class Phase3AgentsJarvisPageHandler(
 
         private val agentPrefs by lazy { AgentPreferences(application) }
 
-        private fun dshUnavailableReason(): String? {
-            val chroot = BuildConfig.HAS_CHROOT && AuthPreferences(application).isChrootModeSync()
-            return when {
-                BuildConfig.TARGET_ABI == "x86_64" -> "DeepSeek Harness is not available on x86_64 devices yet."
-                chroot -> "DeepSeek Harness is not available in Ubuntu Chroot mode yet."
-                else -> null
-            }
-        }
-
         override suspend fun getAgentsState(): AgentsState {
             val enabled = vmOrNull()?.enabledAgents?.value ?: AgentPreferences.enabledSync(application)
             return AgentsState(
                 enabledAgents = enabled,
-                dshUnavailableReason = dshUnavailableReason(),
                 vibrateDone = ChatCompletionMonitor.vibrate.value,
                 vibrateNeedsYou = AgentNotifier.vibrateNeedsYou.value,
                 notificationsOn = AgentNotifier.notificationsOn.value,
@@ -4651,7 +4624,6 @@ class Phase3AgentsJarvisPageHandler(
                 AgentKind.CLAUDE -> vm?.claudeBackend?.availableModels?.value
                 AgentKind.OPENCODE -> vm?.openCodeBackend?.availableModels?.value
                 AgentKind.CODEX -> vm?.codexBackend?.availableModels?.value
-                AgentKind.DSH -> vm?.dshBackend?.availableModels?.value
                 AgentKind.AGY -> vm?.agyBackend?.enabledModels?.value
                 else -> emptyList()
             }.orEmpty().map { it.id to it.displayName.ifBlank { it.id } }
@@ -4677,10 +4649,6 @@ class Phase3AgentsJarvisPageHandler(
                     AgentKind.CODEX -> {
                         val names = vm.codexBackend.mcpServerNames().getOrNull().orEmpty()
                         mcpAdded = mcpName in names
-                    }
-                    AgentKind.DSH -> {
-                        val cfg = vm.dshBackend.settings.config.value
-                        mcpAdded = cfg?.mcp?.any { it.name == mcpName && !it.disabled } == true
                     }
                     AgentKind.AGY -> {
                         val srv = vm.mcpServers.value.firstOrNull { it.name == mcpName }
@@ -4827,19 +4795,6 @@ class Phase3AgentsJarvisPageHandler(
                 }
                 AgentKind.OPENCODE -> vm.openCodeBackend.client.addRemoteMcp(name, url, headers).map { "Added Jarvis MCP to OpenCode" }
                 AgentKind.CODEX -> vm.codexBackend.addRemoteMcp(name, url, headers).map { "Added Jarvis MCP to Codex" }
-                AgentKind.DSH -> {
-                    val cfg = vm.dshBackend.settings.config.value ?: vm.dshBackend.settings.load()
-                        ?: return Result.failure(Exception("Could not load DeepSeek Harness config"))
-                    val server = DshMcpServer(name = name, transport = "streamable-http", url = url, headers = headers)
-                    val res = withTimeoutOrNull(30_000L) {
-                        suspendCancellableCoroutine<Result<String>> { cont ->
-                            vm.dshBackend.settings.saveMcp(cfg.mcp.filter { it.name != name } + server) { err ->
-                                cont.resumeIfActive(if (err == null) Result.success("Added Jarvis MCP to DeepSeek Harness") else Result.failure(Exception(err)))
-                            }
-                        }
-                    }
-                    res ?: Result.failure(Exception("Saving DSH MCP timed out"))
-                }
                 AgentKind.AGY -> {
                     vm.saveMcpServer(McpServerSpec(serverName = name, serverUrl = url, headers = headers))
                     Result.success("Added Jarvis MCP to Antigravity")

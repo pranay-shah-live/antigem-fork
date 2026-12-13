@@ -92,7 +92,6 @@ object FileKinds {
 
     fun mimeOf(name: String): String {
         val ext = extOf(name)
-        if (ext == "agapp") return ai.antigem.data.miniapps.MiniAppSigning.MIME
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { return it }
         return when (of(name)) {
             FileKind.CODE, FileKind.TEXT -> "text/plain"

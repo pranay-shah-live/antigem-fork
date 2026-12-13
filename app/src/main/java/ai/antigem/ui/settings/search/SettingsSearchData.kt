@@ -8,8 +8,8 @@ import android.content.Context
 internal object SettingsSearchData {
     /** Not pages to open from search: the main page, notices, and pages that need a choice first (their sub-pages are in). */
     private val NOT_PAGES = setOf(
-        SettingsSection.MAIN, SettingsSection.TERMUX_ONLY, SettingsSection.LANGUAGE_TEXTS, SettingsSection.PET_EDIT,
-        SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE,
+        SettingsSection.MAIN,
+        SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE,
     )
 
     /** The sub-page enums' titles and subtitles: (name, title, subtitle). */
@@ -17,14 +17,12 @@ internal object SettingsSearchData {
         SettingsSection.CLAUDE_PAGE -> ai.antigem.ui.claude.ClaudeSettingsPage.entries.map { Triple(it.name, it.title, it.subtitle) }
         SettingsSection.OPENCODE_PAGE -> ai.antigem.ui.opencode.OpenCodeSettingsPage.entries.map { Triple(it.name, it.title, it.subtitle) }
         SettingsSection.CODEX_PAGE -> ai.antigem.ui.codex.CodexSettingsPage.entries.map { Triple(it.name, it.title, it.subtitle) }
-        SettingsSection.DSH_PAGE -> ai.antigem.ui.dsh.DshSettingsPage.entries.map { Triple(it.name, it.title, it.subtitle) }
         else -> emptyList()
     }
 
-    /** A sub-page's title (a pet's name for a pet's page), null when [page] is none or unknown. */
+    /** A sub-page's title, null when [page] is none or unknown. */
     fun pageTitle(section: SettingsSection, page: String?): String? {
         if (page == null) return null
-        if (section == SettingsSection.PET_EDIT) return runCatching { ai.antigem.ui.components.pet.PetKind.of(page).displayName }.getOrNull()
         return subPages(section).firstOrNull { it.first == page }?.second
     }
 
@@ -61,7 +59,7 @@ internal object SettingsSearchData {
             if (s in NOT_PAGES || !available(s)) continue
             out += SettingsIndexEntry("page:${s.name}", s, null, s.title, s.subtitle, "", null, Kind.PAGE, path(s, null, includeSelf = false))
         }
-        for (s in listOf(SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE)) {
+        for (s in listOf(SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE)) {
             if (!available(s)) continue
             for ((name, title, subtitle) in subPages(s)) {
                 out += SettingsIndexEntry("page:${s.name}:$name", s, name, title, subtitle, "", null, Kind.PAGE, path(s, null, includeSelf = false))
@@ -85,27 +83,13 @@ internal object SettingsSearchData {
         return SettingsSearchIndex(out)
     }
 
-    /** Things the app has now: themes, languages, pets and the Antigravity MCP servers ([mcpNames]). */
+    /** Things the app has now: themes, languages and the Antigravity MCP servers ([mcpNames]). */
     fun dynamic(context: Context, mcpNames: List<String>): List<SettingsIndexEntry> {
         val out = ArrayList<SettingsIndexEntry>()
         runCatching {
             for (t in ai.antigem.theme.ThemeManager.all()) {
                 out += SettingsIndexEntry("theme:${t.id}", SettingsSection.THEMES, null, t.name, t.about.ifBlank { null }, "theme",
                     null, Kind.ITEM, path(SettingsSection.THEMES, null))
-            }
-        }
-        runCatching {
-            for (l in ai.antigem.i18n.LanguageManager.languages) {
-                out += SettingsIndexEntry("lang:${l.id}", SettingsSection.LANGUAGE, null, l.name,
-                    l.nativeName.takeIf { it.isNotBlank() && it != l.name }, "language ${l.code}", null, Kind.ITEM,
-                    path(SettingsSection.LANGUAGE, null))
-            }
-        }
-        runCatching {
-            for (p in ai.antigem.ui.components.pet.PetKind.entries) {
-                if (p == ai.antigem.ui.components.pet.PetKind.PACK) continue
-                out += SettingsIndexEntry("pet:${p.id}", SettingsSection.PET_EDIT, p.id, p.displayName, null, "pet",
-                    null, Kind.ITEM, path(SettingsSection.PETS, null))
             }
         }
         for (name in mcpNames.distinct()) {

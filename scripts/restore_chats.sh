@@ -13,7 +13,7 @@ fi
 # ==============================================================================
 # Agent Chats Restore: Antigravity (AGY), Claude Code, Codex, OpenCode
 #
-# Usage: restore_chats <backup.zip> [password] [--agents agy,claude,codex,opencode,dsh]
+# Usage: restore_chats <backup.zip> [password] [--agents agy,claude,codex,opencode]
 #   --agents  which agents to restore (default: every agent in the backup)
 #
 # Reads backups of backup_chats, also the older AGY-only ones (.gemini, or the inside of .gemini). Only the agents'
@@ -39,7 +39,7 @@ if [ ${#POSITIONAL[@]} -ge 2 ] && [ -z "$PASSWORD" ]; then PASSWORD="${POSITIONA
 
 TIMESTAMP="$(date +"%Y-%m-%d-%H-%M-%S")"
 HOME_DIR="${HOME:-/data/data/ai.antigem/files/home}"
-ALL_AGENTS="agy claude codex opencode dsh"
+ALL_AGENTS="agy claude codex opencode"
 
 agent_label() {
     case "$1" in
@@ -47,7 +47,6 @@ agent_label() {
         claude) echo "Claude Code" ;;
         codex) echo "Codex" ;;
         opencode) echo "OpenCode" ;;
-        dsh) echo "DeepSeek Harness" ;;
         *) echo "$1" ;;
     esac
 }
@@ -58,8 +57,6 @@ agent_paths() {
         claude) printf '%s\n' ".claude" ".claude.json" ".antigem/claude-rewinds" ".antigem/claude-attachments" ;;
         codex) echo ".codex" ;;
         opencode) printf '%s\n' ".local/share/opencode" ".config/opencode" ".antigem_bridge/opencode" ;;
-        # chats, pictures and the app's dsh profile; its settings and keys (the bridge's config.json) and chat titles
-        dsh) printf '%s\n' ".dsh" ".local/share/dsh/config.json" ".local/share/dsh/meta.json" ;;
     esac
 }
 
@@ -73,7 +70,7 @@ echo "================================================"
 
 if [ -z "$INPUT_ZIP" ]; then
     echo "❌ Error: No backup archive specified."
-    echo "Usage: restore_chats <path-to-zip> [password] [--agents agy,claude,codex,opencode,dsh]"
+    echo "Usage: restore_chats <path-to-zip> [password] [--agents agy,claude,codex,opencode]"
     exit 1
 fi
 if [ ! -f "$INPUT_ZIP" ]; then
@@ -125,7 +122,7 @@ fi
 # An older AGY backup zipped from inside .gemini: its folder becomes .gemini
 if [ ! -d "$STAGE_DIR/.gemini" ]; then
     FOUND=$(find "$STAGE_DIR" -maxdepth 2 \( -name "antigravity-cli" -o -name "conversations" -o -name "conversation_summaries.db" \) \
-        ! -path "$STAGE_DIR/.claude/*" ! -path "$STAGE_DIR/.codex/*" ! -path "$STAGE_DIR/.local/*" ! -path "$STAGE_DIR/.dsh/*" 2>/dev/null | head -n 1 || true)
+        ! -path "$STAGE_DIR/.claude/*" ! -path "$STAGE_DIR/.codex/*" ! -path "$STAGE_DIR/.local/*" 2>/dev/null | head -n 1 || true)
     if [ -n "$FOUND" ]; then
         SRC="$(dirname "$FOUND")"
         case "$(basename "$FOUND")" in conversations|conversation_summaries.db) [ "$(basename "$SRC")" = "antigravity-cli" ] && SRC="$(dirname "$SRC")" ;; esac
@@ -150,7 +147,7 @@ for agent in $ALL_AGENTS; do
     fi
 done
 if [ -z "$IN_BACKUP" ]; then
-    echo "❌ This archive has no agent chats in it (no .gemini, .claude, .codex, .dsh or OpenCode folder)."
+    echo "❌ This archive has no agent chats in it (no .gemini, .claude, .codex or OpenCode folder)."
     exit 1
 fi
 SELECTED=""
@@ -224,13 +221,13 @@ done
 
 # 5. Sign-ins and settings readable only by the app
 echo "[5/5] Securing file permissions..."
-for d in .gemini .claude .codex .local/share/opencode .config/opencode .antigem_bridge/opencode .dsh; do
+for d in .gemini .claude .codex .local/share/opencode .config/opencode .antigem_bridge/opencode; do
     [ -d "$HOME_DIR/$d" ] && chmod 700 "$HOME_DIR/$d" 2>/dev/null || true
 done
 chmod -R go-rwx "$HOME_DIR/.gemini/antigravity-cli" "$HOME_DIR/.gemini/antigravity" "$HOME_DIR/.gemini/config" 2>/dev/null || true
 chmod 600 "$HOME_DIR"/.gemini/*token* "$HOME_DIR/.gemini/installation_id" "$HOME_DIR/.claude.json" \
     "$HOME_DIR/.claude/.credentials.json" "$HOME_DIR/.codex/auth.json" "$HOME_DIR/.local/share/opencode/auth.json" \
-    "$HOME_DIR/.local/share/opencode/mcp-auth.json" "$HOME_DIR/.local/share/dsh/config.json" "$HOME_DIR/.dsh/.credentials.yaml" 2>/dev/null || true
+    "$HOME_DIR/.local/share/opencode/mcp-auth.json" 2>/dev/null || true
 
 count() { find "$1" -name "$2" 2>/dev/null | wc -l | tr -d ' '; }
 echo "================================================"
@@ -245,7 +242,6 @@ for agent in $SELECTED; do
         claude) echo "   • Claude Code: $(count "$HOME_DIR/.claude/projects" "*.jsonl") chat transcripts" ;;
         codex) echo "   • Codex: $(count "$HOME_DIR/.codex/sessions" "*.jsonl") sessions" ;;
         opencode) [ -f "$HOME_DIR/.local/share/opencode/opencode.db" ] && echo "   • OpenCode: chat database restored" || echo "   • OpenCode: restored" ;;
-        dsh) echo "   • DeepSeek Harness: $(count "$HOME_DIR/.dsh/sessions" "session.v4.jsonl.zstd") chats (install dsh again in Settings if it is missing)" ;;
     esac
 done
 if [ ${#KEPT[@]} -gt 0 ]; then

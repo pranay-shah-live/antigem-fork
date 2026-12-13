@@ -1,5 +1,9 @@
 # AntiGem Teams (Android app)
 
+> **Note (Antigem Lite):** these are design notes for the full AntiGem app. Antigem Lite
+> (`antigem.lt`) has no Pets, no DeepSeek Harness and no Private Space; mentions of them below
+> are full-app context, not Lite behaviour.
+
 AI members you work with like colleagues. Each member is a person: a face (a pet), a role, a personality, an agent +
 model + thinking level, a memory, notes about colleagues, and a life log. Members belong to teams, talk with the user 1:1,
 in groups and team chats, talk to each other, hand each other tasks, and slowly grow from what happens. Members can run
@@ -18,7 +22,6 @@ the phone; then it moves to this design.
 | [04-tasks.md](04-tasks.md) | The one way to hand out work: tasks, reports, review, routines |
 | [05-growth.md](05-growth.md) | Memory, relationships and personality over time: feedback in the next turn, lessons, Undo |
 | [06-notifications.md](06-notifications.md) | What reaches the user and how loudly: levels, rules, batching, quiet hours |
-| [07-pets.md](07-pets.md) | Pets as member faces, the floating pet as the team's quiet messenger, the office strip |
 | [08-ui.md](08-ui.md) | Every screen |
 | [09-safety.md](09-safety.md) | Access levels, approvals, provenance, loop guards, budgets, privacy |
 | [10-storage-and-tools.md](10-storage-and-tools.md) | Files, `teams.db`, the 7 `team_mcp` tools, code layout, bridge changes, export |

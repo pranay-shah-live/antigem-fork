@@ -86,7 +86,7 @@ Tap the **Switch Tab** arrow on the floating pill to open the sessions menu:
 Under **Settings → Terminal & Shell**, you can configure whether the shell executes locally or remotely, manage the rootfs, and customize appearance:
 
 ### A. Terminal Execution Mode:
-- **Local Mode** (*"Built-in chroot rootfs environment"*): Shell commands execute directly on your device.
+- **Local Mode** (*"Built-in Linux environment"*): Shell commands execute directly on your device.
 - **Use Terminal via SSH** (*"Direct SSH to Termux sshd without local rootfs"*):
   - Toggle switch to route the terminal over network SSH.
   - Fields: **SSH Host**, **Port** (e.g. `8022`), **User**, and **Password**.

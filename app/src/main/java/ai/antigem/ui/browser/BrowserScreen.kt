@@ -165,7 +165,6 @@ fun BrowserScreen(
     var showTabOverview by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
-    var showCdpEndpoint by remember { mutableStateOf(false) }
     var isControlsVisible by remember { mutableStateOf(true) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     var footerHeightPx by remember { mutableFloatStateOf(0f) }
@@ -1023,13 +1022,8 @@ fun BrowserScreen(
                 android.widget.Toast.makeText(context, L.browser.screen.tabCacheCleared, android.widget.Toast.LENGTH_SHORT).show()
             },
             onClearBrowsingData = { showClearDataConfirm = true },
-            onAutomationEndpoint = { showCdpEndpoint = true },
             onCloseBrowser = { onClose() }
         )
-    }
-
-    if (showCdpEndpoint) {
-        ai.antigem.ui.browser.mcp.CdpEndpointSheet(onDismiss = { showCdpEndpoint = false })
     }
 
     if (showClearDataConfirm) {
@@ -1137,7 +1131,6 @@ private fun BrowserMenuSheet(
     onToggleFileUpload: (Boolean) -> Unit,
     onClearTabCache: () -> Unit,
     onClearBrowsingData: () -> Unit,
-    onAutomationEndpoint: () -> Unit,
     onCloseBrowser: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

@@ -360,7 +360,7 @@ first when picking the work up.
 ### Phase 5 leftovers
 - Not phone-tested: "Ask me before keeping a lesson" (lesson as a quiet Needs item, Keep / Don't keep), Praise,
   Reset growth + its Undo, `team_note action=forget`, chat-reply corrections, Learns from feedback off.
-- The pet's Praise (07-pets.md) waits for the pet's Teams section (Phase 4 leftover).
+- The pet's Praise waits for the pet's Teams section (Phase 4 leftover).
 - Feedback is marked handed over when the turn's notes are built (a turn that then fails loses it).
 - Growth rows' "where" texts and file labels are English (data, like the life log).
 - Test data on the phone: Raj's accepted Core rule in TEAM.md, Lin's snake_case lesson, tasks #8 #9, reactions on Raj's

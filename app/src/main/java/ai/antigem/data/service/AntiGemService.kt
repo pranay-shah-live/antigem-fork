@@ -148,7 +148,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         observeWorkingChats()
         observeTeams()
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
-        ai.antigem.data.websync.WebSyncManager.startIfEnabled(this)
     }
 
     /** Teams' line: only its text changes this notification (no sound, no new notification), and only when it differs. */
@@ -350,10 +349,8 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private fun buildNotification(): Notification {
         val wakeLockHeld = wakeLock != null
 
-        val webClients = ai.antigem.data.websync.server.WebSyncServer.peekInstance()?.activeClientCount?.value ?: 0
         val sessionText = "$currentSessionCount " + (if (currentSessionCount == 1) "session" else "sessions") +
-            (if (currentRunCount > 0) " · $currentRunCount running" else "") +
-            (if (webClients > 0) " · $webClients web" else "")
+            (if (currentRunCount > 0) " · $currentRunCount running" else "")
         val baseText = if (wakeLockHeld) L.service.antiGemService.sessiontextWakeLockHeld(sessionText) else sessionText
         val notificationText = listOfNotNull(workingLine, teamsLine, baseText).joinToString(" · ")
 
@@ -489,12 +486,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             LocalTerminalManager.closeAll()
         } catch (e: Exception) {
             Log.w(TAG, "Error closing terminal sessions: ${e.message}")
-        }
-        // the Ubuntu chroot runs outside the app's processes: Settings → Ubuntu chroot says what happens to it now
-        try {
-            ai.antigem.data.local.chroot.ChrootManager.onAppExit(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "Error applying the chroot exit setting: ${e.message}")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)

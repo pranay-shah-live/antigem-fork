@@ -31,7 +31,6 @@ object MemberHealth {
     fun check(vm: ChatViewModel, m: Member, work: Boolean = false): Status {
         val agent = m.agentKind
         val name = agentName(agent)
-        if (agent == AgentKind.LOCAL) return Status(false, "On-device chats can't be team members", Fix.NONE)
         if (agent !in vm.enabledAgents.value) return Status(false, "$name is turned off", Fix.TURN_ON_AGENT)
         ai.antigem.data.teams.TeamCore.blockedReason(m.id)?.let { why -> return Status(false, why, Fix.PICK_MODEL) }
         when (agent) {
@@ -43,9 +42,7 @@ object MemberHealth {
             // signed out of ChatGPT is checked below, once the model is known (a custom provider's model still works)
             AgentKind.CODEX -> vm.codexBackend.state.value.let { if (it.isBlocking && it != CodexState.SIGNED_OUT) return Status(false, "Codex: ${it.label}", fixOf(it.label)) }
             AgentKind.OPENCODE -> vm.openCodeBackend.state.value.let { if (it.isBlocking) return Status(false, "OpenCode: ${it.label}", fixOf(it.label)) }
-            AgentKind.DSH -> vm.dshBackend.state.value.let { if (it.isBlocking) return Status(false, "DeepSeek Harness: ${it.label}", fixOf(it.label)) }
             AgentKind.AGY -> if (!vm.systemConnectionState.value.isHubOnline) return Status(false, "Antigravity is not reachable", Fix.OPEN_TROUBLESHOOT)
-            AgentKind.LOCAL -> {}
         }
         val st = pickModel(vm, m, agent, work)
         // signed out of ChatGPT: only a custom provider's model ("@provider/model") can answer, as in Codex chats
@@ -72,9 +69,7 @@ object MemberHealth {
         AgentKind.CLAUDE -> vm.claudeBackend.availableModels.value
         AgentKind.OPENCODE -> vm.openCodeBackend.availableModels.value
         AgentKind.CODEX -> vm.codexBackend.availableModels.value
-        AgentKind.DSH -> vm.dshBackend.availableModels.value
         AgentKind.AGY -> vm.agyBackend.enabledModels.value
-        AgentKind.LOCAL -> emptyList()
     }
 
     /** The thinking levels the agent offers for [model] (empty: none to choose, e.g. Antigravity and OpenCode). */
@@ -82,7 +77,6 @@ object MemberHealth {
         AgentKind.CLAUDE -> vm.claudeBackend.modelInfos.value.find { it.value == model }?.supportedEffortLevels.orEmpty()
             .ifEmpty { listOf("low", "medium", "high", "xhigh", "max") }
         AgentKind.CODEX -> vm.codexBackend.effortsOf(model).ifEmpty { listOf("minimal", "low", "medium", "high", "xhigh") }
-        AgentKind.DSH -> vm.dshBackend.effortsOf(model)
         else -> emptyList()
     }
 
@@ -92,7 +86,6 @@ object MemberHealth {
         val levels = when (agent) {
             AgentKind.CLAUDE -> vm.claudeBackend.modelInfos.value.find { it.value == model }?.supportedEffortLevels.orEmpty()
             AgentKind.CODEX -> vm.codexBackend.effortsOf(model)
-            AgentKind.DSH -> vm.dshBackend.effortsOf(model)
             else -> return ""
         }
         if (levels.isEmpty() || wanted in levels) return wanted
@@ -106,8 +99,6 @@ object MemberHealth {
         AgentKind.CODEX -> "Codex"
         AgentKind.OPENCODE -> "OpenCode"
         AgentKind.AGY -> "Antigravity"
-        AgentKind.DSH -> "DeepSeek Harness"
-        AgentKind.LOCAL -> "On-device"
     }
 
     private fun fixOf(label: String): Fix {

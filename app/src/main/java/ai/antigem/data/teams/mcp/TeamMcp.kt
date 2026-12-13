@@ -9,7 +9,7 @@ import org.json.JSONObject
 /**
  * `team_mcp`: the tools a team member has (docs/teams/10-storage-and-tools.md § team_mcp). Served by the app's local
  * server at `/team/s/<token>` (a member's own server: Claude, Codex) and `/team` (one shared entry: OpenCode names the
- * calling session in `_meta`, Antigravity and DeepSeek Harness pass `me`). A call only counts while that member's turn
+ * calling session in `_meta`, Antigravity passes `me`). A call only counts while that member's turn
  * runs. Debug builds also serve `/team/admin` (tools for testing Teams over adb before its screens exist).
  */
 object TeamMcp {

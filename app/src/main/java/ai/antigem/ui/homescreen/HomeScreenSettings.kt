@@ -112,15 +112,7 @@ fun HomeScreenSettingsCard(modifier: Modifier = Modifier) {
     val scriptsTick by HomeScripts.changes.collectAsState()
     val scriptList = remember(scriptsTick) { HomeScripts.listing(context) }
     val scripts = scriptList.scripts
-    // the Ubuntu chroot's ~/.shortcuts is read through root: once when the page opens, then with ⟳
     var readingScripts by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (HomeScripts.chrootInstall(context) != null) {
-            readingScripts = true
-            HomeScripts.refresh(context)
-            readingScripts = false
-        }
-    }
     var addingScript by remember { mutableStateOf(false) }
     // how many of each widget are placed: counted again whenever this page comes back
     var counts by remember { mutableStateOf(WidgetKind.entries.associateWith { HomeWidgets.count(context, it) }) }
@@ -231,15 +223,11 @@ fun HomeScreenSettingsCard(modifier: Modifier = Modifier) {
         SearchableSetting(SettingsSection.HOME_SCREEN, L.homescreen.settings.scriptsShortcuts, hint = L.homescreen.settings.likeTermuxWidgetFilesInShortcuts, keywords = "termux widget bash tasks") {
             Section(Icons.Outlined.Terminal, L.homescreen.settings.scriptsShortcuts) {
                 Hint(L.homescreen.settings.likeTermuxWidgetFilesInShortcuts)
-                if (scriptList.chroot) {
-                    Spacer(Modifier.height(4.dp))
-                    Hint(L.homescreen.settings.inTheUbuntuChrootTheScripts)
-                }
                 Spacer(Modifier.height(6.dp))
                 when {
                     readingScripts && !scriptList.read -> Hint(L.homescreen.settings.readingUbuntusShortcuts)
                     scriptList.error != null -> Text(
-                        L.homescreen.homeScripts.couldNotReadTheUbuntuChroot(scriptList.error),
+                        L.homescreen.homeScripts.couldNotReadTheShortcuts(scriptList.error),
                         fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error
                     )
                     scriptList.read && !scriptList.hasFolder -> OutlinedButton(onClick = {
@@ -294,7 +282,7 @@ fun HomeScreenSettingsCard(modifier: Modifier = Modifier) {
                 }
                 shownScripts.forEach { s ->
                     val inMenu = HomeShortcuts.scriptShortcutId(s) in menuIds
-                    var moreOpen by remember(s.path, s.chroot) { mutableStateOf(false) }
+                    var moreOpen by remember(s.path) { mutableStateOf(false) }
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(s.label, fontWeight = FontWeight.Medium, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -349,7 +337,7 @@ fun HomeScreenSettingsCard(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                if (scriptList.hasFolder || scriptList.chroot) {
+                if (scriptList.hasFolder) {
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (scriptList.hasFolder) {
@@ -367,7 +355,7 @@ fun HomeScreenSettingsCard(modifier: Modifier = Modifier) {
                         Hint(L.homescreen.settings.addedOrRenamedScriptsLookAgain)
                     }
                 }
-                if (Build.VERSION.SDK_INT >= 30 && (scriptList.hasFolder || scriptList.chroot)) {
+                if (Build.VERSION.SDK_INT >= 30 && scriptList.hasFolder) {
                     Spacer(Modifier.height(6.dp))
                     Hint(L.homescreen.settings.deviceControlsYourScriptsCanAlso)
                 }
@@ -475,7 +463,7 @@ private fun ChatPickerDialog(title: String, chats: List<HomeChat>, onDismiss: ()
 }
 
 /**
- * Picks a script anywhere in the home (AntiGem's, or the Ubuntu chroot's) and puts a link to it in ~/.shortcuts, or in
+ * Picks a script anywhere in the home (AntiGem's) and puts a link to it in ~/.shortcuts, or in
  * ~/.shortcuts/tasks to run in the background: the script stays where it is, no copy.
  */
 @Composable

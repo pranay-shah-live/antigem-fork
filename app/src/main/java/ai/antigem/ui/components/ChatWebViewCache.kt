@@ -29,7 +29,7 @@ val LocalChatWebViewCache = staticCompositionLocalOf<ChatWebViewCache?> { null }
 val LocalWebViewSlot = staticCompositionLocalOf<String?> { null }
 
 /**
- * Keeps the web views of one chat's blocks (Mermaid, STEM blocks, interactive apps) alive while that chat is open, so
+ * Keeps the web views of one chat's blocks (Mermaid, interactive apps) alive while that chat is open, so
  * a block scrolled away and back doesn't build, load and draw its page again. A block's view is parked (paused, off
  * screen) when it scrolls away and handed back when it returns.
  *

@@ -500,7 +500,7 @@ fun PcDrawerButton(onClick: () -> Unit) {
 
 /**
  * A PC is in use but cannot be reached a while after the app opens (PC off, VS Code closed, another Wi-Fi): says so
- * once, and offers to keep trying or to go back to this phone's own agents (Termux, Ubuntu chroot) or the server.
+ * once, and offers to keep trying or to go back to this phone's own agents (Termux) or the server.
  */
 @Composable
 fun PcUnreachablePrompt() {

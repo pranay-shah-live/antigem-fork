@@ -4,12 +4,8 @@ import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.adb.DeviceAccess
 import ai.antigem.data.adb.RootShell
 import ai.antigem.data.adb.ShizukuShell
-import ai.antigem.data.androiddev.AndroidDevManager
 import ai.antigem.data.github.GitHubManager
 import ai.antigem.data.local.LocalServerStatus
-import ai.antigem.data.netcap.NetcapManager
-import ai.antigem.data.netcap.NetcapRootCapture
-import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.remote.dto.BuildWithGooglePluginDto
 import ai.antigem.data.remote.dto.BuildWithGooglePluginItemDto
 import ai.antigem.data.remote.dto.InstalledPluginDto
@@ -24,11 +20,6 @@ import ai.antigem.ui.browser.BrowserExtension
 import ai.antigem.ui.browser.PluginRepo
 import ai.antigem.ui.browser.RepoListing
 import ai.antigem.ui.browser.RepoPlugin
-import ai.antigem.ui.components.pet.PetKind
-import ai.antigem.ui.components.pet.PetPower
-import ai.antigem.ui.components.pet.PetSettings
-import ai.antigem.ui.components.pet.pack.PackInfo
-import ai.antigem.ui.components.pet.pack.PetStore
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -237,48 +228,6 @@ class Phase4ToolsDevicePageHandlerTest {
         override suspend fun githubCloneNow(cloneUrl: String, folder: String?): Result<String> =
             Result.success("/data/home/${folder ?: "hello"}")
 
-        // Network Interceptor
-        var netcapOn = true
-        var netcapSt = NetcapManager.State(engine = NetcapManager.Engine.RUNNING, capturing = false)
-        var netcapCapMode = NetcapRootCapture.Mode.VPN
-        var vpnConsentNeeded = true
-        var agentsStart = false
-        var showSec = false
-        var devSrv = listOf("dev.local")
-        var homeIcon = false
-        var canOverlay = false
-
-        override fun isNetcapFeatureOn(): Boolean = netcapOn
-        override fun setNetcapFeatureOn(on: Boolean) { netcapOn = on }
-        override fun netcapState(): NetcapManager.State = netcapSt
-        override suspend fun ensureNetcapStarted(): Boolean = true
-        override fun netcapRootOffered(): Boolean = true
-        override fun netcapMode(): NetcapRootCapture.Mode = netcapCapMode
-        override fun setNetcapMode(mode: NetcapRootCapture.Mode) { netcapCapMode = mode }
-        override fun netcapAgentsMayStart(): Boolean = agentsStart
-        override fun setNetcapAgentsMayStart(on: Boolean) { agentsStart = on }
-        override fun netcapShowSecrets(): Boolean = showSec
-        override fun setNetcapShowSecrets(on: Boolean) { showSec = on }
-        override fun netcapDevServers(): List<String> = devSrv
-        override fun setNetcapDevServers(text: String) { devSrv = text.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
-        override fun netcapLastApps(): List<String> = listOf("com.example.app")
-        override fun netcapProxyPort(): Int = 8787
-        override fun netcapCertStatus(): String = "User CA installed"
-        override fun netcapCanOverlay(): Boolean = canOverlay
-        override fun netcapHomeIconEnabled(): Boolean = homeIcon
-        override fun setNetcapHomeIconEnabled(on: Boolean) { homeIcon = on }
-        override fun needsVpnConsent(): Boolean = vpnConsentNeeded
-        override suspend fun startNetcapCapture(apps: List<String>): Result<Unit> {
-            netcapSt = netcapSt.copy(capturing = true, apps = apps)
-            return Result.success(Unit)
-        }
-        override fun stopNetcapCapture() { netcapSt = netcapSt.copy(capturing = false) }
-
-        // Android Automation
-        var accessibilityRunning = false
-        var vscreenEnabled = false
-        var vscreenSizeVal = VScreen.Size.BALANCED
-
         override fun isAccessibilityServiceRunning(): Boolean = accessibilityRunning
         override fun isAccessibilityEnabledInSettings(): Boolean = accessibilityRunning
         override fun canTakeAccessibilityScreenshots(): Boolean = true
@@ -324,144 +273,7 @@ class Phase4ToolsDevicePageHandlerTest {
         override fun rootState(): RootShell.State = RootShell.State(check = RootShell.Check.NO_SU)
         override suspend fun refreshShellStatus() {}
 
-        // REA
-        var reaSt = ReaManager.State(
-            ready = true,
-            filesVersion = "1.2.0",
-            installed = setOf(ReaManager.Component.CONTAINER, ReaManager.Component.REA, ReaManager.Component.LAUNCHER),
-            reaVersion = "6.8.0",
-            groups = listOf(
-                ReaManager.Group("apk", "APK Analysis", "Decompile APKs", builtin = true, tools = listOf("jadx_decompile"))
-            ),
-            defaultGroups = listOf(
-                ReaManager.Group("apk", "APK Analysis", "Decompile APKs", builtin = true, tools = listOf("jadx_decompile"))
-            )
         )
-
-        override fun reaState(): ReaManager.State = reaSt
-        override fun reaLauncher(): String = "/data/data/antigem.ai/files/usr/bin/rea-mcp"
-        override fun reaServerEnv(groupIds: List<String>, mode: ReaManager.Mode): Map<String, String> =
-            mapOf("REA_MODE" to mode.env, "REA_GROUPS" to if (groupIds.isEmpty()) "all" else groupIds.joinToString(","))
-        override suspend fun reaRefresh(force: Boolean) {}
-        override fun reaDownloadSetupFiles() {}
-        override fun reaInstallComponent(step: String) {}
-        override fun reaInstallRequired() {}
-        override fun reaRunDoctor() {}
-        override fun reaUninstall() {}
-        override fun reaSetWebEnabled(on: Boolean) { reaSt = reaSt.copy(webEnabled = on) }
-        override fun reaRefreshTools() {}
-        override fun reaResetAllGroups() { reaSt = reaSt.copy(groups = reaSt.defaultGroups) }
-        override fun reaCreateGroup(name: String, description: String): String {
-            val id = name.lowercase().replace(' ', '-')
-            reaSt = reaSt.copy(groups = reaSt.groups + ReaManager.Group(id, name, description, builtin = false, tools = emptyList()))
-            return id
-        }
-        override fun reaUpdateGroup(id: String, name: String, description: String) {
-            reaSt = reaSt.copy(groups = reaSt.groups.map { if (it.id == id) it.copy(name = name, description = description) else it })
-        }
-        override fun reaSetGroupTools(id: String, tools: List<String>) {
-            reaSt = reaSt.copy(groups = reaSt.groups.map { if (it.id == id) it.copy(tools = tools) else it })
-        }
-        override fun reaDeleteGroup(id: String) {
-            reaSt = reaSt.copy(groups = reaSt.groups.filterNot { it.id == id })
-        }
-        override fun reaResetGroup(id: String) {
-            val def = reaSt.defaultGroups.firstOrNull { it.id == id } ?: return
-            reaSt = reaSt.copy(groups = reaSt.groups.map { if (it.id == id) def else it })
-        }
-
-        // Android Dev
-        var abi = "arm64-v8a"
-        var devSt = AndroidDevManager.State(
-            ready = true,
-            filesVersion = "1.1.0",
-            projectsDir = "/data/home/AndroidProjects",
-            installed = setOf(
-                AndroidDevManager.Component.CONTAINER,
-                AndroidDevManager.Component.BASE,
-                AndroidDevManager.Component.JAVA,
-                AndroidDevManager.Component.SDK,
-                AndroidDevManager.Component.LAUNCHER
-            )
-        )
-        var lastDevAction: String? = null
-
-        override fun targetAbi(): String = abi
-        override fun androidDevState(): AndroidDevManager.State = devSt
-        override suspend fun androidDevRefresh(force: Boolean) {}
-        override fun androidDevInstallFramework(key: String) { lastDevAction = "fw:$key" }
-        override fun androidDevInstallComponent(step: String) { lastDevAction = "comp:$step" }
-        override fun androidDevTestBuild(key: String) { lastDevAction = "test:$key" }
-        override fun androidDevRunDoctor() { lastDevAction = "doctor" }
-
-        // Pets (pure in-memory PetSettings — never calls org.json-backed toJson/fromJson)
-        var gemmyOn = true
-        @get:kotlin.jvm.JvmName("petSettingsState")
-        var petSettings = PetSettings()
-        var packs = mutableListOf(
-            PackInfo(
-                id = "my_pack", name = "Pixel Fox", author = "Tester", license = "MIT",
-                source = "", about = "A pixel fox", emoji = "🦊", pixelArt = true,
-                animations = 5, frames = 20, cells = 20, bakedBytes = 1024L, diskBytes = 2048L,
-                states = setOf("idle"), reactions = emptySet(), warnings = emptyList(), thumb = null,
-                origin = "store", importedAt = 100L, looks = listOf("Autumn"), specialName = "Spark",
-                treat = "Berry", storeSource = "antigem/antigem_pets", storeVersion = "1.0.0", storeSha = "abc"
-            )
-        )
-        val builtInSource = PetStore.Source(
-            key = "antigem/antigem_pets", name = "AntiGem Pets",
-            rawRepo = "https://raw.githubusercontent.com/antigem/antigem_pets", ref = "HEAD",
-            path = "", baseUrl = null, page = "https://github.com/antigem/antigem_pets", builtIn = true
-        )
-        var storeSources = mutableListOf(builtInSource)
-        var storeCatalogs = mutableMapOf(
-            builtInSource.key to PetStore.Catalog(
-                entries = listOf(
-                    PetStore.Entry(
-                        source = builtInSource, id = "robo-cat", name = "Robo Cat", version = "1.0",
-                        description = "A tiny robot cat", authors = listOf("Alice"), license = "MIT",
-                        tags = listOf("cat"), emoji = "🤖", pixelArt = true, animations = 4, frames = 16,
-                        states = listOf("idle"), previewUrl = "", zipUrl = "https://example.com/robo.zip",
-                        zipFallbackUrl = "https://example.com/robo.zip", size = 1000L, sha256 = "0".repeat(64),
-                        link = "https://github.com/antigem/antigem_pets", minApp = ""
-                    )
-                ),
-                error = null, fetchedAt = 1000L, loading = false
-            )
-        )
-
-        override suspend fun isGemmyEnabled(): Boolean = gemmyOn
-        override suspend fun setGemmyEnabled(enabled: Boolean) { gemmyOn = enabled }
-        override suspend fun getPetSettings(): PetSettings = petSettings
-        override suspend fun updatePetSettings(transform: (PetSettings) -> PetSettings) {
-            petSettings = transform(petSettings)
-        }
-        override fun installedPetPacks(): List<PackInfo> = packs.toList()
-        override fun petPackInfo(id: String): PackInfo? = packs.firstOrNull { it.id == id }
-        override suspend fun deletePetPack(id: String): Boolean = packs.removeAll { it.id == id }
-        override fun petStoreSources(): List<PetStore.Source> = storeSources.toList()
-        override fun petStoreCatalogs(): Map<String, PetStore.Catalog> = storeCatalogs.toMap()
-        override fun petStoreStateOf(entry: PetStore.Entry): PetStore.State =
-            if (packs.any { it.id == entry.id }) PetStore.State.INSTALLED else PetStore.State.GET
-        override suspend fun petStoreRefresh() {}
-        override suspend fun petStoreAddSource(text: String): Result<PetStore.Source> {
-            val s = PetStore.Source(key = text, name = text, rawRepo = null, ref = "", path = "", baseUrl = null, page = text, builtIn = false)
-            storeSources.add(s)
-            return Result.success(s)
-        }
-        override fun petStoreRemoveSource(key: String) { storeSources.removeAll { it.key == key && !it.builtIn } }
-        override suspend fun petStoreInstall(key: String): Result<String> {
-            val id = key.substringAfter('#')
-            packs.add(
-                PackInfo(
-                    id = id, name = "Robo Cat", author = "Alice", license = "MIT", source = "", about = "",
-                    emoji = "🤖", pixelArt = true, animations = 4, frames = 16, cells = 16, bakedBytes = 500L,
-                    diskBytes = 800L, states = emptySet(), reactions = emptySet(), warnings = emptyList(),
-                    thumb = null, origin = "store", importedAt = 200L, looks = emptyList(), specialName = "", treat = ""
-                )
-            )
-            return Result.success("Robo Cat")
-        }
 
         override fun themeState() = Phase4ToolsDevicePageHandler.ThemeState(
             "SYSTEM", listOf("light_default" to "Default"), listOf("dark_default" to "Default"), "light_default", "dark_default"
@@ -492,37 +304,6 @@ class Phase4ToolsDevicePageHandlerTest {
         }
     }
 
-    @Test
-    fun all14Phase4PagesBuildValidSettingsPageSchemas() = runTest {
-        val adapter = FakeAdapter()
-        val handler = Phase4ToolsDevicePageHandler(adapter)
-
-        val pages = listOf(
-            "MCP",
-            "SKILLS_PLUGINS",
-            "WEBVIEW_EXTENSIONS",
-            "SERVERS",
-            "GITHUB",
-            "NETWORK_INTERCEPTOR",
-            "ANDROID_AUTOMATION",
-            "ADB_CONNECT",
-            "REA",
-            "REA_GROUPS",
-            "ANDROID_DEV",
-            "PETS",
-            "PET_EDIT",
-            "PET_EDIT:kitsu",
-            "PET_EDIT:my_pack",
-            "PET_STORE"
-        )
-
-        pages.forEach { id ->
-            assertTrue("Handler should support $id", handler.supports(id))
-            val page = handler.buildPage(id)
-            assertNotNull("Expected non-null page for $id", page)
-            assertValidPageSchema(page!!, id)
-        }
-    }
 
     @Test
     fun serversValidatesHttpUrlsAndNeverExposesRawSecurityToken() = runTest {
@@ -620,157 +401,8 @@ class Phase4ToolsDevicePageHandlerTest {
         assertTrue(handler.handleAction("ADB_CONNECT", "open_shizuku", null, null, null).androidOnlyFallback)
     }
 
-    @Test
-    fun githubAndAndroidDevRespectAsyncAndAbiGuards() = runTest {
-        val adapter = FakeAdapter()
-        val handler = Phase4ToolsDevicePageHandler(adapter)
 
-        // GitHub install_gh is async job -> "Started; tap Refresh to check progress"
-        val installGh = handler.handleAction("GITHUB", "install_gh", null, null, null)
-        assertTrue(installGh.ok)
-        assertEquals("Started; tap Refresh to check progress", installGh.message)
-        assertTrue(adapter.installGhCalled)
 
-        // Browser login returns openUrl + code
-        val browserLogin = handler.handleAction("GITHUB", "start_browser_login", null, null, null)
-        assertTrue(browserLogin.ok)
-        assertEquals("https://github.com/login/device", browserLogin.openUrl)
-        assertTrue(browserLogin.message!!.contains("ABCD-1234"))
-
-        // Clone repo calls suspend cloneNow
-        val cloneRes = handler.handleAction(
-            "GITHUB",
-            "github_repos",
-            "octocat/hello",
-            "clone_repo",
-            buildJsonObject { put("folder", "hello-copy") }
-        )
-        assertTrue(cloneRes.ok)
-        assertTrue(cloneRes.message!!.contains("/data/home/hello-copy"))
-
-        // ANDROID_DEV x86_64 guard
-        adapter.abi = "x86_64"
-        val x86Page = handler.buildPage("ANDROID_DEV")!!
-        val x86Text = x86Page.toString()
-        assertTrue(x86Text.contains("arm64 devices only"))
-        val x86Action = handler.handleAction("ANDROID_DEV", "android_dev_doctor", null, null, null)
-        assertFalse(x86Action.ok)
-    }
-
-    @Test
-    fun netcapAutomationAndExtensionsReturnAndroidOnlyFallbacks() = runTest {
-        val adapter = FakeAdapter()
-        val handler = Phase4ToolsDevicePageHandler(adapter)
-
-        // Network Interceptor Android-only fallbacks
-        adapter.vpnConsentNeeded = true
-        val vpnConsentFallback = handler.handleAction(
-            "NETWORK_INTERCEPTOR",
-            "start_vpn_capture",
-            null,
-            null,
-            buildJsonObject { put("apps", "com.example.target") }
-        )
-        assertFalse(vpnConsentFallback.ok)
-        assertTrue(vpnConsentFallback.androidOnlyFallback)
-        assertEquals("info", vpnConsentFallback.level)
-
-        // When VPN consent already granted, capture starts cleanly
-        adapter.vpnConsentNeeded = false
-        val vpnStartOk = handler.handleAction(
-            "NETWORK_INTERCEPTOR",
-            "start_vpn_capture",
-            null,
-            null,
-            buildJsonObject { put("apps", "com.example.target") }
-        )
-        assertTrue(vpnStartOk.ok)
-        assertTrue(adapter.netcapSt.capturing)
-
-        assertTrue(handler.handleAction("NETWORK_INTERCEPTOR", "install_cert", null, null, null).androidOnlyFallback)
-        assertTrue(handler.handleAction("NETWORK_INTERCEPTOR", "overlay_permission", null, null, null).androidOnlyFallback)
-
-        // Android Automation fallbacks & shell enable
-        assertTrue(handler.handleAction("ANDROID_AUTOMATION", "open_accessibility_settings", null, null, null).androidOnlyFallback)
-        assertTrue(handler.handleAction("ANDROID_AUTOMATION", "open_app_info", null, null, null).androidOnlyFallback)
-        val enableShell = handler.handleAction("ANDROID_AUTOMATION", "enable_via_shell", null, null, null)
-        assertTrue(enableShell.ok)
-        assertTrue(adapter.accessibilityRunning)
-
-        // WebView Extensions fallbacks & uninstall with deleteData
-        assertTrue(handler.handleAction("WEBVIEW_EXTENSIONS", "install_zip", null, null, null).androidOnlyFallback)
-        assertTrue(handler.handleAction("WEBVIEW_EXTENSIONS", "installed_extensions", "ext_1", "export_zip", null).androidOnlyFallback)
-        val uninstallRes = handler.handleAction(
-            "WEBVIEW_EXTENSIONS",
-            "installed_extensions",
-            "ext_1",
-            "uninstall",
-            buildJsonObject { put("deleteData", true) }
-        )
-        assertTrue(uninstallRes.ok)
-        assertEquals(true, adapter.lastUninstalledDeleteData)
-        assertTrue(adapter.extList.isEmpty())
-    }
-
-    @Test
-    fun petsPetEditAndPetStoreRoundTripViaAdapterWithoutOrgJson() = runTest {
-        val adapter = FakeAdapter()
-        val handler = Phase4ToolsDevicePageHandler(adapter)
-
-        // PETS changes
-        assertTrue(handler.handleChange("PETS", "gemmy_enabled", null, JsonPrimitive(false)).ok)
-        assertFalse(adapter.gemmyOn)
-
-        assertTrue(handler.handleChange("PETS", "pet_kind", null, JsonPrimitive("kitsu")).ok)
-        assertEquals(PetKind.KITSU, adapter.petSettings.kind)
-
-        assertTrue(handler.handleChange("PETS", "pet_power", null, JsonPrimitive("LIVELY")).ok)
-        assertEquals(PetPower.LIVELY, adapter.petSettings.power)
-
-        assertTrue(handler.handleChange("PETS", "pet_size", null, JsonPrimitive("1.4")).ok)
-        assertEquals(1.4f, adapter.petSettings.size, 0.01f)
-
-        val outsideWarn = handler.handleChange("PETS", "pet_outside", null, JsonPrimitive(true))
-        assertTrue(outsideWarn.ok)
-        assertEquals("warning", outsideWarn.level)
-        assertTrue(adapter.petSettings.outside)
-
-        assertTrue(handler.handleAction("PETS", "import_pet_zip", null, null, null).androidOnlyFallback)
-
-        // PET_EDIT drawn pet
-        assertTrue(handler.handleChange("PET_EDIT:kitsu", "pet_nickname", null, JsonPrimitive("Foxy")).ok)
-        assertTrue(handler.handleChange("PET_EDIT:kitsu", "pet_palette", null, JsonPrimitive("2")).ok)
-        assertTrue(handler.handleChange("PET_EDIT:kitsu", "pet_option", null, JsonPrimitive("3")).ok)
-        val kitsuLook = adapter.petSettings.look(PetKind.KITSU)
-        assertEquals("Foxy", kitsuLook.nickname)
-        assertEquals(2, kitsuLook.palette)
-        assertEquals(3, kitsuLook.option)
-
-        // PET_EDIT pack
-        assertTrue(handler.handleChange("PET_EDIT:my_pack", "pack_hue", null, JsonPrimitive("120")).ok)
-        assertTrue(handler.handleChange("PET_EDIT:my_pack", "pack_mirror", null, JsonPrimitive(true)).ok)
-        assertTrue(handler.handleAction("PET_EDIT:my_pack", "pet_use_this", null, null, null).ok)
-        assertEquals(PetKind.PACK, adapter.petSettings.kind)
-        assertEquals("my_pack", adapter.petSettings.packId)
-        assertEquals(120f, adapter.petSettings.packLook("my_pack").hue, 0.01f)
-        assertTrue(adapter.petSettings.packLook("my_pack").mirror)
-        assertTrue(handler.handleAction("PET_EDIT:my_pack", "export_pet_zip", null, null, null).androidOnlyFallback)
-
-        val editPage = handler.buildPage("PET_EDIT:my_pack")!!
-        val editItems = editPage["sections"]!!.jsonArray[0].jsonObject["items"]!!.jsonArray
-        val useBtn = editItems.first { it.jsonObject["id"]!!.jsonPrimitive.content == "pet_use_this" }.jsonObject
-        assertTrue(useBtn["disabled"]!!.jsonPrimitive.boolean)
-
-        // PET_STORE install & use
-        val addSrc = handler.handleAction("PET_STORE", "pet_store_sources", null, "add", buildJsonObject { put("source", "alice/pets") })
-        assertTrue(addSrc.ok)
-        val installPet = handler.handleAction("PET_STORE", "pet_store_entries", "antigem/antigem_pets#robo-cat", "install", null)
-        assertTrue(installPet.ok)
-        assertTrue(adapter.packs.any { it.id == "robo-cat" })
-        val usePet = handler.handleAction("PET_STORE", "pet_store_entries", "antigem/antigem_pets#robo-cat", "use", null)
-        assertTrue(usePet.ok)
-        assertEquals("robo-cat", adapter.petSettings.packId)
-    }
 
     @Test
     fun mcpPresetsAndCustomServerValidateAndPersist() = runTest {

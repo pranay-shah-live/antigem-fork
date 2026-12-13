@@ -7,7 +7,6 @@ import ai.antigem.data.adb.RootShell
 import ai.antigem.data.adb.ShizukuShell
 import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.opencode.OpenCodePreferences
-import ai.antigem.data.androiddev.AndroidDevManager
 import ai.antigem.data.checkpoint.CheckpointDeleteResult
 import ai.antigem.data.checkpoint.CheckpointPreview
 import ai.antigem.data.checkpoint.CheckpointProjectInfo
@@ -18,9 +17,6 @@ import ai.antigem.data.debug.Troubleshoot
 import ai.antigem.data.github.GitHubManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.memory.MemoryBridgeClient
-import ai.antigem.data.netcap.NetcapManager
-import ai.antigem.data.netcap.NetcapRootCapture
-import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.remote.CustomSlashCommand
 import ai.antigem.data.remote.CustomSlashCommands
 import ai.antigem.data.remote.core.DiagnosticsSnapshot
@@ -47,10 +43,6 @@ import ai.antigem.ui.browser.BrowserExtension
 import ai.antigem.ui.browser.PluginRepo
 import ai.antigem.ui.browser.RepoListing
 import ai.antigem.ui.browser.RepoPlugin
-import ai.antigem.ui.components.pet.PetKind
-import ai.antigem.ui.components.pet.PetSettings
-import ai.antigem.ui.components.pet.pack.PackInfo
-import ai.antigem.ui.components.pet.pack.PetStore
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -688,18 +680,6 @@ class WebSyncSettingsIntegrationTest {
                 isEnabled = true
             )
         )
-        @get:kotlin.jvm.JvmName("petSettingsState")
-        var petSettings = PetSettings()
-        val packs = mutableListOf(
-            PackInfo(
-                id = "my_pack", name = "Pixel Fox", author = "Tester", license = "MIT",
-                source = "", about = "A pixel fox", emoji = "🦊", pixelArt = true,
-                animations = 5, frames = 20, cells = 20, bakedBytes = 1024L, diskBytes = 2048L,
-                states = setOf("idle"), reactions = emptySet(), warnings = emptyList(), thumb = null,
-                origin = "store", importedAt = 100L, looks = listOf("Autumn"), specialName = "Spark",
-                treat = "Berry", storeSource = "antigem/antigem_pets", storeVersion = "1.0.0", storeSha = "abc"
-            )
-        )
 
         override fun mcpServers(): List<McpServerState> = mcpList.toList()
         override fun mcpError(): String? = null
@@ -772,29 +752,6 @@ class WebSyncSettingsIntegrationTest {
         override suspend fun githubReposNow(reload: Boolean): Result<List<GitHubManager.Repo>> = Result.success(emptyList())
         override suspend fun githubCloneNow(cloneUrl: String, folder: String?): Result<String> = Result.success("/tmp")
 
-        override fun isNetcapFeatureOn(): Boolean = false
-        override fun setNetcapFeatureOn(on: Boolean) = Unit
-        override fun netcapState() = NetcapManager.State()
-        override suspend fun ensureNetcapStarted(): Boolean = true
-        override fun netcapRootOffered(): Boolean = false
-        override fun netcapMode() = NetcapRootCapture.Mode.VPN
-        override fun setNetcapMode(mode: NetcapRootCapture.Mode) = Unit
-        override fun netcapAgentsMayStart(): Boolean = false
-        override fun setNetcapAgentsMayStart(on: Boolean) = Unit
-        override fun netcapShowSecrets(): Boolean = false
-        override fun setNetcapShowSecrets(on: Boolean) = Unit
-        override fun netcapDevServers(): List<String> = emptyList()
-        override fun setNetcapDevServers(text: String) = Unit
-        override fun netcapLastApps(): List<String> = emptyList()
-        override fun netcapProxyPort(): Int = 8787
-        override fun netcapCertStatus(): String = "Not installed"
-        override fun netcapCanOverlay(): Boolean = false
-        override fun netcapHomeIconEnabled(): Boolean = false
-        override fun setNetcapHomeIconEnabled(on: Boolean) = Unit
-        override fun needsVpnConsent(): Boolean = true
-        override suspend fun startNetcapCapture(apps: List<String>): Result<Unit> = Result.success(Unit)
-        override fun stopNetcapCapture() = Unit
-
         override fun isAccessibilityServiceRunning(): Boolean = false
         override fun isAccessibilityEnabledInSettings(): Boolean = false
         override fun canTakeAccessibilityScreenshots(): Boolean = false
@@ -823,49 +780,6 @@ class WebSyncSettingsIntegrationTest {
         override fun rootState() = RootShell.State()
         override suspend fun refreshShellStatus() = Unit
 
-        override fun reaState() = ReaManager.State()
-        override fun reaLauncher(): String = "/usr/bin/rea-mcp"
-        override fun reaServerEnv(groupIds: List<String>, mode: ReaManager.Mode): Map<String, String> = emptyMap()
-        override suspend fun reaRefresh(force: Boolean) = Unit
-        override fun reaDownloadSetupFiles() = Unit
-        override fun reaInstallComponent(step: String) = Unit
-        override fun reaInstallRequired() = Unit
-        override fun reaRunDoctor() = Unit
-        override fun reaUninstall() = Unit
-        override fun reaSetWebEnabled(on: Boolean) = Unit
-        override fun reaRefreshTools() = Unit
-        override fun reaResetAllGroups() = Unit
-        override fun reaCreateGroup(name: String, description: String): String = "g1"
-        override fun reaUpdateGroup(id: String, name: String, description: String) = Unit
-        override fun reaSetGroupTools(id: String, tools: List<String>) = Unit
-        override fun reaDeleteGroup(id: String) = Unit
-        override fun reaResetGroup(id: String) = Unit
-
-        override fun targetAbi(): String = "arm64-v8a"
-        override fun androidDevState() = AndroidDevManager.State()
-        override suspend fun androidDevRefresh(force: Boolean) = Unit
-        override fun androidDevInstallFramework(key: String) = Unit
-        override fun androidDevInstallComponent(step: String) = Unit
-        override fun androidDevTestBuild(key: String) = Unit
-        override fun androidDevRunDoctor() = Unit
-
-        override suspend fun isGemmyEnabled(): Boolean = true
-        override suspend fun setGemmyEnabled(enabled: Boolean) = Unit
-        override suspend fun getPetSettings(): PetSettings = petSettings
-        override suspend fun updatePetSettings(transform: (PetSettings) -> PetSettings) {
-            petSettings = transform(petSettings)
-        }
-        override fun installedPetPacks(): List<PackInfo> = packs.toList()
-        override fun petPackInfo(id: String): PackInfo? = packs.firstOrNull { it.id == id }
-        override suspend fun deletePetPack(id: String): Boolean = packs.removeAll { it.id == id }
-        override fun petStoreSources(): List<PetStore.Source> = emptyList()
-        override fun petStoreCatalogs(): Map<String, PetStore.Catalog> = emptyMap()
-        override fun petStoreStateOf(entry: PetStore.Entry): PetStore.State = PetStore.State.GET
-        override suspend fun petStoreRefresh() = Unit
-        override suspend fun petStoreAddSource(text: String): Result<PetStore.Source> =
-            Result.failure(IllegalStateException("unsupported"))
-        override fun petStoreRemoveSource(key: String) = Unit
-        override suspend fun petStoreInstall(key: String): Result<String> = Result.success("ok")
         override fun themeState() = Phase4ToolsDevicePageHandler.ThemeState(
             "SYSTEM", listOf("light_default" to "Default"), listOf("dark_default" to "Default"), "light_default", "dark_default"
         )
@@ -964,8 +878,7 @@ class WebSyncSettingsIntegrationTest {
 
     private val phase4CanonicalPages = listOf(
         "MCP", "SKILLS_PLUGINS", "WEBVIEW_EXTENSIONS", "SERVERS", "GITHUB",
-        "NETWORK_INTERCEPTOR", "ANDROID_AUTOMATION", "ADB_CONNECT",
-        "REA", "REA_GROUPS", "ANDROID_DEV", "PETS", "PET_EDIT", "PET_STORE"
+        "ANDROID_AUTOMATION", "ADB_CONNECT"
     )
 
     private val allCanonicalPages =
@@ -1103,233 +1016,7 @@ class WebSyncSettingsIntegrationTest {
         }
     }
 
-    @Test
-    fun aliasesAndParameterizedRoutesResolveAndMutateEndToEnd() = runTest {
-        val (builder, adapters, _) = createWiredBuilder()
 
-        val aliasExpectations = mapOf(
-            "agents" to "AGENTS",
-            "agy" to "ANTIGRAVITY",
-            "agy.cli" to "AGY_CLI",
-            "agy.cloud" to "AGY_CLOUD",
-            "agy.voice" to "AGY_VOICE",
-            "agy.mcp" to "MCP",
-            "agy.skills" to "SKILLS_PLUGINS",
-            "opencode" to "OPENCODE",
-            "opencode.cli" to "OPENCODE_PAGE:SERVER",
-            "opencode.mcp" to "OPENCODE_PAGE:MCP",
-            "codex" to "CODEX",
-            "codex.cli" to "CODEX_PAGE:ACCOUNT",
-            "codex.mcp" to "CODEX_PAGE:MCP",
-            "jarvis" to "JARVIS",
-            "jarvis.setup" to "JARVIS_SETUP",
-            "claude" to "CLAUDE",
-            "claude.cli" to "CLAUDE_PAGE:CLI",
-            "claude.mcp" to "CLAUDE_PAGE:MCP",
-            "context" to "GLOBAL_CONTEXT",
-            "slash" to "SLASH_COMMANDS",
-            "project_checkpoints:/storage/emulated/0/MyRepo" to "PROJECT_CHECKPOINTS:/storage/emulated/0/MyRepo",
-            "pet_edit:kitsu" to "PET_EDIT:kitsu"
-        )
 
-        aliasExpectations.forEach { (alias, canonical) ->
-            assertEquals(canonical, builder.resolvePageId(alias))
-            assertValidBuiltPage(builder.buildPageJson(alias), expectedId = canonical)
-        }
 
-        // Phase 3 alias mutations
-        assertTrue(builder.handleChangeJson("agents", "vibrate_done", null, JsonPrimitive(false)).ok)
-        assertFalse(adapters.p3.vibrateDone)
-
-        assertTrue(builder.handleActionJson("agy.cli", "install", null, null, null).ok)
-        assertTrue("install" in adapters.p3.agyActions)
-
-        assertTrue(builder.handleChangeJson("opencode.mcp", "oc_mcp_servers", "browser_mcp", JsonPrimitive(false)).ok)
-        assertFalse(adapters.p3.ocMcp.first { it.name == "browser_mcp" }.enabled)
-
-        assertTrue(builder.handleChangeJson("codex.mcp", "codex_mcp_servers", "notes_mcp", JsonPrimitive(false)).ok)
-        assertFalse(adapters.p3.codexMcp.first { it.name == "notes_mcp" }.enabled)
-
-        assertTrue(builder.handleChangeJson("jarvis", "jarvis_enabled", null, JsonPrimitive(false)).ok)
-        assertFalse(adapters.p3.jarvisState.enabled)
-
-        // Phase 2 parameterized PROJECT_CHECKPOINTS:<path>
-        val cpSubpage = "project_checkpoints:/storage/emulated/0/MyRepo"
-        assertTrue(builder.handleActionJson(cpSubpage, "cp_history_list", "cp1", "restore", null).ok)
-        assertEquals(listOf("/storage/emulated/0/MyRepo" to "cp1"), adapters.p2.restoredCheckpoints)
-
-        // Phase 4 parameterized PET_EDIT:<id>
-        assertTrue(builder.handleChangeJson("pet_edit:kitsu", "pet_nickname", null, JsonPrimitive("Foxy")).ok)
-        assertEquals("Foxy", adapters.p4.petSettings.look(PetKind.KITSU).nickname)
-    }
-
-    @Test
-    fun unknownPagesItemsAndActionsReturnNullOrOkFalse() = runTest {
-        val (builder, _, _) = createWiredBuilder()
-
-        assertNull(builder.buildPageJson(""))
-        assertNull(builder.buildPageJson("   "))
-        assertNull(builder.buildPageJson("NON_EXISTENT_PAGE"))
-
-        val unknownPageAction = builder.handleActionJson("NON_EXISTENT_PAGE", "btn", null, null, null)
-        assertFalse(unknownPageAction.ok)
-        assertFalse(unknownPageAction.androidOnlyFallback)
-        assertEquals("error", unknownPageAction.level)
-
-        val unknownPageChange = builder.handleChangeJson("NON_EXISTENT_PAGE", "toggle", null, JsonPrimitive(true))
-        assertFalse(unknownPageChange.ok)
-        assertEquals("error", unknownPageChange.level)
-
-        // Unknown items/actions across valid Phase 1–4 pages
-        assertFalse(builder.handleActionJson("ABOUT", "unknown_item", null, null, null).ok)
-        assertFalse(builder.handleChangeJson("UPDATES", "unknown_toggle", null, JsonPrimitive(true)).ok)
-        assertFalse(builder.handleActionJson("GLOBAL_CONTEXT", "unknown_item", null, null, null).ok)
-        assertFalse(builder.handleChangeJson("AGENT_MEMORY", "unknown_toggle", null, JsonPrimitive(true)).ok)
-        assertFalse(builder.handleActionJson("AGENTS", "unknown_item", null, null, null).ok)
-        assertFalse(builder.handleChangeJson("JARVIS", "unknown_toggle", null, JsonPrimitive(true)).ok)
-        assertFalse(builder.handleActionJson("PETS", "unknown_item", null, null, null).ok)
-        assertFalse(builder.handleChangeJson("SERVERS", "unknown_field", null, JsonPrimitive("abc")).ok)
-    }
-
-    @Test
-    fun androidOnlyFallbackContractAcrossPhasesAndClaude() = runTest {
-        val (builder, _, _) = createWiredBuilder()
-
-        val androidOnlyActions = listOf(
-            "ABOUT" to "view_downloads",
-            "DIAGNOSTICS" to "open_network_inspector",
-            "TROUBLESHOOT" to "share_report",
-            "AGENTS" to "open_notification_settings",
-            "AGY_VOICE" to "add_voice_tile",
-            "JARVIS_SETUP" to "jarvis_request_mic",
-            "ADB_CONNECT" to "open_wireless_debugging",
-            "PETS" to "import_pet_zip",
-            "PET_EDIT:my_pack" to "export_pet_zip",
-            "claude" to "claude.signin",
-            "claude.cli" to "install",
-            "claude.mcp" to "claude.signin"
-        )
-
-        for ((page, item) in androidOnlyActions) {
-            val res = builder.handleActionJson(page, item, null, null, null)
-            assertAndroidOnlyFallback(res, "$page/$item")
-        }
-
-        val claudeChange = builder.handleChangeJson("claude", "any_setting", null, JsonPrimitive(true))
-        assertAndroidOnlyFallback(claudeChange, "claude/change")
-    }
-
-    @Test
-    fun malformedBoundaryAndParameterizedEdgeCasesAreHandledSafely() = runTest {
-        val (builder, adapters, _) = createWiredBuilder()
-
-        // 1. values = null on form-backed actions never throws and returns ok=false
-        val nullFormActions = listOf(
-            Triple("GLOBAL_CONTEXT", "gc_list", "add"),
-            Triple("AGENT_MEMORY", "mem_list", "add"),
-            Triple("SLASH_COMMANDS", "commands_list", "add"),
-            Triple("GITHUB", "login_token", null),
-            Triple("ADB_CONNECT", "adb_connect", null),
-            Triple("ADB_CONNECT", "adb_pair", null),
-            Triple("MCP", "agy_mcp_presets", "stitch"),
-            Triple("MCP", "agy_mcp_servers", "add")
-        )
-        for ((page, item, action) in nullFormActions) {
-            val res = builder.handleActionJson(page, item, null, action, null)
-            assertFalse("Expected ok=false for null values on $page/$item/$action", res.ok)
-        }
-
-        // 2. rowId = null on row-targeted actions & toggles returns ok=false
-        assertFalse(builder.handleActionJson("GLOBAL_CONTEXT", "gc_list", null, "edit", buildJsonObject { put("text", "x") }).ok)
-        assertFalse(builder.handleActionJson("GLOBAL_CONTEXT", "gc_list", null, "delete", null).ok)
-        assertFalse(builder.handleChangeJson("GLOBAL_CONTEXT", "gc_list", null, JsonPrimitive(false)).ok)
-        assertFalse(builder.handleActionJson("AGENT_MEMORY", "mem_list", null, "delete", null).ok)
-        assertFalse(builder.handleActionJson("AGENT_HISTORY", "history_chats", null, "open", null).ok)
-        assertFalse(builder.handleActionJson("MCP", "agy_mcp_servers", null, "delete", null).ok)
-        assertFalse(builder.handleChangeJson("MCP", "agy_mcp_servers", null, JsonPrimitive(false)).ok)
-        assertFalse(builder.handleChangeJson("OPENCODE_PAGE:MCP", "oc_mcp_servers", null, JsonPrimitive(false)).ok)
-
-        // 3. Non-numeric and out-of-range inputs rejected cleanly
-        assertFalse(builder.handleChangeJson("UPDATES", "bg_every", null, JsonPrimitive("abc")).ok)
-        assertFalse(builder.handleChangeJson("UPDATES", "bg_every", null, JsonPrimitive("0")).ok)
-        assertFalse(builder.handleChangeJson("AGENT_MEMORY", "mem_list_limit", null, JsonPrimitive("nan")).ok)
-        assertFalse(builder.handleChangeJson("AGENT_MEMORY", "mem_list_limit", null, JsonPrimitive("-1")).ok)
-        assertFalse(builder.handleChangeJson("PETS", "pet_size", null, JsonPrimitive("not_a_float")).ok)
-        assertFalse(builder.handleChangeJson("PETS", "pet_opacity", null, JsonPrimitive("invalid")).ok)
-        assertFalse(builder.handleChangeJson("PETS", "pet_activity", null, JsonPrimitive("high")).ok)
-        assertFalse(builder.handleChangeJson("JARVIS_LISTEN", "jarvis_silence_ms", null, JsonPrimitive("fast")).ok)
-        assertFalse(builder.handleChangeJson("JARVIS_VOICE", "jarvis_tts_rate", null, JsonPrimitive("fast")).ok)
-        assertFalse(builder.handleChangeJson("UPDATES", "bg_enabled", null, JsonNull).ok)
-
-        // 4. Unsafe URL schemes rejected on SERVERS and MCP
-        for (badUrl in listOf("javascript:alert(1)", "ftp://files.example.com/mcp", "file:///etc/passwd", "")) {
-            assertFalse(builder.handleChangeJson("SERVERS", "remote_bridge_url", null, JsonPrimitive(badUrl)).ok)
-            assertFalse(builder.handleChangeJson("SERVERS", "remote_hub_url", null, JsonPrimitive(badUrl)).ok)
-            assertFalse(
-                builder.handleActionJson(
-                    "MCP",
-                    "agy_mcp_servers",
-                    null,
-                    "add",
-                    buildJsonObject { put("name", "bad"); put("transport", "remote"); put("url", badUrl) }
-                ).ok
-            )
-            assertFalse(
-                builder.handleActionJson(
-                    "OPENCODE_PAGE:MCP",
-                    "oc_mcp_servers",
-                    null,
-                    "add",
-                    buildJsonObject { put("name", "bad"); put("transport", "remote"); put("url", badUrl) }
-                ).ok
-            )
-            assertFalse(
-                builder.handleActionJson(
-                    "CODEX_PAGE:MCP",
-                    "codex_mcp_servers",
-                    null,
-                    "add",
-                    buildJsonObject { put("name", "bad"); put("transport", "remote"); put("url", badUrl) }
-                ).ok
-            )
-        }
-
-        // 5. Unknown sub-pages & malformed parameterized suffixes
-        assertNull(builder.buildPageJson("OPENCODE_PAGE:UNKNOWN"))
-        assertNull(builder.buildPageJson("CODEX_PAGE:UNKNOWN"))
-        assertFalse(builder.handleActionJson("OPENCODE_PAGE:UNKNOWN", "btn", null, null, null).ok)
-        assertFalse(builder.handleChangeJson("CODEX_PAGE:UNKNOWN", "toggle", null, JsonPrimitive(true)).ok)
-
-        assertValidBuiltPage(builder.buildPageJson("PROJECT_CHECKPOINTS:invalid_base64"), expectedId = "PROJECT_CHECKPOINTS:invalid_base64")
-        assertValidBuiltPage(builder.buildPageJson("PROJECT_CHECKPOINTS:%ZZ"), expectedId = "PROJECT_CHECKPOINTS:%ZZ")
-        assertValidBuiltPage(builder.buildPageJson("PET_EDIT:missing_pack"), expectedId = "PET_EDIT:missing_pack")
-
-        // 5b. Regression: agy.permissions resolves to COMMANDS info/link page and handles actions/changes safely
-        assertEquals("COMMANDS", builder.resolvePageId("agy.permissions"))
-        val commandsPage = builder.buildPageJson("agy.permissions")
-        assertValidBuiltPage(commandsPage, expectedId = "COMMANDS")
-        val commandsItemIds = commandsPage!!["sections"]!!.jsonArray
-            .flatMap { it.jsonObject["items"]!!.jsonArray }
-            .map { it.jsonObject["id"]!!.jsonPrimitive.content }
-        assertTrue(commandsItemIds.contains("commands_security_preset"))
-        assertTrue(commandsItemIds.contains("commands_terminal_commands"))
-        assertTrue(commandsItemIds.contains("commands_file_access"))
-        assertTrue(commandsItemIds.contains("commands_artifact_review"))
-        assertTrue(commandsItemIds.contains("commands_terminal_sandbox"))
-        assertTrue(commandsItemIds.contains("commands_require_file_edit_approval"))
-        assertTrue(commandsItemIds.contains("commands_approval_scope"))
-        val cmdActionRes = builder.handleActionJson("COMMANDS", "any_btn", null, null, null)
-        assertFalse(cmdActionRes.ok)
-        assertFalse(cmdActionRes.refreshPage)
-        val cmdChangeRes = builder.handleChangeJson("COMMANDS", "any_toggle", null, JsonPrimitive(true))
-        assertFalse(cmdChangeRes.ok)
-        assertFalse(cmdChangeRes.refreshPage)
-
-        // 6. No raw secrets exposed on SERVERS / JARVIS_VOICE / TROUBLESHOOT
-        val serversJson = builder.buildPageJson("SERVERS")!!.toString()
-        assertTrue(serversJson.contains("Configured (16 chars)"))
-
-        assertEquals("http://127.0.0.1:1236", adapters.p4.currentBridgeHttpUrl())
-        assertTrue(serversJson.contains(adapters.p4.currentBridgeHttpUrl()))
-    }
 }

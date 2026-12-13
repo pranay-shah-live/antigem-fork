@@ -56,16 +56,14 @@ It's an exception to the "logic in the bridge" rule, for the same reason `androi
 4. **What happens to apps when it stops.** Proposal: they're closed with the display (`DESTROY_CONTENT_ON_REMOVAL`), not
    moved to the user's screen, so nothing pops up in front of the user. The app's process stays cached like after
    swiping it away from recents.
-5. **Private Space guard.** Proposal: unchanged. While the Private Space page is open, every screen tool is refused,
-   also for the virtual screen.
-6. **Visibility.** Proposal: an ongoing notification while the virtual screen exists ("AI is using a virtual screen")
+5. **Visibility.** Proposal: an ongoing notification while the virtual screen exists ("AI is using a virtual screen")
    with Watch and Stop buttons, so a hidden screen is never secret.
 
 ## Status
 
 - 2026-12-04: plan written.
 - 2026-12-04: built (Phases 1–4; Phase 5 = Android 11–13 emulators not done) and tested on the phone (OnePlus, Android 16,
-  `ai.antidev`) in **Root** mode. Decisions 1–6 taken as proposed.
+  `ai.antidev`) in **Root** mode. Decisions 1–5 taken as proposed.
 
 ### Phase 0 results (Android 16, scrcpy + adb)
 

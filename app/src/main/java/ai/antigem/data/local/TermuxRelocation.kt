@@ -26,11 +26,11 @@ object TermuxRelocation {
     const val TERMUX_PACKAGE = "com.termux"
 
     /**
-     * The release app's package name. A rootfs or backup made by it holds /data/data/ai.antigem paths instead of
-     * com.termux ones; a debug install (ai.antidev) rewrites those paths too ([relocateTree] with releasePaths).
+     * Package names this app's rootfs, bootstrap or backup may hold paths for: the fork release (antigem.ai), the
+     * Lite app (antigem.lt), upstream (ai.antigem) and debug installs (ai.antidev). All have the length of
+     * com.termux, so [relocateTree] with releasePaths rewrites them to this app's package.
      */
-    private const val RELEASE_PACKAGE = "antigem.ai"
-    private const val UPSTREAM_RELEASE_PACKAGE = "ai.antigem"
+    private val RELEASE_PACKAGES = listOf("antigem.ai", "antigem.lt", "ai.antigem", "ai.antidev")
 
     /** Zip-based files keep CRCs and dex files a checksum: rewriting bytes in them would corrupt them, so they are skipped. */
     private val SKIPPED_EXTENSIONS = setOf("apk", "jar", "zip", "aar", "whl", "dex", "jmod")
@@ -64,9 +64,9 @@ object TermuxRelocation {
     /**
      * Rewrites every file and symlink under [root]. With [pathsOnly], only a "com.termux" right after a "/" is rewritten
      * (/data/data/com.termux/…, /data/user/0/com.termux/…), for folders of the user's own files.
-     * With [releasePaths], when [newPackage] isn't the release one, an "ai.antigem" right after a "/" is rewritten too, in
-     * the same pass (a rootfs or backup made by the release app, installed in debug). Only paths: Java names
-     * (ai.antigem.app.TermuxService, ...) stay.
+     * With [releasePaths], a path of another known release package ([RELEASE_PACKAGES], e.g. antigem.ai or upstream
+     * ai.antigem) right after a "/" is rewritten too (a rootfs or backup made by another install). Only paths: Java
+     * names (ai.antigem.app.TermuxService, ...) stay.
      */
     fun relocateTree(
         root: File,
@@ -78,7 +78,7 @@ object TermuxRelocation {
         val old = TERMUX_PACKAGE.toByteArray(Charsets.US_ASCII)
         val new = newPackage.toByteArray(Charsets.US_ASCII)
         require(old.size == new.size) { "$newPackage must have the length of $TERMUX_PACKAGE" }
-        val release = if (releasePaths && newPackage != UPSTREAM_RELEASE_PACKAGE) UPSTREAM_RELEASE_PACKAGE.toByteArray(Charsets.US_ASCII) else null
+        val releases = releasePatterns(newPackage, releasePaths)
         val stats = Stats()
         if (!root.exists()) return stats
         val dirs = ArrayDeque<File>().apply { add(root) }
@@ -90,11 +90,11 @@ object TermuxRelocation {
             for (f in children) {
                 val mode = try { Os.lstat(f.absolutePath).st_mode } catch (_: Exception) { continue }
                 when {
-                    OsConstants.S_ISLNK(mode) -> if (relink(f, newPackage, pathsOnly, release != null)) stats.links++
+                    OsConstants.S_ISLNK(mode) -> if (relink(f, newPackage, pathsOnly, releases)) stats.links++
                     OsConstants.S_ISDIR(mode) -> dirs.add(f)
                     OsConstants.S_ISREG(mode) -> {
                         stats.files++
-                        if (patchFile(f, mode, old, new, pathsOnly, release)) stats.patchedFiles++
+                        if (patchFile(f, mode, old, new, pathsOnly, releases)) stats.patchedFiles++
                         if (stats.files % 500 == 0) onProgress?.invoke(stats.files)
                     }
                 }
@@ -103,10 +103,10 @@ object TermuxRelocation {
         return stats
     }
 
-    private fun relink(link: File, newPackage: String, pathsOnly: Boolean, releasePaths: Boolean): Boolean {
+    private fun relink(link: File, newPackage: String, pathsOnly: Boolean, releases: List<ByteArray>): Boolean {
         val target = try { Os.readlink(link.absolutePath) } catch (_: Exception) { return false }
-        if (!target.contains(TERMUX_PACKAGE) && !(releasePaths && target.contains(UPSTREAM_RELEASE_PACKAGE))) return false
-        val newTarget = String(rewrite(target.toByteArray(Charsets.UTF_8), newPackage, pathsOnly, releasePaths), Charsets.UTF_8)
+        if (!target.contains(TERMUX_PACKAGE) && releases.none { target.contains(String(it, Charsets.US_ASCII)) }) return false
+        val newTarget = String(rewrite(target.toByteArray(Charsets.UTF_8), newPackage, pathsOnly, releases), Charsets.UTF_8)
         if (newTarget == target) return false
         return try {
             link.delete()
@@ -118,10 +118,12 @@ object TermuxRelocation {
         }
     }
 
-    private fun patchFile(file: File, mode: Int, old: ByteArray, new: ByteArray, pathsOnly: Boolean, release: ByteArray?): Boolean {
+    private fun patchFile(file: File, mode: Int, old: ByteArray, new: ByteArray, pathsOnly: Boolean, releases: List<ByteArray>): Boolean {
         if (file.extension.lowercase() in SKIPPED_EXTENSIONS) return false
         return try {
-            val offsets = findAll(file, old, pathsOnly, release)
+            // one pass per known release package, merged: files are small enough that this stays cheap
+            val offsets = (findAll(file, old, pathsOnly) +
+                releases.flatMap { findAll(file, old, pathsOnly, it) }).distinct().sorted()
             if (offsets.isEmpty()) return false
             val perms = mode and 0xFFF
             val ownerWritable = (perms and 0x80) != 0 // S_IWUSR
@@ -145,13 +147,12 @@ object TermuxRelocation {
 
     /**
      * [bytes] with every "com.termux" replaced by [newPackage], except those followed by a [KEPT_SUFFIXES] entry and,
-     * with [pathsOnly], those not right after a "/". With [releasePaths] (and [newPackage] not the release one), every
-     * "ai.antigem" right after a "/" too.
+     * with [pathsOnly], those not right after a "/". [releases] (other known app packages) are rewritten after a "/"
+     * too.
      */
-    internal fun rewrite(bytes: ByteArray, newPackage: String, pathsOnly: Boolean = false, releasePaths: Boolean = false): ByteArray {
+    internal fun rewrite(bytes: ByteArray, newPackage: String, pathsOnly: Boolean = false, releases: List<ByteArray> = emptyList()): ByteArray {
         val old = TERMUX_PACKAGE.toByteArray(Charsets.US_ASCII)
         val new = newPackage.toByteArray(Charsets.US_ASCII)
-        val release = if (releasePaths && newPackage != UPSTREAM_RELEASE_PACKAGE) UPSTREAM_RELEASE_PACKAGE.toByteArray(Charsets.US_ASCII) else null
         val out = bytes.copyOf()
         var i = 0
         while (i <= out.size - old.size) {
@@ -159,13 +160,21 @@ object TermuxRelocation {
                 val inPath = !pathsOnly || (i > 0 && out[i - 1] == SLASH)
                 if (inPath && !keptAt(out, i + old.size, out.size)) System.arraycopy(new, 0, out, i, new.size)
                 i += old.size
-            } else if (release != null && matchesAt(out, i, release)) {
-                if (i > 0 && out[i - 1] == SLASH) System.arraycopy(new, 0, out, i, new.size)
-                i += release.size
-            } else i++
+            } else {
+                val release = releases.firstOrNull { matchesAt(out, i, it) }
+                if (release != null) {
+                    if (i > 0 && out[i - 1] == SLASH) System.arraycopy(new, 0, out, i, new.size)
+                    i += release.size
+                } else i++
+            }
         }
         return out
     }
+
+    /** The release package names to rewrite, as bytes, for [newPackage] (none when [enabled] is false). */
+    private fun releasePatterns(newPackage: String, enabled: Boolean): List<ByteArray> =
+        if (!enabled) emptyList()
+        else RELEASE_PACKAGES.filter { it != newPackage }.map { it.toByteArray(Charsets.US_ASCII) }
 
     private fun matchesAt(buf: ByteArray, at: Int, pattern: ByteArray): Boolean {
         for (k in pattern.indices) if (buf[at + k] != pattern[k]) return false

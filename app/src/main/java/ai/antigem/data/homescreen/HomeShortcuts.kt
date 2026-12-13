@@ -69,7 +69,7 @@ object HomeShortcuts {
      */
     /** A script's shortcut id: the same for its home-screen icon and its entry in the app icon's menu. */
     fun scriptShortcutId(script: HomeScripts.Script): String =
-        SCRIPT_PREFIX + (if (script.chroot) "chroot:" else "") + script.path
+        SCRIPT_PREFIX + script.path
 
     /** The icon picked in AntiGem's icon dialog, else ~/.shortcuts/icons/<name>.png, else the terminal / task glyph. */
     private suspend fun scriptIcon(context: Context, script: HomeScripts.Script, withPicked: Boolean = true): IconCompat {
@@ -89,7 +89,7 @@ object HomeShortcuts {
             .setShortLabel(script.name.substringBeforeLast('.').ifBlank { script.name }.take(24))
             .setLongLabel(script.label.take(40))
             .setIcon(icon)
-            .setIntent(HomeLinks.intent(context, HomeLinks.Target.Script(script.path, script.background, script.chroot)))
+            .setIntent(HomeLinks.intent(context, HomeLinks.Target.Script(script.path, script.background)))
             .apply { if (rank != null) setRank(rank) }
             .build()
     }
@@ -229,7 +229,7 @@ object HomeShortcuts {
         if (Build.VERSION.SDK_INT < 25) return
         val app = context.applicationContext
         val listing = HomeScripts.listing(app)
-        // the Ubuntu chroot's list not read (or not readable) yet: leave the menu as it is
+        // the list not read (or not readable) yet: leave the menu as it is
         if (!listing.read || listing.error != null) return
         val chosen = HomePrefs.menuScripts.value
         runCatching {

@@ -63,21 +63,21 @@ import androidx.compose.ui.semantics.contentDescription
 /** The built-in templates (docs/teams/08-ui.md § Creating): (title, description, plan). Souls are the editor's role texts. */
 private fun templates(): List<Triple<String, String, TeamPlan>> {
     val e = L.teams.memberEditor
-    fun m(name: String, role: String, soul: String, pet: String, color: Int) =
-        PlanMember(name = name, role = role, soul = soul, look = MemberLook(pet = pet, colorSet = color))
+    fun m(name: String, role: String, soul: String, color: Int) =
+        PlanMember(name = name, role = role, soul = soul, look = MemberLook(colorSet = color))
     return listOf(
         Triple(L.teams.planUi.devSquad, L.teams.planUi.buildsAndShipsFeaturesALead, TeamPlan(
             teams = listOf(PlanTeam(L.teams.planUi.devSquad, L.teams.planUi.buildsAndShipsFeaturesALead, "Maya", listOf("Maya", "Theo", "Nina", "Tess"))),
-            members = listOf(m("Maya", e.lead, e.youLeadTheTeamYouSplit, "GEMMY", 1), m("Theo", L.teams.planUi.backendDeveloper, e.youWriteCleanWorkingCodeAnd, "GEMMY", 2),
-                m("Nina", L.teams.planUi.frontendDeveloper, e.youWriteCleanWorkingCodeAnd, "GEMMY", 3), m("Tess", e.tester, e.youFindBugsYouTryEdge, "GEMMY", 4)))),
+            members = listOf(m("Maya", e.lead, e.youLeadTheTeamYouSplit, 1), m("Theo", L.teams.planUi.backendDeveloper, e.youWriteCleanWorkingCodeAnd, 2),
+                m("Nina", L.teams.planUi.frontendDeveloper, e.youWriteCleanWorkingCodeAnd, 3), m("Tess", e.tester, e.youFindBugsYouTryEdge, 4)))),
         Triple(L.teams.planUi.researchDesk, L.teams.planUi.findsAndComparesFactsAndWrites, TeamPlan(
             teams = listOf(PlanTeam(L.teams.planUi.researchDesk, L.teams.planUi.findsAndComparesFactsAndWrites, "Iris", listOf("Iris", "Omar", "Lena", "Paul"))),
-            members = listOf(m("Iris", L.teams.planUi.leadResearcher, e.youLeadTheTeamYouSplit + " " + e.youFindFactsAndCompareOptions, "GEMMY", 1),
-                m("Omar", e.researcher, e.youFindFactsAndCompareOptions, "GEMMY", 2), m("Lena", e.researcher, e.youFindFactsAndCompareOptions, "GEMMY", 3),
-                m("Paul", e.writer, e.youWriteClearFriendlyTextFor, "GEMMY", 4)))),
+            members = listOf(m("Iris", L.teams.planUi.leadResearcher, e.youLeadTheTeamYouSplit + " " + e.youFindFactsAndCompareOptions, 1),
+                m("Omar", e.researcher, e.youFindFactsAndCompareOptions, 2), m("Lena", e.researcher, e.youFindFactsAndCompareOptions, 3),
+                m("Paul", e.writer, e.youWriteClearFriendlyTextFor, 4)))),
         Triple(L.teams.planUi.reviewPair, L.teams.planUi.oneBuildsOneReviewsStrictly, TeamPlan(
             teams = listOf(PlanTeam(L.teams.planUi.reviewPair, L.teams.planUi.oneBuildsOneReviewsStrictly, "Ben", listOf("Ben", "Vera"))),
-            members = listOf(m("Ben", L.teams.planUi.builder, e.youWriteCleanWorkingCodeAnd, "GEMMY", 2), m("Vera", e.reviewer, e.youReviewWorkCarefullyCorrectnessFirst, "GEMMY", 5))))
+            members = listOf(m("Ben", L.teams.planUi.builder, e.youWriteCleanWorkingCodeAnd, 2), m("Vera", e.reviewer, e.youReviewWorkCarefullyCorrectnessFirst, 5))))
     )
 }
 
@@ -90,7 +90,7 @@ private fun templates(): List<Triple<String, String, TeamPlan>> {
 @Composable
 fun TeamPlanPage(vm: ChatViewModel, imported: TeamPlan?, onBack: () -> Unit, onCreated: (memberId: String?) -> Unit) {
     val enabled by vm.enabledAgents.collectAsState()
-    val agents = AgentKind.entries.filter { it != AgentKind.LOCAL && it in enabled }
+    val agents = AgentKind.entries.filter { it in enabled }
     val fallback = vm.newChatAgent.value.takeIf { it in agents } ?: agents.firstOrNull() ?: AgentKind.CLAUDE
     val choices = remember { if (imported == null) templates() else emptyList() }
     var which by remember { mutableStateOf(0) }

@@ -6,7 +6,7 @@ import android.provider.DocumentsContract
 
 /**
  * File paths for what the system picker returns: folders and files on the phone's own storage and SD cards. Scripts
- * (backups) and the chroot get these paths; other providers (cloud drives, other apps) have no path and give null.
+ * (backups) get these paths; other providers (cloud drives, other apps) have no path and give null.
  */
 object StoragePaths {
     private const val EXTERNAL = "com.android.externalstorage.documents"
