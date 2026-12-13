@@ -1,7 +1,7 @@
 # Antigem Lite
 
 Antigem Lite is a separate, smaller Antigem app that installs beside the full
-one. This branch (`backup`) builds only Lite.
+one. This branch (`antigem-lite`) builds only Lite.
 
 ## Identity
 
