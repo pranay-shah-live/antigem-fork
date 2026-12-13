@@ -50,6 +50,8 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.BridgeInfo
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
 
@@ -77,7 +79,9 @@ fun BridgeVersionDialog() {
         else -> L.agents.bridgeUi.theIdeBridgeWhereIsVersion2(where, b, BridgeInfo.appVersion)
     }
     AlertDialog(
+        // only its buttons (or Back) close it: a tap outside does not
         onDismissRequest = { BridgeInfo.snooze(b) },
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
         title = { Text(L.agents.bridgeUi.updateTheIdeBridge, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.semantics { heading() }) },
         text = { Text(text, fontSize = 13.sp, lineHeight = 18.sp) },
         confirmButton = {
@@ -95,7 +99,7 @@ fun BridgeVersionDialog() {
 
 /**
  * Asks to update agy when the installed one is older than [BridgeInfo.AGY_MIN_VERSION]: shown in an Antigravity chat a
- * few seconds after the hub answers. Update opens Account & CLI ([onOpenUpdate], its Check for updates); "No" is
+ * few seconds after the hub answers, once the first setup and the start-up notices are done ([StartupGate]). Update starts the update (as Check for updates does) and opens Account & CLI ([onOpenUpdate]), which shows it running; "No" is
  * remembered for this minimum version; Back hides it until the app is opened again (a tap outside does nothing). Costs nothing until
  * then: the version is asked once, only when not known yet.
  */
@@ -113,8 +117,12 @@ fun AgyUpdateDialog(hubOnline: Boolean, onOpenUpdate: () -> Unit) {
         if (BridgeInfo.agyCli.value == null) BridgeInfo.refreshAgyCli()
         due = true
     }
+    // never during the first setup or over a start-up notice: it waits until the app is quiet
+    val quiet by ai.antigem.ui.onboarding.StartupGate.quiet.collectAsState()
+    // nor together with the one-time menu tip right after the setup
+    val menuTip by ai.antigem.ui.onboarding.FirstSetup.menuTip.collectAsState()
     val c = cli
-    if (!due || snoozed || !BridgeInfo.isAgyOutdated(c) || c == null) return
+    if (!due || !quiet || menuTip || snoozed || !BridgeInfo.isAgyOutdated(c) || c == null) return
 
     val where = if (AuthPreferences.currentRemoteMode) L.agents.bridgeUi.onYourServer else L.agents.bridgeUi.onThisPhone
     AlertDialog(
@@ -132,6 +140,8 @@ fun AgyUpdateDialog(hubOnline: Boolean, onOpenUpdate: () -> Unit) {
         confirmButton = {
             Button(onClick = {
                 BridgeInfo.snoozeAgyUpdate()
+                // the update starts right away (Account & CLI's Check for updates); that page then shows it running
+                if (BridgeInfo.job.value?.running != true) BridgeInfo.updateAgy(context)
                 onOpenUpdate()
             }) { Text(L.common.update) }
         },
@@ -167,7 +177,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.searchableSetting(SettingsSection.AGY_CLI, L.agents.bridgeUi.antigravityCliAgy, keywords = "install update version").fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +276,7 @@ fun AgyAccountCard(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.searchableSetting(SettingsSection.AGY_CLI, L.common.account, keywords = "google sign in out login antigravity").fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(L.common.account, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.semantics { heading() })
@@ -314,4 +324,26 @@ fun AgyAccountCard(
             }
         }
     }
+}
+
+/** Settings > Antigravity > Account & CLI: uninstall agy (and optionally delete ~/.gemini). */
+@Composable
+fun AgyUninstallCard(modifier: Modifier = Modifier) {
+    val cli by BridgeInfo.agyCli.collectAsState()
+    val job by BridgeInfo.job.collectAsState()
+    if (cli?.installed != true) return
+    val running = job?.running == true
+    AgentUninstallCard(
+        agentName = L.common.antigravity,
+        jobRunning = running,
+        uninstalling = running && job?.kind == "uninstall",
+        loadInfo = { BridgeInfo.agyUninstallInfo() },
+        onConfirmUninstall = { deleteData -> BridgeInfo.uninstallAgy(deleteData) },
+        useSurfaceStyle = true,
+        modifier = modifier.searchableSetting(
+            SettingsSection.AGY_CLI,
+            L.agents.bridgeUi.uninstallAntigravityCli,
+            keywords = "uninstall remove delete free storage"
+        )
+    )
 }

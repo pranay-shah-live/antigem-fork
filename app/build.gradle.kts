@@ -150,12 +150,13 @@ val netcapArch = if (isX86) "amd64" else "arm64"
 val netcapAsset = (netcapPin["assets"] as? Map<*, *>)?.get(netcapArch) as? Map<*, *>
 val netcapSha256 = netcapAsset?.get("sha256") as? String
 val netcapSize = (netcapAsset?.get("size") as? Number)?.toLong() ?: 0L
-val netcapUrl = "https://github.com/Santoshkurmi/antigem/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
+val netcapUrl = "https://github.com/antigem/antigem/releases/download/netcap-v$netcapVersion/netcap-$netcapVersion-android-$netcapArch.xz"
 
 android {
     namespace = "ai.antigem"
     compileSdk = 37
     compileSdkMinor = 1
+    ndkVersion = libs.versions.androidNdk.get()
     defaultConfig {
         applicationId = "antigem.ai"
         minSdk = 24
@@ -176,6 +177,16 @@ android {
         buildConfigField("long", "NETCAP_SIZE", "${netcapSize}L")
         // a beta build (version.json's beta is newer than its stable release): its updater follows the betas too
         buildConfigField("boolean", "IS_BETA", "$isBetaBuild")
+        // the version.json the updater reads follows this build's branch: merge-test builds read merge-test,
+        // standalone builds read standalone (so the debug and release tracks never cross-update).
+        // GITHUB_REF_NAME is set by GitHub Actions on every CI run; reading it is configuration-cache safe
+        // (no external process), unlike ProcessBuilder/git which Gradle's configuration cache rejects.
+        val updateVersionUrl = when (System.getenv("GITHUB_REF_NAME")) {
+            "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
+            "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+            else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
+        }
+        buildConfigField("String", "UPDATE_VERSION_URL", "\"$updateVersionUrl\"")
     }
 
     // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
@@ -211,10 +222,10 @@ android {
             // The fork ships this variant, so it must not be a debuggable build: a debuggable app is never
             // AOT-compiled at install and runs Compose with its debug overhead (measured ~21% janky frames,
             // 150 ms frames). Minification stays off, only the debug flag and its runtime cost are removed.
-            isDebuggable = false
+            isDebuggable = true
             buildConfigField("int", "BRIDGE_PORT", "1238")
             buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8768")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
             // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
@@ -305,7 +316,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.service)
   implementation(libs.androidx.activity.compose)
   implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
-  implementation("androidx.work:work-runtime-ktx:2.10.0")
+  implementation("androidx.work:work-runtime-ktx:2.10.5")
   // Home-screen widgets (chats, quick actions, one chat, scripts): Compose-style code drawn as RemoteViews
   implementation("androidx.glance:glance-appwidget:1.2.0")
   implementation("androidx.glance:glance-material3:1.2.0")
@@ -331,7 +342,6 @@ dependencies {
   implementation(libs.androidx.webkit)
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.datastore.preferences)
-  implementation("com.telemetrydeck:kotlin-sdk:6.0.1")
 
   // Image Loading (Coil for Markdown Images and IDE Asset Viewer)
   implementation("io.coil-kt:coil-compose:2.7.0")
@@ -370,7 +380,7 @@ dependencies {
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
   // Termux Terminal Emulator with Native PTY Support (Terminal View is compiled from source)
-  implementation("com.github.termux.termux-app:terminal-emulator:v0.118.1")
+  implementation(project(":termux-terminal-emulator"))
   implementation("com.google.guava:listenablefuture:1.0")
 
   // Local tests: jUnit, coroutines, Android runner
@@ -517,9 +527,11 @@ tasks.named("preBuild") {
 
 
 // Bundle built-in extensions. The app-owned runtime lives in src/main/assets/browser-runtime.
+// google-flow is no longer shipped: phones that already have it keep their copy (copyAssets never deletes), new
+// installs don't get it. Its source stays in extensions/ for the runtime tests.
 val bundleBrowserExtensions by tasks.registering(Sync::class) {
     from(rootProject.file("extensions")) {
-        exclude("**/test/**", "**/node_modules/**", "**/.storage/**", "**/.antigem-state/**")
+        exclude("**/test/**", "**/node_modules/**", "**/.storage/**", "**/.antigem-state/**", "google-flow/**")
     }
     into(layout.buildDirectory.dir("generated/browserExtensionAssets/browser-extensions"))
 }
@@ -833,6 +845,148 @@ val generateStrings = tasks.register<GenerateStringsTask>("generateStrings") {
     outputDir.set(layout.buildDirectory.dir("generated/i18n/kotlin"))
 }
 
+/**
+ * Settings search: reads every `searchableSetting(…)` / `SearchableSetting(…)` call in the app's sources (the rows of the Settings
+ * pages, see ui/settings/search/SettingsSearchApi.kt) and writes GeneratedSettingsIndex: each row's page, title and
+ * hint (as the L texts, so search follows the app's language), keywords, sub-page and Jarvis key. The arguments must be
+ * plain (SettingsSection.X, L.a.b.c, string literals): anything else stops the build with the file and line.
+ */
+abstract class GenerateSettingsIndexTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sources: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    private class Row(val id: String, val section: String, val title: String, val hint: String?, val keywords: String, val page: String?, val jarvis: String?)
+
+    private fun kotlinString(s: String) = "\"" + s
+        .replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$")
+        .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+
+    /** The arguments of the call whose "(" is just before [from], split at its own commas; null when it never closes. */
+    private fun splitArgs(t: String, from: Int): List<String>? {
+        val args = ArrayList<String>()
+        var depth = 0
+        var i = from
+        var argStart = from
+        while (i < t.length) {
+            val c = t[i]
+            when {
+                c == '"' -> {
+                    i++
+                    while (i < t.length && t[i] != '"') { if (t[i] == '\\') i++; i++ }
+                }
+                c == '\'' -> {
+                    i++
+                    while (i < t.length && t[i] != '\'') { if (t[i] == '\\') i++; i++ }
+                }
+                c == '/' && i + 1 < t.length && t[i + 1] == '/' -> { while (i < t.length && t[i] != '\n') i++ }
+                c == '(' || c == '[' || c == '{' -> depth++
+                c == ')' || c == ']' || c == '}' -> {
+                    if (depth == 0) {
+                        val last = t.substring(argStart, i).trim()
+                        if (last.isNotEmpty()) args += last
+                        return args
+                    }
+                    depth--
+                }
+                c == ',' && depth == 0 -> { args += t.substring(argStart, i).trim(); argStart = i + 1 }
+            }
+            i++
+        }
+        return null
+    }
+
+    @TaskAction
+    fun generate() {
+        val start = Regex("""(?<![\w$])(searchableSetting|SearchableSetting)\s*\(""")
+        val sectionRe = Regex("""^(?:[\w.]*\.)?SettingsSection\.([A-Z][A-Z0-9_]*)$""")
+        val textRe = Regex("""^L(\.[A-Za-z_][A-Za-z0-9_]*)+$""")
+        val literalRe = Regex("""^"((?:[^"\\$]|\\.)*)"$""")
+        val names = listOf("section", "title", "hint", "keywords", "page", "jarvis")
+        val rows = LinkedHashMap<String, Row>()
+        sources.files.filter { it.isFile && it.name.endsWith(".kt") && it.name != "SettingsSearchApi.kt" }.sortedBy { it.path }.forEach { f ->
+            val text = f.readText()
+            if (!text.contains("earchableSetting")) return@forEach
+            for (m in start.findAll(text)) {
+                val lineStart = text.lastIndexOf('\n', m.range.first) + 1
+                val before = text.substring(lineStart, m.range.first).trimStart()
+                // not calls: definitions and comments
+                if (before.startsWith("//") || before.startsWith("*") || before.startsWith("/*") || Regex("""\bfun\b""").containsMatchIn(before)) continue
+                val line = text.substring(0, m.range.first).count { it == '\n' } + 1
+                val where = "src/main/java/${f.path.substringAfter("/src/main/java/")}:$line"
+                fun fail(msg: String): Nothing = throw GradleException("Settings search index, $where: $msg")
+                val args = splitArgs(text, m.range.last + 1) ?: fail("the call never closes")
+                val values = HashMap<String, String>()
+                var pos = 0
+                for (a in args) {
+                    val named = Regex("""^([a-zA-Z]+)\s*=(?!=)\s*(.+)$""", RegexOption.DOT_MATCHES_ALL).find(a)
+                    if (named != null && named.groupValues[1] in names) values[named.groupValues[1]] = named.groupValues[2].trim()
+                    else if (named != null && named.groupValues[1] == "content") continue
+                    else if (a.startsWith("{")) continue // a trailing content lambda written inside the parentheses
+                    else { if (pos >= 4) fail("too many arguments"); values[names[pos++]] = a }
+                }
+                val section = values["section"]?.let { sectionRe.find(it)?.groupValues?.get(1) }
+                    ?: fail("the first argument must be SettingsSection.X (found: ${values["section"]})")
+                val title = values["title"]?.takeIf { textRe.matches(it) }
+                    ?: fail("the title must be an L text like L.settings.x.y (found: ${values["title"]})")
+                val hint = values["hint"]?.let { if (it == "null") null else it.takeIf { h -> textRe.matches(h) } ?: fail("hint must be an L text (found: $it)") }
+                fun literal(name: String): String? = values[name]?.let {
+                    if (it == "null") null else literalRe.find(it)?.groupValues?.get(1)?.replace("\\\"", "\"")?.replace("\\\\", "\\")
+                        ?: fail("$name must be a plain string literal (found: $it)")
+                }
+                val keywords = literal("keywords").orEmpty().replace('\t', ' ').replace('\n', ' ')
+                val page = literal("page")
+                val jarvis = literal("jarvis")
+                val id = section + (page?.let { ":$it" } ?: "") + "/" + title.removePrefix("L.")
+                rows.putIfAbsent(id, Row(id, section, title, hint, keywords, page, jarvis))
+            }
+        }
+
+        val list = rows.values.toList()
+        val out = StringBuilder()
+        out.append("package ai.antigem.ui.settings.search\n\n")
+        out.append("import ai.antigem.i18n.L\nimport ai.antigem.ui.settings.SettingsSection\n\n")
+        out.append("/** Written by the generateSettingsIndex build task from the searchableSetting(…) / SearchableSetting(…) calls. Don't edit. */\n")
+        out.append("internal object GeneratedSettingsIndex {\n")
+        out.append("    const val COUNT = ${list.size}\n\n")
+        // id, page, keywords, Jarvis key: tab-separated lines, in string constants of a safe size
+        val data = list.joinToString("\n") { r -> listOf(r.id, r.page.orEmpty(), r.keywords, r.jarvis.orEmpty()).joinToString("\t") }
+        val chunks = data.chunked(16000).ifEmpty { listOf("") }
+        chunks.forEachIndexed { i, c -> out.append("    private const val D$i = ${kotlinString(c)}\n") }
+        out.append("\n    /** One line per row: id, page, keywords, Jarvis key (tab-separated, empty = none). */\n")
+        out.append("    val DATA: String get() = ${chunks.indices.joinToString(" + ") { "D$it" }}\n")
+        // big `when`s split into functions of 400 branches (a method's code has a size limit)
+        fun whenFun(name: String, type: String, default: String, value: (Row) -> String) {
+            val parts = list.indices.chunked(400)
+            out.append("\n    fun $name(i: Int): $type = when (i / 400) {\n")
+            parts.forEachIndexed { p, _ -> out.append("        $p -> ${name}$p(i)\n") }
+            out.append("        else -> $default\n    }\n")
+            parts.forEachIndexed { p, idx ->
+                out.append("\n    private fun ${name}$p(i: Int): $type = when (i) {\n")
+                idx.forEach { i -> out.append("        $i -> ${value(list[i])}\n") }
+                out.append("        else -> $default\n    }\n")
+            }
+        }
+        whenFun("section", "SettingsSection", "SettingsSection.MAIN") { "SettingsSection.${it.section}" }
+        whenFun("title", "String", "\"\"") { it.title }
+        whenFun("hint", "String?", "null") { it.hint ?: "null" }
+        out.append("}\n")
+
+        val dir = outputDir.get().asFile.resolve("ai/antigem/ui/settings/search")
+        dir.mkdirs()
+        dir.resolve("GeneratedSettingsIndex.kt").writeText(out.toString())
+        logger.info("Settings search index: ${list.size} rows")
+    }
+}
+
+val generateSettingsIndex = tasks.register<GenerateSettingsIndexTask>("generateSettingsIndex") {
+    sources.from(fileTree("src/main/java") { include("**/*.kt") })
+    outputDir.set(layout.buildDirectory.dir("generated/settingsIndex/kotlin"))
+}
+
 // Checks version.json's version_codes against every version the file has had in git, so a release can't reuse a
 // number or go below one (the file's shape is checked when the build is configured, at the top of this file):
 //  - a new version_code must be higher than every one used before, betas included
@@ -942,6 +1096,7 @@ androidComponents {
     onVariants { variant ->
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateChangelog, GenerateChangelogTask::outputDir)
         variant.sources.kotlin?.addGeneratedSourceDirectory(generateStrings, GenerateStringsTask::outputDir)
+        variant.sources.kotlin?.addGeneratedSourceDirectory(generateSettingsIndex, GenerateSettingsIndexTask::outputDir)
 
         // Every fork build uses antigem.ai, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
         variant.applicationId.set("antigem.ai")

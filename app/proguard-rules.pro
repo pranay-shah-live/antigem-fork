@@ -22,10 +22,6 @@
     @kotlinx.serialization.Serializable <fields>;
 }
 
-# TelemetryDeck Kotlin SDK (release minify)
--keep class com.telemetrydeck.sdk.** { *; }
--dontwarn com.telemetrydeck.sdk.**
-
 # OkHttp & Okio
 -dontwarn okhttp3.**
 -dontwarn okio.**
@@ -92,10 +88,16 @@
 
 # Shizuku starts this class by name (from this APK) in a process of its own
 -keep class ai.antigem.data.adb.DeviceShellService { <init>(...); }
+# The virtual screen helper: Shizuku starts the service by name, app_process the main class (docs/vscreen)
+-keep class ai.antigem.data.vscreen.VScreenService { <init>(...); }
+-keep class ai.antigem.data.vscreen.VScreenMain { public static void main(java.lang.String[]); }
 
 # Keep CREATOR on every Parcelable, so view states saved by library or system views
 # (e.g. androidx ViewPager$SavedState) can be read back when the activity is recreated
 -keepclassmembers class * implements android.os.Parcelable {
+    public static final ** CREATOR;
+}
+-keep class androidx.viewpager.widget.ViewPager$SavedState {
     public static final ** CREATOR;
 }
 

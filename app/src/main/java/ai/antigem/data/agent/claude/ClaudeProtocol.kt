@@ -53,7 +53,25 @@ data class BridgeConfigFrame(
     val fork_from: String? = null,
     val resume_session_at: String? = null,
     /** "on" | "off" */
-    val thinking: String? = null
+    val thinking: String? = null,
+    /** A Teams member's setup (persona, own MCP server, tool limits): the bridge's CrewSpawn; a new key restarts the process. */
+    val crew: CrewSpawnFrame? = null
+)
+
+/** The bridge's `CrewSpawn` (pkg/claude/crew.go): applied when the process starts; empty [key] removes it. */
+@Serializable
+data class CrewSpawnFrame(
+    val key: String,
+    val append_system_prompt: String? = null,
+    /** --mcp-config's "mcpServers". */
+    val mcp_servers: JsonObject? = null,
+    val strict_mcp: Boolean? = null,
+    /** Built-in tools (--tools): null = all, empty = none. */
+    val tools: List<String>? = null,
+    val allowed_tools: List<String>? = null,
+    val disallowed_tools: List<String>? = null,
+    val add_dirs: List<String>? = null,
+    val ask_tools: List<String>? = null
 )
 
 // ---------------------------------------------------------------- outgoing (app → claude)
@@ -85,7 +103,7 @@ data class ClaudeControlRequestBody(
     val subtype: String,
     val model: String? = null,
     val mode: String? = null,
-    val max_thinking_tokens: Int? = null,
+    val max_thinking_tokens: JsonElement? = null,
     val thinking_display: String? = null,
     val cancel_queued: Boolean? = null,
     val settings: JsonObject? = null,
@@ -364,6 +382,18 @@ data class ClaudeHistoryResponse(
     val state: BridgeSessionState = BridgeSessionState(),
     /** The custom model ("@provider/model") the chat last ran; blank for an official Claude model. */
     val model_ref: String = "",
+    val error: String? = null,
+    /** A page was asked for (tail_bytes): older entries were left out. A bridge without paging never says so. */
+    val has_more: Boolean = false,
+    /** A page: its own bytes, and the bytes of the turn right before it (0 from a bridge that does not say). */
+    val page_bytes: Long = 0,
+    val prev_turn_bytes: Long = 0
+)
+
+@Serializable
+data class ClaudeToolResultResponse(
+    val success: Boolean = false,
+    val entry: JsonObject? = null,
     val error: String? = null
 )
 

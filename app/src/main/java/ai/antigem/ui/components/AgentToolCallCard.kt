@@ -340,10 +340,14 @@ fun AgentToolCallCard(
                 modifier = Modifier.weight(1f)
             )
 
+            // an Android Automation tool while the virtual screen runs: watch it live
+            if (isMcp && toolCall.name.contains("android_")) ai.antigem.ui.vscreen.VScreenWatchLink()
+
             // Pristine Circular Terminate (Stop) Button while Running
             if (isRunning && onTerminate != null && isBash) {
                 Box(
                     modifier = Modifier
+                        .a11yMinTouchTarget(LocalTalkBackOn.current)
                         .size(22.dp)
                         .clip(CircleShape)
                         .background(ai.antigem.theme.AppColors.danger.copy(alpha = 0.18f))
@@ -517,7 +521,7 @@ fun AgentToolCallCard(
 
                             IconButton(
                                 onClick = { showFullScreenViewer = true },
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(26.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Fullscreen,
@@ -539,7 +543,7 @@ fun AgentToolCallCard(
                                         snackbarHostState = snackbarHostState
                                     )
                                 },
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(26.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
@@ -641,6 +645,8 @@ fun AgentToolCallCard(
                             val commandOpen = ToolCallExpansionCache.isPartOpen(toolCall, "command")
                             var commandLong by remember(toolCall.id) { mutableStateOf(false) }
                             Column(Modifier.weight(1f)) {
+                                // the chat's text selection: the command is the card's first text (its island)
+                                val commandFeed = ai.antigem.ui.components.feedselect.rememberFeedText(0L)
                                 Text(
                                     text = commandPrefix,
                                     fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
@@ -649,7 +655,11 @@ fun AgentToolCallCard(
                                     color = ClaudeTerracotta,
                                     maxLines = if (commandOpen) Int.MAX_VALUE else COMMAND_FOLD_LINES,
                                     overflow = TextOverflow.Ellipsis,
-                                    onTextLayout = { if (!commandOpen) commandLong = it.hasVisualOverflow }
+                                    onTextLayout = {
+                                        commandFeed?.onTextLayout?.invoke(it)
+                                        if (!commandOpen) commandLong = it.hasVisualOverflow
+                                    },
+                                    modifier = commandFeed?.modifier ?: Modifier
                                 )
                                 if (commandLong || commandOpen) {
                                     Text(
@@ -673,7 +683,7 @@ fun AgentToolCallCard(
                             val fileLinks = LocalFileLinkHandler.current
                             IconButton(
                                 onClick = { fileLinks.onOpenFile(java.net.URLEncoder.encode(openPath, "UTF-8")) },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(24.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -689,7 +699,7 @@ fun AgentToolCallCard(
                             onClick = {
                                 if (SafeClipboard.copy(context, "Tool Output", toolCall.output)) Toast.makeText(context, L.components.agentToolCallCard.outputCopied, Toast.LENGTH_SHORT).show()
                             },
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(24.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.ContentCopy,
@@ -788,11 +798,14 @@ fun AgentToolCallCard(
     }
 
     if (showFullOutput) {
-        ToolOutputDialog(
-            title = toolCall.command,
-            output = toolCall.output,
-            onDismiss = { showFullOutput = false }
-        )
+        // a window of its own: never part of the chat's text selection (it has its own)
+        androidx.compose.runtime.CompositionLocalProvider(ai.antigem.ui.components.feedselect.LocalFeedItem provides null) {
+            ToolOutputDialog(
+                title = toolCall.command,
+                output = toolCall.output,
+                onDismiss = { showFullOutput = false }
+            )
+        }
     }
 
     if (showFullScreenViewer) {

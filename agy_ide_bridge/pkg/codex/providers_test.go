@@ -3,6 +3,8 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -136,5 +138,50 @@ func TestEffortsAndCatalogEntry(t *testing.T) {
 	c = catalogEntry(p, ProviderModel{ID: "plain"}, 2, nil)
 	if _, has := c["default_reasoning_level"]; has {
 		t.Fatalf("a model without efforts has no default level: %v", c)
+	}
+}
+
+func TestOfficialClientHeaders(t *testing.T) {
+	m := testManager(t)
+	m.initInfo = json.RawMessage(`{"userAgent":"antigem/0.173.0 (Android 14; aarch64) xterm-256color (antigem; 1.0.0)"}`)
+	ua := m.officialUserAgent()
+	if ua != "codex_cli_rs/0.173.0 (Android 14; aarch64) xterm-256color" {
+		t.Fatalf("user agent %q", ua)
+	}
+	p := Provider{Name: "Relay", Headers: map[string]string{"X-Title": "AntiGem"}}
+	if h := providerHeaders(p, ua); len(h) != 1 {
+		t.Fatalf("switch off adds headers: %v", h)
+	}
+	p.OfficialClient = true
+	h := providerDef(p, 0, ua)["http_headers"].(map[string]string)
+	if h["originator"] != "codex_cli_rs" || h["User-Agent"] != ua || h["X-Title"] != "AntiGem" {
+		t.Fatalf("headers %v", h)
+	}
+	p.Headers = map[string]string{"user-agent": "codex_vscode/0.173.0"}
+	h = providerHeaders(p, ua)
+	if len(h) != 2 || h["user-agent"] != "codex_vscode/0.173.0" || h["originator"] != "codex_cli_rs" {
+		t.Fatalf("hand-set header lost: %v", h)
+	}
+}
+
+func TestDefaultIdleTimeoutFallbackAndOverride(t *testing.T) {
+	m := testManager(t)
+	rec := httptest.NewRecorder()
+	m.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/codex/providers/_defaults", strings.NewReader(`{"default_idle_timeout_sec":600}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"default_idle_timeout_sec":600`) {
+		t.Fatalf("put defaults: %d %s", rec.Code, rec.Body.String())
+	}
+	// GET /providers reports the saved default
+	rec = httptest.NewRecorder()
+	m.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/codex/providers", nil))
+	if !strings.Contains(rec.Body.String(), `"default_idle_timeout_sec":600`) {
+		t.Fatalf("get providers missing default: %s", rec.Body.String())
+	}
+	// provider without its own idle_timeout_sec inherits the default; one with its own overrides it
+	if got := providerDef(Provider{Name: "A", BaseURL: "https://a/v1"}, 600, "")["stream_idle_timeout_ms"]; got != 600000 {
+		t.Fatalf("expected fallback 600000, got %v", got)
+	}
+	if got := providerDef(Provider{Name: "B", BaseURL: "https://b/v1", IdleTimeoutSec: 120}, 600, "")["stream_idle_timeout_ms"]; got != 120000 {
+		t.Fatalf("expected override 120000, got %v", got)
 	}
 }

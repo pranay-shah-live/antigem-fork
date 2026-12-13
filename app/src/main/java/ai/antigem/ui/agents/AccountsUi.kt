@@ -65,6 +65,8 @@ import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
 import ai.antigem.ui.drawer.parseProfileAvatarModel
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 /**
  * "Sign out of [agentName]?" with Sign out / Cancel, shown before every agent sign-out (a sign-out button can appear right
@@ -156,9 +158,10 @@ fun AccountsButton(
     modifier: Modifier = Modifier,
     openCode: AgentStatusEntry? = null,
     codex: AgentStatusEntry? = null,
-    codexEmail: String? = null
+    codexEmail: String? = null,
+    dsh: AgentStatusEntry? = null
 ) {
-    val entries = listOfNotNull(agy, claude, openCode, codex)
+    val entries = listOfNotNull(agy, claude, openCode, codex, dsh)
     val needsSignIn = entries.any { it.isSignedOut }
     val single = entries.singleOrNull()
     Surface(
@@ -174,6 +177,7 @@ fun AccountsButton(
                 claude?.let { AccountAvatar(AgentKind.CLAUDE, it, claudeStatus?.auth?.email?.firstOrNull()) }
                 openCode?.let { AccountAvatar(AgentKind.OPENCODE, it, null) }
                 codex?.let { AccountAvatar(AgentKind.CODEX, it, codexEmail?.firstOrNull()) }
+                dsh?.let { AccountAvatar(AgentKind.DSH, it, null) }
             }
             Spacer(Modifier.width(7.dp))
             val text = when {
@@ -182,6 +186,7 @@ fun AccountsButton(
                 single?.agent == AgentKind.CLAUDE && single.isReady -> claudeStatus?.auth?.email?.substringBefore('@') ?: L.common.account
                 single?.agent == AgentKind.OPENCODE && single.isReady -> "OpenCode"
                 single?.agent == AgentKind.CODEX && single.isReady -> codexEmail?.substringBefore('@') ?: L.common.codex
+                single?.agent == AgentKind.DSH && single.isReady -> L.common.deepseekHarness
                 single != null -> single.label
                 else -> L.agents.accountsUi.accounts
             }
@@ -221,7 +226,11 @@ fun AccountsDialog(
     /** Plan, version, usage. */
     codexFacts: List<String> = emptyList(),
     onCodexSignOut: () -> Unit = {},
-    onCodexSettings: () -> Unit = {}
+    onCodexSettings: () -> Unit = {},
+    dsh: AgentStatusEntry? = null,
+    /** Version, default provider. */
+    dshFacts: List<String> = emptyList(),
+    onDshSettings: () -> Unit = {}
 ) {
     // the agent whose Sign out was tapped: asks first
     var confirmSignOut by remember { mutableStateOf<AgentKind?>(null) }
@@ -243,7 +252,7 @@ fun AccountsDialog(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(L.agents.accountsUi.accounts, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(30.dp)) {
                         Icon(Icons.Outlined.Close, L.common.close, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     }
                 }
@@ -327,6 +336,11 @@ fun AccountsDialog(
                     if (agy != null || claude != null || openCode != null) Spacer(Modifier.height(12.dp))
                     CodexAccountSection(entry, codexEmail, codexFacts, { confirmSignOut = AgentKind.CODEX }, onCodexSettings, onDismiss)
                 }
+
+                dsh?.let { entry ->
+                    if (agy != null || claude != null || openCode != null || codex != null) Spacer(Modifier.height(12.dp))
+                    DshAccountSection(entry, dshFacts, onDshSettings, onDismiss)
+                }
             }
         }
     }
@@ -392,6 +406,28 @@ private fun CodexAccountSection(
                     it.onClick()
                     onDismiss()
                 }
+            }
+        }
+        SectionButton(L.common.settings, Icons.Outlined.Settings) {
+            onSettings()
+            onDismiss()
+        }
+    }
+}
+
+@Composable
+private fun DshAccountSection(entry: AgentStatusEntry, facts: List<String>, onSettings: () -> Unit, onDismiss: () -> Unit) {
+    AccountSection(
+        entry = entry,
+        avatar = { AccountAvatar(AgentKind.DSH, entry, null, size = 44.dp) },
+        title = AgentKind.DSH.label(),
+        subtitle = null,
+        facts = facts
+    ) {
+        if (!entry.isReady) entry.action?.let {
+            SectionButton(it.label, primary = AgentKind.DSH.accent()) {
+                it.onClick()
+                onDismiss()
             }
         }
         SectionButton(L.common.settings, Icons.Outlined.Settings) {

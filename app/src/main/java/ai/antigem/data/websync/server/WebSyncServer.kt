@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -36,8 +37,8 @@ import java.util.concurrent.Executors
 class WebSyncServer private constructor(context: Context) {
 
     interface SyncBridge {
-        fun buildSnapshotJson(): JSONObject
-        fun handleCommand(action: String, payload: JSONObject): CommandResult
+        suspend fun buildSnapshotJson(): JSONObject
+        suspend fun handleCommand(action: String, payload: JSONObject): CommandResult
         fun onClientConnected(client: WsClient)
         fun onClientDisconnected(client: WsClient)
         fun onClientMessage(client: WsClient, text: String)
@@ -118,8 +119,13 @@ class WebSyncServer private constructor(context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clientPool = Executors.newCachedThreadPool()
+    private val lifecycleLock = Any()
     private var acceptJob: Job? = null
     private var serverSocket: ServerSocket? = null
+
+    /** Bumped on every start/stop so a winding-down accept loop can never clobber a newer one. */
+    @Volatile
+    private var generation = 0
 
     private val activeClients = ConcurrentHashMap<WsClient, Boolean>()
 
@@ -153,50 +159,71 @@ class WebSyncServer private constructor(context: Context) {
     }
 
     fun start(preferredPort: Int = DEFAULT_PORT) {
-        if (_isRunning.value) return
-        acceptJob = scope.launch {
-            try {
-                val bindAddr = InetAddress.getByName("0.0.0.0")
-                var port = preferredPort
-                var sock: ServerSocket? = null
-                for (attempt in 0..5) {
-                    try {
-                        sock = ServerSocket(port, 50, bindAddr)
-                        break
-                    } catch (_: Exception) {
-                        port++
+        synchronized(lifecycleLock) {
+            if (_isRunning.value) return
+            val myGeneration = ++generation
+            acceptJob = scope.launch {
+                var boundSocket: ServerSocket? = null
+                try {
+                    val bindAddr = InetAddress.getByName("0.0.0.0")
+                    var port = preferredPort
+                    for (attempt in 0..5) {
+                        try {
+                            boundSocket = ServerSocket(port, 50, bindAddr)
+                            break
+                        } catch (_: Exception) {
+                            port++
+                        }
+                    }
+                    val finalSock = boundSocket ?: ServerSocket(0, 50, bindAddr)
+                    boundSocket = finalSock
+                    synchronized(lifecycleLock) {
+                        // stop() (or another start) happened while we were binding.
+                        if (generation != myGeneration) {
+                            runCatching { finalSock.close() }
+                            return@launch
+                        }
+                        serverSocket = finalSock
+                        _boundPort.value = finalSock.localPort
+                        LocalPorts.add(finalSock.localPort)
+                        _isRunning.value = true
+                    }
+                    Log.i(TAG, "WebSyncServer listening on 0.0.0.0:${finalSock.localPort}")
+
+                    while (generation == myGeneration && !finalSock.isClosed) {
+                        val client = finalSock.accept()
+                        clientPool.execute { handleConnection(client) }
+                    }
+                } catch (e: Exception) {
+                    if (generation == myGeneration && _isRunning.value) {
+                        Log.e(TAG, "Accept loop error", e)
+                    }
+                } finally {
+                    runCatching { boundSocket?.close() }
+                    synchronized(lifecycleLock) {
+                        // An old loop must never clear the state of a newer one.
+                        if (generation == myGeneration) {
+                            _isRunning.value = false
+                            serverSocket = null
+                        }
                     }
                 }
-                val finalSock = sock ?: ServerSocket(0, 50, bindAddr)
-                serverSocket = finalSock
-                _boundPort.value = finalSock.localPort
-                LocalPorts.add(finalSock.localPort)
-                _isRunning.value = true
-                Log.i(TAG, "WebSyncServer listening on 0.0.0.0:${finalSock.localPort}")
-
-                while (_isRunning.value && !finalSock.isClosed) {
-                    val client = finalSock.accept()
-                    clientPool.execute { handleConnection(client) }
-                }
-            } catch (e: Exception) {
-                if (_isRunning.value) {
-                    Log.e(TAG, "Accept loop error", e)
-                }
-            } finally {
-                _isRunning.value = false
             }
         }
     }
 
     fun stop() {
-        _isRunning.value = false
-        acceptJob?.cancel()
-        acceptJob = null
-        activeClients.keys.forEach { it.close() }
-        activeClients.clear()
-        refreshOnlineCounts()
-        runCatching { serverSocket?.close() }
-        serverSocket = null
+        synchronized(lifecycleLock) {
+            generation++
+            _isRunning.value = false
+            acceptJob?.cancel()
+            acceptJob = null
+            activeClients.keys.forEach { it.close() }
+            activeClients.clear()
+            refreshOnlineCounts()
+            runCatching { serverSocket?.close() }
+            serverSocket = null
+        }
         Log.i(TAG, "WebSyncServer stopped")
     }
 
@@ -388,28 +415,44 @@ class WebSyncServer private constructor(context: Context) {
         val writeLock = Any()
         completeWsHandshake(output, writeLock, wsKey)
 
-        val client = WsClient(session.sessionId, socket, output, writeLock)
-        activeClients[client] = true
-        refreshOnlineCounts()
-        syncBridge?.onClientConnected(client)
+        var client: WsClient? = null
 
         try {
             while (!socket.isClosed) {
                 val frame = WebSyncWsCodec.readMessage(input) { pong ->
                     runCatching { WebSyncWsCodec.writeFrame(output, writeLock, WebSyncWsCodec.OPCODE_PONG, pong) }
                 } ?: break
+
                 if (frame.opcode == WebSyncWsCodec.OPCODE_CLOSE) break
-                if (frame.opcode == WebSyncWsCodec.OPCODE_TEXT) {
+
+                // Register client only after successful websocket handshake
+                if (client == null && frame.opcode == WebSyncWsCodec.OPCODE_TEXT) {
                     val text = String(frame.payload, Charsets.UTF_8)
-                    syncBridge?.onClientMessage(client, text)
+                    if (text.startsWith("{\"type\":\"hello\"}")) {
+                        client = WsClient(session.sessionId, socket, output, writeLock)
+                        activeClients[client] = true
+                        refreshOnlineCounts()
+                        syncBridge?.onClientConnected(client)
+                    } else {
+                        // Invalid initial message, drop connection
+                        break
+                    }
+                }
+
+                if (client != null && frame.opcode == WebSyncWsCodec.OPCODE_TEXT) {
+                    val text = String(frame.payload, Charsets.UTF_8)
+                    syncBridge?.onClientMessage(client!!, text)
                 }
             }
         } catch (_: Exception) {
         } finally {
-            activeClients.remove(client)
-            refreshOnlineCounts()
-            syncBridge?.onClientDisconnected(client)
-            client.close()
+            client?.let {
+                if (activeClients.remove(it) == true) {
+                    refreshOnlineCounts()
+                }
+                syncBridge?.onClientDisconnected(it)
+                try { it.close() } catch (_: Exception) {}
+            }
         }
     }
 
@@ -487,7 +530,7 @@ class WebSyncServer private constructor(context: Context) {
                 writeJson(output, if (ok) 200 else 404, JSONObject().put("ok", ok))
             }
             req.method == "GET" && req.path == "/api/web-sync/snapshot" -> {
-                val snap = syncBridge?.buildSnapshotJson() ?: JSONObject().put("error", "State coordinator not ready")
+                val snap = runBlocking { syncBridge?.buildSnapshotJson() } ?: JSONObject().put("error", "State coordinator not ready")
                 writeJson(output, 200, snap)
             }
             req.method == "POST" && req.path == "/api/web-sync/cmd" -> {
@@ -498,7 +541,7 @@ class WebSyncServer private constructor(context: Context) {
                     writeJson(output, 400, JSONObject().put("error", "Missing action"))
                     return
                 }
-                val res = syncBridge?.handleCommand(action, payload)
+                val res = runBlocking { syncBridge?.handleCommand(action, payload) }
                     ?: CommandResult(false, "State coordinator not ready")
                 val outJson = JSONObject().put("ok", res.ok)
                 if (res.error != null) outJson.put("error", res.error)

@@ -15,6 +15,7 @@ object WebSyncWsCodec {
 
     private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
     const val MAX_FRAME_BYTES = 16 * 1024 * 1024
+    private const val FRAGMENT_SIZE_LIMIT = 64 * 1024 * 1024
 
     const val OPCODE_CONT = 0x0
     const val OPCODE_TEXT = 0x1
@@ -52,6 +53,9 @@ object WebSyncWsCodec {
                 }
                 OPCODE_TEXT, OPCODE_BINARY -> {
                     if (raw.fin && buffer.size() == 0) return raw
+                    if (raw.payload.size > FRAGMENT_SIZE_LIMIT) {
+                        throw IllegalStateException("Fragment size exceeds max: ${raw.payload.size}")
+                    }
                     assembledOpcode = raw.opcode
                     buffer.reset()
                     buffer.write(raw.payload)
@@ -101,6 +105,9 @@ object WebSyncWsCodec {
 
     fun writeFrame(out: OutputStream, writeLock: Any, opcode: Int, payload: ByteArray) {
         synchronized(writeLock) {
+            if (payload.size > MAX_FRAME_BYTES) {
+                throw IllegalStateException("Frame payload exceeds max size: ${payload.size}")
+            }
             val len = payload.size
             out.write(0x80 or (opcode and 0x0F))
             when {

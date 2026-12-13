@@ -64,6 +64,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 /**
  * A jump to a prompt pauses "follow the reply" for its chat list ([FollowTail] checks it), so a reply that is still
@@ -172,10 +174,13 @@ private fun entriesOf(rows: List<ChatFeedItem>): List<PromptEntry> {
 
 /** Codex and OpenCode load the newest part of a long chat: whether the chat on screen has older prompts not loaded. */
 private fun olderPromptsNotLoaded(): Boolean {
+    // the screen has no rows yet for the chat's older messages (they come as the list is scrolled up)
+    if (FeedWindow.current?.hasAbove == true) return true
     val vm = ChatViewModelHolder.peek() ?: return false
     val conv = vm.currentConversation.value ?: return false
     return when (conv.agent) {
         ai.antigem.domain.model.AgentKind.CODEX -> vm.codexBackend.hasOlderHistory(conv.id)
+        ai.antigem.domain.model.AgentKind.DSH -> vm.dshBackend.hasOlderHistory(conv.id)
         ai.antigem.domain.model.AgentKind.OPENCODE -> vm.openCodeBackend.hasOlderHistory(conv.id)
         else -> false
     }
@@ -319,6 +324,7 @@ private fun PromptArrows(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
+                    .a11yMinTouchTarget(LocalTalkBackOn.current)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClickLabel = L.chat.promptNav.yourPrompts, onClick = onOpenList)
                     .semantics { contentDescription = label }
@@ -341,6 +347,7 @@ private fun ArrowButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .a11yMinTouchTarget(LocalTalkBackOn.current)
             .size(36.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

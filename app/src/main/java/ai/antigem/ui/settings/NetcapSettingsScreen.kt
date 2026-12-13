@@ -13,6 +13,7 @@ import ai.antigem.ui.netcap.NetSettingsJump
 import ai.antigem.ui.netcap.certWarningNeeded
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import android.content.Context
@@ -44,6 +45,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import ai.antigem.ui.components.mergedIntoRow
+import ai.antigem.ui.components.toggleRowSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 
 private data class NetcapApp(val pkg: String, val label: String)
 
@@ -136,7 +143,7 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                     Text(L.netcap.preset.title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(if (featureOn) S.switchOnHint else S.switchOffHint, fontSize = 12.sp, color = dim)
                 }
-                Switch(checked = featureOn, onCheckedChange = { NetcapFeature.setOn(context, it) })
+                Switch(checked = featureOn, onCheckedChange = { NetcapFeature.setOn(context, it) }, modifier = Modifier.semantics { contentDescription = L.netcap.preset.title })
             }
         }
         if (!featureOn) return@Column
@@ -144,7 +151,8 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
         // on, but the engine isn't on the phone yet: the download (only when the user presses it)
         if (!active) {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.settings.downloadTitle, keywords = "engine install")
+                    .fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(S.downloadTitle, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                     Text(S.downloadWhat(mb(NetcapManager.downloadSize)), fontSize = 12.5.sp, color = dim)
                     when (st.engine) {
@@ -209,15 +217,18 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(S.floatingTitle, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.searchableSetting(
+                    SettingsSection.NETWORK_INTERCEPTOR, L.netcap.ui.floatingWhenLeave, hint = L.netcap.settings.floatingHint, keywords = "bubble pip window"
+                ), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L.netcap.ui.floatingWhenLeave, fontSize = 14.sp)
                         Text(S.floatingHint, fontSize = 12.sp, color = dim)
                     }
-                    Switch(checked = floatingOn, onCheckedChange = { floatingOn = it; NetFloating.setEnabled(context, it) })
+                    Switch(checked = floatingOn, onCheckedChange = { floatingOn = it; NetFloating.setEnabled(context, it) }, modifier = Modifier.semantics { contentDescription = L.netcap.ui.floatingWhenLeave })
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.settings.overlayPermission, keywords = "draw overlay permission"),
+                    verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(S.overlayPermission, fontSize = 14.sp)
                         Text(
@@ -242,18 +253,22 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
         // the separate "Interceptor" icon on the home screen
         var iconOn by remember { mutableStateOf(InterceptorLauncher.isEnabled(context)) }
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.searchableSetting(
+                SettingsSection.NETWORK_INTERCEPTOR, L.netcap.settings.homeIcon, hint = L.netcap.settings.homeIconHint, keywords = "launcher shortcut"
+            ).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(S.homeIcon, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(S.homeIconHint, fontSize = 12.sp, color = dim)
                 }
-                Switch(checked = iconOn, onCheckedChange = { iconOn = it; InterceptorLauncher.setEnabled(context, it) })
+                Switch(checked = iconOn, onCheckedChange = { iconOn = it; InterceptorLauncher.setEnabled(context, it) }, modifier = Modifier.semantics { contentDescription = S.homeIcon })
             }
         }
 
         // capture
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.searchableSetting(
+                SettingsSection.NETWORK_INTERCEPTOR, L.netcap.screen.appsToCapture, hint = L.netcap.screen.pickAppsHint, keywords = "select apps vpn traffic"
+            ).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(T.appsToCapture, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                 Text(T.pickAppsHint, fontSize = 12.sp, color = dim)
                 OutlinedTextField(
@@ -261,8 +276,8 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                     placeholder = { Text(T.searchApps) }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = showSystem, onCheckedChange = { showSystem = it })
+                Row(Modifier.toggleRowSemantics(showSystem, { showSystem = it }, role = Role.Checkbox), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = showSystem, onCheckedChange = { showSystem = it }, modifier = Modifier.mergedIntoRow())
                     Text(T.showSystemApps, fontSize = 13.sp)
                 }
                 val q = query.trim().lowercase()
@@ -273,11 +288,11 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                     val on = app.pkg in selected
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .clickable { if (on) selected.remove(app.pkg) else selected.add(app.pkg) }
+                            .toggleable(value = on, role = Role.Checkbox) { if (on) selected.remove(app.pkg) else selected.add(app.pkg) }
                             .padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(checked = on, onCheckedChange = { if (it) selected.add(app.pkg) else selected.remove(app.pkg) })
+                        Checkbox(checked = on, onCheckedChange = { if (it) selected.add(app.pkg) else selected.remove(app.pkg) }, modifier = Modifier.mergedIntoRow())
                         Column(Modifier.weight(1f)) {
                             Text(app.label, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(app.pkg, fontSize = 11.sp, color = dim, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,7 +300,8 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                     }
                 }
                 if (rootOffered) {
-                    Text(S.modeTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(S.modeTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.settings.modeTitle, keywords = "root vpn iptables"))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = mode == NetcapRootCapture.Mode.VPN, enabled = !st.capturing && !modeBusy,
@@ -354,7 +370,7 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                 captureError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (st.capturing) {
-                        Button(onClick = { NetcapVpnService.stop(context) }) { Text(T.stopCapture) }
+                        Button(onClick = { NetcapVpnService.stop() }) { Text(T.stopCapture) }
                     }
                     val start = {
                         captureBusy = true
@@ -432,7 +448,9 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(T.agents, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.searchableSetting(
+                    SettingsSection.NETWORK_INTERCEPTOR, L.netcap.screen.allowAgentsStart, hint = L.netcap.screen.allowAgentsStartHint, keywords = "ai mcp capture"
+                ), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(T.allowAgentsStart, fontSize = 14.sp)
                         Text(T.allowAgentsStartHint, fontSize = 12.sp, color = dim)
@@ -440,9 +458,11 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                     Switch(checked = agentsMayStart, onCheckedChange = {
                         agentsMayStart = it
                         NetcapManager.Prefs.setAgentsMayStart(context, it)
-                    })
+                    }, modifier = Modifier.semantics { contentDescription = T.allowAgentsStart })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.searchableSetting(
+                    SettingsSection.NETWORK_INTERCEPTOR, L.netcap.screen.showSecrets, hint = L.netcap.screen.showSecretsHint, keywords = "tokens passwords headers ai"
+                ), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(T.showSecrets, fontSize = 14.sp)
                         Text(T.showSecretsHint, fontSize = 12.sp, color = dim)
@@ -450,7 +470,7 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                     Switch(checked = showSecrets, onCheckedChange = {
                         showSecrets = it
                         NetcapManager.Prefs.setShowSecrets(context, it)
-                    })
+                    }, modifier = Modifier.semantics { contentDescription = T.showSecrets })
                 }
                 Text(T.mcpHint, fontSize = 12.sp, color = dim)
             }
@@ -458,7 +478,9 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
 
         // the user's own test servers with self-signed certificates
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.searchableSetting(
+                SettingsSection.NETWORK_INTERCEPTOR, L.netcap.screen.devServers, hint = L.netcap.screen.devServersHint, keywords = "trust certificate local"
+            ).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(T.devServers, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                 Text(T.devServersHint, fontSize = 12.sp, color = dim)
                 OutlinedTextField(
@@ -472,7 +494,9 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
         // proxy port for terminal tools
         val proxyCmd = "export HTTP_PROXY=http://127.0.0.1:${NetcapManager.proxyPort} HTTPS_PROXY=http://127.0.0.1:${NetcapManager.proxyPort}"
         Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = cardBorder) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.searchableSetting(
+                SettingsSection.NETWORK_INTERCEPTOR, L.netcap.screen.proxyPort, hint = L.netcap.screen.proxyHint, keywords = "http proxy terminal curl"
+            ).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(T.proxyPort, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                 Text(T.proxyHint, fontSize = 12.sp, color = dim)
                 Row(verticalAlignment = Alignment.CenterVertically) {

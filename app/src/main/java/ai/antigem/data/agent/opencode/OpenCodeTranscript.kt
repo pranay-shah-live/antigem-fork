@@ -62,6 +62,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
         var exitCode: Int? = null
         /** Waiting for a permission reply (status shown as such; the request itself is in [pendingPermissions]). */
         var awaitingPermission = false
+        /** Its big texts came cut (a message list's preview): opening its card reads the message whole ([applyFullMessage]). */
+        var detailPending = false
         /** The question tool's answers, one list per question (its result's metadata.answers). */
         var toolAnswers: List<List<String>>? = null
         /** What the tool's metadata tells beyond its text (stored and live alike): see [ToolMeta]. */
@@ -270,6 +272,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 msg.images = ai.antigem.data.media.InlineMediaStore.stored(images)
                 msg.attachmentNames = files.filter { f -> !(f.str("mime").orEmpty().startsWith("image/") && !f.str("data").isNullOrBlank()) }
                     .mapNotNull { it.str("name") ?: it.str("uri")?.substringAfterLast('/') }
+                if (id !in messages) dropMatchingLocalUser(msg.text, created)
                 messages[id] = msg
             }
             "assistant" -> {
@@ -294,6 +297,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                         "reasoning" -> Part("reasoning:${reasoningN++}", Part.Kind.REASONING).also { it.text.append(co.str("text").orEmpty()); msg.parts.add(it) }
                         "tool" -> {
                             val p = Part("tool:${co.str("id")}", Part.Kind.TOOL)
+                            p.detailPending = co.containsKey("antigem_full_size")
                             p.toolName = co.str("name").orEmpty()
                             val state = co.o("state")
                             state.o("input")?.let { p.toolInput = it }
@@ -370,6 +374,23 @@ class OpenCodeTranscript(var sessionId: String = "") {
         if (messages[id]?.local == true) messages.remove(id)
     }
 
+    /** Drops a pending local user prompt when OpenCode confirms it under a different ID. */
+    private fun dropMatchingLocalUser(text: String, created: Long) {
+        val trimmed = text.trim()
+        // Local prompts are stamped when sent; older stored messages with identical text must not consume them.
+        // OpenCode confirms a prompt shortly after it is sent, so only match a nearby pending prompt.
+        val matchId = messages.entries
+            .filter { (_, m) ->
+                m.local && m.pending && m.role == "user" && m.text.trim() == trimmed &&
+                    created >= m.created && created - m.created <= LOCAL_PROMPT_MATCH_WINDOW_MS
+            }
+            .minByOrNull { (_, m) -> m.created }
+            ?.key
+        if (matchId != null) messages.remove(matchId)
+    }
+
+    private val LOCAL_PROMPT_MATCH_WINDOW_MS = 60_000L
+
     /** Retries OpenCode scheduled in the current turn (provider busy / rate limited). */
     var retries = 0
         private set
@@ -385,6 +406,16 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     fun userMessage(id: String): Msg? = messages[id]?.takeIf { it.role == "user" }
+
+    /** The newest step model since the last prompt delivered to OpenCode, if it has started a step. */
+    internal fun currentTurnModel(): String? {
+        var model: String? = null
+        for (message in messages.values) {
+            if (message.role == "user" && !message.local) model = null
+            if (message.role == "assistant" && message.model != null) model = message.model
+        }
+        return model
+    }
 
     /** The user's prompts in this chat, oldest first (as sent: hidden blocks included). */
     fun userPrompts(): List<String> = messages.values.filter { it.role == "user" }.map { it.text }
@@ -419,8 +450,10 @@ class OpenCodeTranscript(var sessionId: String = "") {
                     existing.pending = false
                     return false
                 }
-                val msg = Msg(id, "user", System.currentTimeMillis())
+                val created = System.currentTimeMillis()
+                val msg = Msg(id, "user", created)
                 msg.text = item.o("payload").str("text").orEmpty()
+                dropMatchingLocalUser(msg.text, created)
                 messages[id] = msg
             }
             "session.inbox.delivered" -> messages[d.str("inboxID")]?.pending = false
@@ -452,8 +485,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 val part = msg.parts.find { it.key == key }
                     ?: Part(key, if (reasoning) Part.Kind.REASONING else Part.Kind.TEXT).also { msg.parts.add(it) }
                 when {
-                    type.endsWith(".started") -> part.streaming = true
-                    type.endsWith(".delta") -> { part.text.append(d.str("delta").orEmpty()); part.streaming = true }
+                    type.endsWith(".started") -> { part.streaming = true; retryNotice = null }
+                    type.endsWith(".delta") -> { part.text.append(d.str("delta").orEmpty()); part.streaming = true; retryNotice = null }
                     else -> {
                         d.str("text")?.let { part.text.setLength(0); part.text.append(it); part.textRev++ }
                         part.streaming = false
@@ -892,7 +925,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
         }
         if (calls.size > 1) usage = usage.copy(apiCalls = calls)
         // any other question (form) is shown as a choice card at the end of the newest reply only
-        if (trailing) {
+        // (the tool keys of the whole chat only when a question is waiting: this runs on every streaming update)
+        if (trailing && pendingForms.isNotEmpty()) {
             val toolKeys = messages.values.flatMap { m -> m.parts.map { it.key } }.toSet()
             for (f in pendingForms.values) {
                 if (f.toolCallId != null && "tool:${f.toolCallId}" in toolKeys) continue // shown in place of its tool call
@@ -1025,8 +1059,22 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 ?: meta?.childSession?.takeIf { p.toolName.lowercase() in SUBAGENT_TOOLS },
             filePath = toolPath(p.toolName, p.toolInput),
             // line numbers only when the text starts the output (no note lines before it)
-            firstLine = readFirst?.takeIf { notes.isEmpty() }
+            firstLine = readFirst?.takeIf { notes.isEmpty() },
+            detailPending = p.detailPending
         )
+    }
+
+    /** The id of the stored message holding the tool shown as card [toolId] (null: none). */
+    fun messageOfTool(toolId: String): String? = messages.values.firstOrNull { m ->
+        m.parts.any { it.kind == Part.Kind.TOOL && safeId(it.key.removePrefix("tool:")) == toolId }
+    }?.id
+
+    /** [m] is a stored message in full (a card of it was opened, see [Part.detailPending]): it replaces the preview. */
+    fun applyFullMessage(m: JsonObject): Boolean {
+        val id = m.str("id") ?: return false
+        if (messages[id]?.let { it.local || it.pending } != false) return false
+        applyStored(m)
+        return true
     }
 
     /** The choice card of a pending form. */

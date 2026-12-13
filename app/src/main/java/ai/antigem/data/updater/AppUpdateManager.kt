@@ -19,7 +19,6 @@ import java.util.concurrent.TimeUnit
 import ai.antigem.i18n.L
 
 private const val TAG = "AppUpdateManager"
-private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
 // the updater's prefs (UpdateCheckWorker keeps its "last notified" version there too)
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
@@ -39,7 +38,8 @@ object BetaUpdates {
     private fun prefs(context: Context) = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
 
     fun isEnabled(context: Context): Boolean =
-        BuildConfig.IS_BETA || prefs(context).getInt(KEY_BETA_ON_AT, -1) == BuildConfig.VERSION_CODE
+        BuildConfig.IS_BETA || prefs(context).getInt(KEY_BETA_ON_AT, -1) == BuildConfig.VERSION_CODE ||
+            ai.antigem.data.debug.DeveloperOptions.alwaysBeta(context)
 
     /** Only on a stable build (on a beta the switch is locked on). */
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -50,7 +50,8 @@ object BetaUpdates {
 
     /** Beta updates were on for an older version and turned off by themselves when this stable version was installed. */
     fun turnedOffByStable(context: Context): Boolean {
-        if (BuildConfig.IS_BETA) return false
+        // Developer options → Always get beta updates: nothing turns them off
+        if (BuildConfig.IS_BETA || ai.antigem.data.debug.DeveloperOptions.alwaysBeta(context)) return false
         val prefs = prefs(context)
         return prefs.contains(KEY_BETA_ON_AT) && prefs.getInt(KEY_BETA_ON_AT, -1) != BuildConfig.VERSION_CODE
     }
@@ -106,7 +107,7 @@ class AppUpdateManager(private val context: Context) {
      * Checks if a new version is available by fetching centralized version.json from GitHub.
      */
     suspend fun checkForUpdates(
-        versionJsonUrl: String = DEFAULT_VERSION_URL,
+        versionJsonUrl: String = BuildConfig.UPDATE_VERSION_URL,
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         try {
@@ -194,7 +195,11 @@ class AppUpdateManager(private val context: Context) {
     }
 
     private fun apkUrl(versionName: String, suffix: String) =
-        "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName/AntiGem-Fork-v$versionName$suffix.apk"
+        if (BuildConfig.DEBUG) {
+            "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName-debug/AntiGem-Fork-v$versionName-debug$suffix.apk"
+        } else {
+            "https://github.com/pranay-shah-live/antigem-fork/releases/download/v$versionName/AntiGem-Fork-v$versionName$suffix.apk"
+        }
 
     /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
     private fun isPublished(url: String): Boolean = try {
@@ -213,7 +218,7 @@ class AppUpdateManager(private val context: Context) {
      * of the newest release when it has one (with beta updates on: the newest beta, see [releaseFor]), else of this app's
      * version. Same app and signing key, so it installs over this one and keeps all data.
      */
-    suspend fun findChrootBuild(versionJsonUrl: String = DEFAULT_VERSION_URL): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun findChrootBuild(versionJsonUrl: String = BuildConfig.UPDATE_VERSION_URL): Result<String> = withContext(Dispatchers.IO) {
         try {
             val latest = runCatching {
                 val request = Request.Builder()

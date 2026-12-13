@@ -1154,6 +1154,11 @@ export type CrewActionKind =
   | 'tourDone';
 
 export type HostToView =
+  /**
+   * The browser's own WebSocket link to the phone (Web Sync in a desktop browser only): 'disconnected' means the
+   * gateway is gone (Web Sync switched off, or the app was killed) and the bridge is retrying.
+   */
+  | { type: 'connection'; state: 'connecting' | 'connected' | 'disconnected' }
   | {
       type: 'init';
       viewKind: 'sidebar' | 'panel' | 'browser';
@@ -1168,7 +1173,7 @@ export type HostToView =
   | { type: 'conversations'; conversations: Conversation[] }
   | { type: 'chat'; conversationId: string | null; patch: ChatPatch }
   | { type: 'models'; state: ModelsState }
-  | { type: 'toast'; level: 'info' | 'warning' | 'error'; message: string }
+  | { type: 'toast'; level: 'info' | 'warning' | 'error'; message: string; dismissKey?: string }
   | { type: 'insertText'; text: string }
   | { type: 'attachments'; reqId: string; attachments: ChatAttachment[] }
   | { type: 'fileSearchResult'; reqId: string; files: FileSuggestion[] }
@@ -1176,8 +1181,8 @@ export type HostToView =
   | { type: 'commands'; agent: AgentKind; commands: SlashCommandView[] }
   /** A settings page (answer to requestSettings, and again whenever its values change while open). */
   | { type: 'settings'; page: SettingsPage }
-  /** A settingAction / settingChange finished (buttons show "Working…" until then). */
-  | { type: 'settingDone'; page: string; id: string; rowId?: string | null; actionId?: string | null; ok: boolean; error?: string | null }
+  /** A settingAction / settingChange finished (buttons show "Working…" until then). `value` is the new value echoed by the host. */
+  | { type: 'settingDone'; page: string; id: string; rowId?: string | null; actionId?: string | null; ok: boolean; value?: unknown; error?: string | null }
   /** Shared view preferences (theme…), on init and whenever they change. */
   | { type: 'uiPrefs'; prefs: UiPrefs }
   /** Answer to requestProjects. */

@@ -94,6 +94,10 @@ import ai.antigem.ui.components.CodexAccent
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 import kotlinx.coroutines.launch
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.searchableSetting
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 /** Reasoning efforts Codex knows, least first. */
 private val EFFORTS = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -122,7 +126,9 @@ fun CodexProvidersPage(backend: CodexChatBackend) {
     val context = LocalContext.current
     val providers by backend.providers.collectAsState()
     var configProviders by remember { mutableStateOf<List<CodexConfigProvider>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
+    var defaultIdleTimeoutSec by remember { mutableStateOf(0) }
+    var savingTimeout by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var editing by remember { mutableStateOf<Pair<CodexProvider, String?>?>(null) }
     var toDelete by remember { mutableStateOf<CodexProvider?>(null) }
     var saved by remember { mutableStateOf<CodexProvider?>(null) }
@@ -135,7 +141,10 @@ fun CodexProvidersPage(backend: CodexChatBackend) {
     suspend fun reload() {
         loading = true
         backend.client.providers(detect = true).onSuccess { r ->
-            if (r.success) configProviders = r.config_providers.orEmpty()
+            if (r.success) {
+                configProviders = r.config_providers.orEmpty()
+                defaultIdleTimeoutSec = r.default_idle_timeout_sec
+            }
         }
         backend.refreshProviders()
         loading = false
@@ -155,6 +164,34 @@ fun CodexProvidersPage(backend: CodexChatBackend) {
             if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
             else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
         }
+
+        ai.antigem.ui.agents.AgentTimeoutCard(
+            seconds = defaultIdleTimeoutSec,
+            presets = listOf(0, 90, 180, 600, 900, 1800),
+            zeroLabel = L.agents.timeout.default5Min,
+            accent = CodexAccent,
+            subtitle = L.codex.providers.responseTimeoutHint,
+            saving = loading || savingTimeout,
+            onSelect = { sec ->
+                savingTimeout = true
+                scope.launch {
+                    backend.client.saveDefaultIdleTimeout(sec)
+                        .onSuccess { savedSec ->
+                            defaultIdleTimeoutSec = savedSec
+                            toast(context, L.agents.timeout.saved)
+                        }
+                        .onFailure { toast(context, it.message ?: L.common.failed) }
+                    savingTimeout = false
+                }
+            },
+            modifier = Modifier.searchableSetting(
+                SettingsSection.CODEX_PAGE,
+                L.agents.timeout.responseTimeout,
+                hint = L.codex.providers.responseTimeoutHint,
+                keywords = "timeout stream idle wait seconds slow model",
+                page = "PROVIDERS"
+            )
+        )
 
         // ---- providers set up by hand in config.toml
         configProviders.filter { !it.imported }.forEach { cp ->
@@ -193,7 +230,12 @@ fun CodexProvidersPage(backend: CodexChatBackend) {
         }
 
         // ---- quick start
-        Text(L.codex.providers.addAProvider, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+        Text(
+            L.codex.providers.addAProvider, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp,
+            modifier = Modifier.searchableSetting(
+                SettingsSection.CODEX_PAGE, L.codex.providers.addAProvider, keywords = "openrouter deepseek ollama api endpoint", page = "PROVIDERS"
+            )
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PRESETS.forEach { preset ->
                 OutlinedButton(onClick = { editing = preset.provider to preset.note }) { Text("+ ${preset.label}") }
@@ -310,6 +352,7 @@ private fun ProviderCard(
                 else -> Badge(L.codex.providers.noKey)
             }
             if (p.headers.isNotEmpty()) Badge(L.codex.providers.countHeaders(p.headers.size))
+            if (p.official_client) Badge(L.codex.providers.officialClientBadge)
             if (p.query_params.isNotEmpty()) Badge("?" + p.query_params.keys.joinToString("&"))
             if (p.max_retries < 0) Badge(L.codex.providers.noRetries) else if (p.max_retries > 0) Badge(L.codex.providers.retriesValue(p.max_retries))
             if (p.config_id.isNotBlank()) Badge(L.codex.providers.fromConfigToml)
@@ -419,6 +462,7 @@ private fun ProviderEditor(
     var models by remember { mutableStateOf(initial.models) }
     var headers by remember { mutableStateOf(pairsText(initial.headers, ": ")) }
     var query by remember { mutableStateOf(pairsText(initial.query_params, "=")) }
+    var officialClient by remember { mutableStateOf(initial.official_client) }
     // blank = Codex's default, 0 = never retry, 1..10
     var retriesText by remember { mutableStateOf(if (initial.max_retries > 0) initial.max_retries.toString() else if (initial.max_retries < 0) "0" else "") }
     var idleText by remember { mutableStateOf(if (initial.idle_timeout_sec > 0) initial.idle_timeout_sec.toString() else "") }
@@ -451,7 +495,7 @@ private fun ProviderEditor(
         val defCtx = parseTokens(defaultCtxText) ?: return null to L.codex.providers.theContextWindowMustBeANumber
         return initial.copy(
             name = name.trim(), base_url = baseUrl.trim(), api_key = key.trim().ifBlank { null }, env_key = envKey.trim(),
-            headers = h, query_params = q, max_retries = retries, idle_timeout_sec = idle, default_context = defCtx, models = models
+            headers = h, query_params = q, official_client = officialClient, max_retries = retries, idle_timeout_sec = idle, default_context = defCtx, models = models
         ) to null
     }
 
@@ -577,8 +621,8 @@ private fun ProviderEditor(
                                 TextButton(enabled = !testing, onClick = { runTest(m.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                                     Text(L.codex.providers.test, color = CodexAccent, fontSize = 12.sp)
                                 }
-                                IconButton(onClick = { editingModel = m }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Edit, L.codex.providers.editModel, Modifier.size(16.dp)) }
-                                IconButton(onClick = { models = models - m }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.Close, L.codex.providers.removeModel, Modifier.size(16.dp)) }
+                                IconButton(onClick = { editingModel = m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.Edit, L.codex.providers.editModel, Modifier.size(16.dp)) }
+                                IconButton(onClick = { models = models - m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.Close, L.codex.providers.removeModel, Modifier.size(16.dp)) }
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -608,6 +652,13 @@ private fun ProviderEditor(
                             placeholder = { Text("HTTP-Referer: https://example.com\nX-Title: AntiGem") },
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth()
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(officialClient, { officialClient = it })) {
+                            Column(Modifier.weight(1f)) {
+                                Text(L.codex.providers.officialClient, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(L.codex.providers.officialClientNote, fontSize = 11.sp, color = muted)
+                            }
+                            Switch(checked = officialClient, onCheckedChange = { officialClient = it }, colors = SwitchDefaults.colors(checkedTrackColor = CodexAccent), modifier = Modifier.mergedIntoRow())
+                        }
                         OutlinedTextField(
                             query, { query = it }, label = { Text(L.codex.providers.queryParametersOnePerLine) }, minLines = 1, maxLines = 4,
                             placeholder = { Text("api-version=2025-04-01-preview") },

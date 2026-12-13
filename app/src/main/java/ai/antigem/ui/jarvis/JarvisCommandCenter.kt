@@ -58,10 +58,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.jarvis.JarvisEvents
+import ai.antigem.data.jarvis.JarvisGuest
 import ai.antigem.data.jarvis.JarvisManagers
 import ai.antigem.data.jarvis.JarvisTasks
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 private fun agentLabel(name: String) = when (name.uppercase()) {
     "AGY" -> L.common.antigravity
@@ -185,6 +188,52 @@ fun JarvisCommandStrip(chatId: String, onOpenChat: (String) -> Unit, toolsMissin
             }
         }
         if (expanded) Board(key, m, mine, onOpenChat)
+    }
+}
+
+/**
+ * The strip above the input of a normal chat Jarvis was called into with "/jarvis …": what Jarvis is doing right now,
+ * and a Stop button. It shows nothing while Jarvis is idle, so a chat never looks different because of it.
+ */
+@Composable
+fun JarvisInChatStrip(chatId: String, modifier: Modifier = Modifier) {
+    val key = JarvisManagers.guestKey(chatId)
+    val statuses by JarvisManagers.status.collectAsState()
+    val text = statuses[key]
+    val working = JarvisGuest.isWorking(chatId)
+    if (text == null && !working) return
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Cyan.copy(alpha = 0.08f))
+            .border(1.dp, Cyan.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+            .padding(start = 11.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        JarvisBotIcon(22.dp, Cyan, animated = working)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                L.jarvis.inChat.jarvisCalledIn, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                color = onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text ?: L.jarvis.inChat.working, fontSize = 11.sp,
+                color = onSurface.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (working) {
+            Text(
+                L.common.stop, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Cyan,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(role = Role.Button) { JarvisGuest.stop(chatId) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
     }
 }
 
@@ -339,7 +388,7 @@ private fun SmallAction(label: String, color: Color, onClick: () -> Unit) {
 
 @Composable
 private fun IconMini(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(30.dp).clip(CircleShape).clickable(role = Role.Button) { onClick() }, contentAlignment = Alignment.Center) {
+    Box(Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(30.dp).clip(CircleShape).clickable(role = Role.Button) { onClick() }, contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(16.dp))
     }
 }

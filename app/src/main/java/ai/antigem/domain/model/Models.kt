@@ -148,7 +148,12 @@ data class ChatMessage(
     /** A user message: the id its project checkpoint was saved under, when the agent's transcript knows it. */
     val checkpointKey: String? = null,
     /** A user message whose [content] the chat shows collapsed (hidden parts removed): the text as it was sent. */
-    val sentContent: String? = null
+    val sentContent: String? = null,
+    /**
+     * Who wrote this message: null = the chat's own agent, "jarvis" = a Jarvis reply the app added to this chat
+     * (Jarvis called in with "/jarvis …", see JarvisGuest). The agent's own transcript never contains these.
+     */
+    val author: String? = null
 )
 
 @Serializable

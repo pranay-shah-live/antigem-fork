@@ -82,6 +82,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.SearchableSetting
+import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 import androidx.compose.ui.semantics.Role
@@ -89,6 +92,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.a11yMinTouchTarget
 
 private val subtleAlpha = 0.6f
 
@@ -169,7 +174,12 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(enabled, { AgyCloud.setEnabled(it) })) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.searchableSetting(
+                        SettingsSection.AGY_CLOUD, L.cloud.agyCloudUi.cloudAgents, hint = L.cloud.agyCloudUi.antigravityChatsCanRunOnA, keywords = "remote vm google machine"
+                    ).toggleRowSemantics(enabled, { AgyCloud.setEnabled(it) })
+                ) {
                     Icon(Icons.Outlined.Cloud, null, tint = GeminiBlue, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(L.cloud.agyCloudUi.cloudAgents, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -195,30 +205,34 @@ fun AgyCloudSettingsCard(modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
-                    CloudSettingsRow(
-                        icon = Icons.Outlined.Cloud,
-                        title = L.cloud.agyCloudUi.cloudProjectsRepos,
-                        value = when {
-                            loading && projects.isEmpty() -> L.common.loading
-                            cloudError != null && projects.isEmpty() -> L.cloud.agyCloudUi.notReady
-                            projects.size == 1 -> "1 project"
-                            else -> "${projects.size} projects"
-                        },
-                        onClick = { dialogTab = 0 }
-                    )
+                    SearchableSetting(SettingsSection.AGY_CLOUD, L.cloud.agyCloudUi.cloudProjectsRepos, keywords = "repositories github vm") {
+                        CloudSettingsRow(
+                            icon = Icons.Outlined.Cloud,
+                            title = L.cloud.agyCloudUi.cloudProjectsRepos,
+                            value = when {
+                                loading && projects.isEmpty() -> L.common.loading
+                                cloudError != null && projects.isEmpty() -> L.cloud.agyCloudUi.notReady
+                                projects.size == 1 -> "1 project"
+                                else -> "${projects.size} projects"
+                            },
+                            onClick = { dialogTab = 0 }
+                        )
+                    }
                     HorizontalDivider(Modifier.padding(start = 48.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
-                    CloudSettingsRow(
-                        icon = Icons.Outlined.Link,
-                        title = L.cloud.agyCloudUi.connectionsGithubDrive,
-                        value = when {
-                            !githubChecked -> "…"
-                            github == null -> ""
-                            github!!.connected -> L.cloud.agyCloudUi.githubConnected
-                            github!!.expired -> L.cloud.agyCloudUi.githubExpired
-                            else -> L.cloud.agyCloudUi.githubNotConnected
-                        },
-                        onClick = { dialogTab = 1 }
-                    )
+                    SearchableSetting(SettingsSection.AGY_CLOUD, L.cloud.agyCloudUi.connectionsGithubDrive, keywords = "link accounts google plugins") {
+                        CloudSettingsRow(
+                            icon = Icons.Outlined.Link,
+                            title = L.cloud.agyCloudUi.connectionsGithubDrive,
+                            value = when {
+                                !githubChecked -> "…"
+                                github == null -> ""
+                                github!!.connected -> L.cloud.agyCloudUi.githubConnected
+                                github!!.expired -> L.cloud.agyCloudUi.githubExpired
+                                else -> L.cloud.agyCloudUi.githubNotConnected
+                            },
+                            onClick = { dialogTab = 1 }
+                        )
+                    }
                 }
             }
             cloudError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
@@ -495,7 +509,7 @@ private fun ProjectCard(
                 Spacer(Modifier.width(8.dp))
                 Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
-                    IconButton(onClick = { menu = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, L.common.more, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = { menu = true }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.MoreVert, L.common.more, modifier = Modifier.size(18.dp)) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(L.common.rename) }, onClick = { menu = false; onRename() })
                         DropdownMenuItem(text = { Text(L.common.delete, color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
@@ -572,7 +586,7 @@ private fun CloudProjectEditor(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(L.cloud.agyCloudUi.githubRepos, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { reload++ }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Refresh, L.common.reload, modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = { reload++ }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(30.dp)) { Icon(Icons.Outlined.Refresh, L.common.reload, modifier = Modifier.size(18.dp)) }
                 }
                 when {
                     notConnected -> {

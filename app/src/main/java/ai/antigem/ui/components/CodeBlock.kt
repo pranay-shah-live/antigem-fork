@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.data.clipboard.SafeClipboard
+import ai.antigem.ui.components.feedselect.isInFeedSelection
+import ai.antigem.ui.components.feedselect.rememberFeedText
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -320,7 +322,7 @@ fun CodeBlock(
             if (isPreviewable) {
                 IconButton(
                     onClick = { selectedTab = if (selectedTab == 1) 0 else 1 },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     // one button that shows where a tap goes: the eye opens the preview, </> goes back to the code
                     Icon(
@@ -337,7 +339,7 @@ fun CodeBlock(
                 if (selectedTab == 1) {
                     IconButton(
                         onClick = { reloadKey++ },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -352,7 +354,7 @@ fun CodeBlock(
             // Fullscreen Button (always present for all code blocks and preview modes)
             IconButton(
                 onClick = { isFullscreen = true },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.OpenInFull,
@@ -366,7 +368,7 @@ fun CodeBlock(
             if (isLongCode && selectedTab == 0) {
                 IconButton(
                     onClick = { toggleExpand() },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -385,7 +387,7 @@ fun CodeBlock(
                         Toast.makeText(context, L.components.codeBlock.codeCopiedToClipboard, Toast.LENGTH_SHORT).show()
                     }
                 },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
             ) {
                 if (isCopied) {
                     Icon(
@@ -408,7 +410,7 @@ fun CodeBlock(
             if (isShellCode) {
                 IconButton(
                     onClick = { showRunDialog = true },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.PlayArrow,
@@ -464,20 +466,31 @@ fun CodeBlock(
             val horizontalScroll = rememberScrollState()
 
             Box(modifier = Modifier.fillMaxWidth()) {
-                // Rebuilt on expand/collapse so a live selection can't point at swapped-out text
-                key(isExpanded) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(
-                            text = displayText,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.5.sp,
-                            lineHeight = 19.sp,
-                            softWrap = false,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(horizontalScroll)
-                                .padding(horizontal = 14.dp, vertical = 12.dp)
-                        )
+                val inFeed = isInFeedSelection()
+                val codeFeed = rememberFeedText(0L)
+                val codeText: @Composable () -> Unit = {
+                    Text(
+                        text = displayText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        softWrap = false,
+                        onTextLayout = { codeFeed?.onTextLayout?.invoke(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(horizontalScroll)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .then(codeFeed?.modifier ?: Modifier)
+                    )
+                }
+                if (inFeed) {
+                    codeText()
+                } else {
+                    // Rebuilt on expand/collapse so a live selection can't point at swapped-out text
+                    key(isExpanded) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            codeText()
+                        }
                     }
                 }
             }

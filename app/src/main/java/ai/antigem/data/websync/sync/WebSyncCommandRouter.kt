@@ -24,11 +24,72 @@ class WebSyncCommandRouter(
     private val application: Application,
     private val viewModelProvider: () -> ChatViewModel,
     private val settingsRegistry: WebSyncSettingsRegistry,
+    private val settingsPageBuilder: WebSyncSettingsPageBuilder = WebSyncSettingsPageBuilder(application, viewModelProvider),
     private val onSettingsChanged: () -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    fun dispatch(action: String, payload: JSONObject): WebSyncServer.CommandResult {
+    suspend fun dispatchSuspend(action: String, payload: JSONObject): WebSyncServer.CommandResult {
+        return runCatching {
+            when (action) {
+                "settings_get_page" -> {
+                    val pageId = payload.optNonBlankString("page")
+                        ?: return WebSyncServer.CommandResult(false, "Missing page id")
+                    val page = settingsPageBuilder.buildPageSuspend(pageId)
+                        ?: return WebSyncServer.CommandResult(false, "Unknown settings page: $pageId")
+                    WebSyncServer.CommandResult(true, data = JSONObject().put("page", page))
+                }
+                "settings_action" -> {
+                    val pageId = payload.optNonBlankString("page")
+                        ?: return WebSyncServer.CommandResult(false, "Missing page id")
+                    val itemId = payload.optNonBlankString("id")
+                        ?: return WebSyncServer.CommandResult(false, "Missing item id")
+                    val rowId = payload.optNonBlankString("rowId")
+                    val actionId = payload.optNonBlankString("actionId")
+                    val values = payload.optJSONObject("values")
+                    val result = settingsPageBuilder.handleActionSuspend(pageId, itemId, rowId, actionId, values)
+                    val updatedPage = if (result.refreshPage) settingsPageBuilder.buildPageSuspend(pageId) else null
+                    buildSettingsCommandResult(result, updatedPage)
+                }
+                "settings_change" -> {
+                    val pageId = payload.optNonBlankString("page")
+                        ?: return WebSyncServer.CommandResult(false, "Missing page id")
+                    val itemId = payload.optNonBlankString("id")
+                        ?: return WebSyncServer.CommandResult(false, "Missing item id")
+                    val rowId = payload.optNonBlankString("rowId")
+                    val rawValue = if (payload.has("value")) payload.opt("value") else null
+                    val result = settingsPageBuilder.handleChangeSuspend(pageId, itemId, rowId, rawValue)
+                    val updatedPage = if (result.refreshPage) settingsPageBuilder.buildPageSuspend(pageId) else null
+                    buildSettingsCommandResult(result, updatedPage)
+                }
+                else -> dispatchSync(action, payload)
+            }
+        }.getOrElse { e ->
+            WebSyncServer.CommandResult(false, e.message ?: "Command failed")
+        }
+    }
+
+    private fun JSONObject.optNonBlankString(key: String): String? =
+        if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
+
+    private fun buildSettingsCommandResult(
+        result: WebSyncActionResult,
+        updatedPage: JSONObject?
+    ): WebSyncServer.CommandResult {
+        val data = JSONObject().apply {
+            put("ok", result.ok)
+            if (updatedPage != null) put("page", updatedPage)
+            if (result.message != null) put("message", result.message)
+            put("level", result.level)
+            if (result.openUrl != null) put("openUrl", result.openUrl)
+            if (result.androidOnlyFallback) put("androidOnlyFallback", true)
+            result.updatedValue?.let { put("value", it) }
+        }
+        val error = if (!result.ok) result.message ?: "Action failed" else null
+        return WebSyncServer.CommandResult(ok = result.ok, error = error, data = data)
+    }
+
+    private fun dispatchSync(action: String, payload: JSONObject): WebSyncServer.CommandResult {
         return runCatching {
             when (action) {
                 // ---- Chats & Agents ----
@@ -476,20 +537,15 @@ class WebSyncCommandRouter(
                     NotesRepository.init(application)
                     val id = payload.optString("id")
                     val title = payload.optString("title")
-                    val body = payload.optString("body")
+                    val text = payload.optString("body")
                     val pinned = payload.optBoolean("pinned", false)
                     val saved = if (id.isBlank()) {
-                        NotesRepository.create(
-                            kind = ai.antigem.data.notes.NoteKind.NOTE,
-                            title = title,
-                            text = body,
-                            pinned = pinned
-                        )
+                        NotesRepository.create(kind = ai.antigem.data.notes.NoteKind.NOTE, title = title, text = text, pinned = pinned)
                     } else {
                         NotesRepository.update(id) { existing ->
                             existing.copy(
                                 title = if (payload.has("title")) title else existing.title,
-                                text = if (payload.has("body")) body else existing.text,
+                                text = if (payload.has("body")) text else existing.text,
                                 pinned = if (payload.has("pinned")) pinned else existing.pinned,
                                 updatedAt = System.currentTimeMillis()
                             )

@@ -1,12 +1,13 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.theme.ChatWallpaper
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.themeHasWallpaper
 import ai.antigem.theme.themeWallpaperPreview
-import androidx.activity.compose.rememberLauncherForActivityResult
+import ai.antigem.ui.components.rememberFilePickerLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.compose.foundation.selection.toggleable
+import ai.antigem.ui.components.mergedIntoRow
 
 /**
  * Settings → Themes: what shows behind the chat and the sidebar. The theme's own wallpaper (themes that have one),
@@ -59,7 +62,7 @@ fun ChatWallpaperCard(cardBg: Color) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mode = ChatWallpaper.mode
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val pick = rememberFilePickerLauncher(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             if (!ChatWallpaper.setPicture(context, uri)) {
                 android.widget.Toast.makeText(context, L.settings.chatWallpaper.couldNotOpen, android.widget.Toast.LENGTH_SHORT).show()
@@ -72,7 +75,10 @@ fun ChatWallpaperCard(cardBg: Color) {
         shape = RoundedCornerShape(12.dp),
         color = cardBg,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.searchableSetting(
+            SettingsSection.THEMES, L.settings.chatWallpaper.title, hint = L.settings.chatWallpaper.hint,
+            keywords = "background picture image photo"
+        ).fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(L.settings.chatWallpaper.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -165,9 +171,14 @@ fun ChatWallpaperCard(cardBg: Color) {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     Modifier
+                        .searchableSetting(
+                            SettingsSection.THEMES, L.settings.chatWallpaper.soften, hint = L.settings.chatWallpaper.softenHint,
+                            keywords = "blur wallpaper"
+                        )
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Switch) { ChatWallpaper.changeSoften(!ChatWallpaper.soften) }
+                        // one TalkBack item with its on/off state (same tap and ripple as before)
+                        .toggleable(value = ChatWallpaper.soften, role = Role.Switch) { ChatWallpaper.changeSoften(it) }
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -178,7 +189,8 @@ fun ChatWallpaperCard(cardBg: Color) {
                     Switch(
                         checked = ChatWallpaper.soften,
                         onCheckedChange = { ChatWallpaper.changeSoften(it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ClaudeTerracotta)
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ClaudeTerracotta),
+                        modifier = Modifier.mergedIntoRow()
                     )
                 }
             }

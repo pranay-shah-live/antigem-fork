@@ -52,8 +52,16 @@ object AttentionHub {
         val detail: String,
         /** A simple question's answers; empty: answered in the chat. */
         val options: List<String>,
-        val since: Long
-    )
+        val since: Long,
+        /**
+         * The whole command when [text] (one line, clipped for showing) is not all of it: a command of several lines or a
+         * long one. Teams' approval policy judges this ("git commit -m …" on line one can end in "&& git push" further down).
+         */
+        val full: String = ""
+    ) {
+        /** What the request really runs: [full], else [text]. */
+        val whole: String get() = full.ifBlank { text }
+    }
 
     /** What the chat does now; [kind]: run, read, edit, search, web, agent, plan, tool. */
     data class Step(val kind: String, val text: String)
@@ -129,6 +137,7 @@ object AttentionHub {
         "claude" -> AgentKind.CLAUDE
         "opencode" -> AgentKind.OPENCODE
         "codex" -> AgentKind.CODEX
+        "dsh" -> AgentKind.DSH
         else -> null
     }
 
@@ -136,6 +145,7 @@ object AttentionHub {
         AgentKind.CLAUDE -> "claude"
         AgentKind.OPENCODE -> "opencode"
         AgentKind.CODEX -> "codex"
+        AgentKind.DSH -> "dsh"
         else -> ""
     }
 
@@ -152,7 +162,8 @@ object AttentionHub {
                     text = w.optString("text"),
                     detail = w.optString("detail"),
                     options = w.optJSONArray("options")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
-                    since = w.optLong("since")
+                    since = w.optLong("since"),
+                    full = w.optString("full")
                 )
             }
         }.orEmpty()
@@ -227,18 +238,26 @@ object AttentionHub {
                 run != null -> "run_command"
                 else -> name
             },
-            text = text.lineSequence().firstOrNull()?.take(300).orEmpty(), detail = "", options = emptyList(), since = System.currentTimeMillis()
+            text = text.lineSequence().firstOrNull()?.take(300).orEmpty(), detail = "", options = emptyList(), since = System.currentTimeMillis(),
+            full = text.trim().takeIf { it.contains('\n') || it.length > 300 }?.take(16_000).orEmpty()
         )
     }
 
     // ------------------------------------------------------------------ acting on it
 
-    /** The item can be answered without opening the chat ([action] approve / deny, or a simple question's option). */
+    /**
+     * The item can be answered without opening the chat ([action] approve / deny, a simple question's option, or a
+     * DeepSeek Harness plan review: approve, or deny = keep planning).
+     */
     fun canAnswerOutside(c: ChatState, item: Item): Boolean = when (item.kind) {
         APPROVAL -> true
-        QUESTION -> c.agent == AgentKind.CLAUDE && item.options.isNotEmpty()
+        QUESTION -> (c.agent == AgentKind.CLAUDE || c.agent == AgentKind.DSH) && item.options.isNotEmpty()
+        PLAN -> c.agent == AgentKind.DSH
         else -> false
     }
+
+    /** Answered with approve / deny buttons (an approval, or a plan review: approve or keep planning). */
+    fun isYesNo(item: Item): Boolean = item.kind == APPROVAL || item.kind == PLAN
 
     /** Approves, denies or answers [itemId] of [chatId]. [action]: "approve", "deny" or "answer" (with [answer]). */
     suspend fun answer(

@@ -27,6 +27,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 @Composable
@@ -43,20 +44,30 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
     val onlineIds by server.onlineSessionIds.collectAsState()
     val pendingPairs by server.pairingManager.pendingForPhone.collectAsState()
 
+    // True only when Web Sync is enabled but the server has stayed down long enough to
+    // rule out the normal bind delay right after enabling it.
+    val showNotRunning by produceState(false, enabled, isRunning) {
+        value = false
+        if (enabled && !isRunning) {
+            delay(1500)
+            value = true
+        }
+    }
+
     var showQrPasteDialog by remember { mutableStateOf(false) }
 
     Column(
         Modifier
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Master Toggle
         Card(
             colors = CardDefaults.cardColors(containerColor = cardBg),
             border = cardBorder,
-            shape = RoundedCornerShape(14.dp)
+            shape = RoundedCornerShape(18.dp)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val onToggle: (Boolean) -> Unit = { on -> WebSyncManager.setEnabled(context, on) }
@@ -76,19 +87,66 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                     Column(Modifier.weight(1f)) {
                         Text("Web Sync", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text(
-                            if (isRunning) "Listening on port $boundPort" else "Steer this phone's agents and chats from any desktop browser",
+                            when {
+                                isRunning -> "Listening on port $boundPort"
+                                showNotRunning -> "Not running · toggle off and on to restart the server"
+                                else -> "Steer this phone's agents and chats from any desktop browser"
+                            },
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            color = if (showNotRunning) MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                         )
                     }
                     Spacer(Modifier.width(8.dp))
                     Switch(checked = enabled, onCheckedChange = onToggle, modifier = Modifier.mergedIntoRow())
                 }
+                if (enabled) {
+                    HorizontalDivider(
+                        thickness = 0.6.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            WebSyncManager.setEnabled(context, false)
+                            WebSyncManager.setEnabled(context, true)
+                            Toast.makeText(context, "Restarting Web Sync server…", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Restart server")
+                    }
+                }
             }
         }
 
         if (enabled) {
+            if (showNotRunning) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)),
+                    border = cardBorder,
+                    shape = RoundedCornerShape(18.dp)
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "WEB SYNC ISN'T RUNNING",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            "The switch is on, but the server isn't listening on any port. Toggle Web Sync off and back on to restart it.",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+            }
+
             // Reachable URLs
             val urls = remember(isRunning, boundPort) { server.getReachableUrls() }
             Card(
@@ -109,7 +167,7 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
-                    urls.forEach { (label, url) ->
+                    urls.forEachIndexed { index, (label, url) ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
@@ -125,10 +183,17 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                                 Icon(Icons.Outlined.ContentCopy, "Copy URL", modifier = Modifier.size(18.dp))
                             }
                         }
+                        if (index < urls.lastIndex) {
+                            HorizontalDivider(
+                                thickness = 0.6.dp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = { showQrPasteDialog = true },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Outlined.QrCodeScanner, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -208,7 +273,7 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     } else {
-                        sessions.forEach { s ->
+                        sessions.forEachIndexed { index, s ->
                             val online = s.sessionId in onlineIds
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -231,6 +296,12 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                                 IconButton(onClick = { server.sessionStore.revokeSession(s.sessionId) }) {
                                     Icon(Icons.Outlined.LinkOff, "Unlink", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                 }
+                            }
+                            if (index < sessions.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 0.6.dp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                                )
                             }
                         }
                     }

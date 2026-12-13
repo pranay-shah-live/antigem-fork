@@ -67,12 +67,6 @@ class WebSyncStateCoordinator(
                 }
             }
             launch {
-                viewModel.currentConversation.collectLatest { conv ->
-                    val obj = conv?.let { JSONObject(json.encodeToString(it)) } ?: JSONObject.NULL
-                    broadcastEvent("current_conversation", JSONObject().put("currentConversation", obj))
-                }
-            }
-            launch {
                 viewModel.messages.collectLatest { msgs ->
                     // Batch rapid streaming updates (~40 ms)
                     messageDebounceJob?.cancel()
@@ -184,7 +178,7 @@ class WebSyncStateCoordinator(
         messageDebounceJob = null
     }
 
-    override fun buildSnapshotJson(): JSONObject {
+    override suspend fun buildSnapshotJson(): JSONObject {
         val vm = viewModel
         val seq = seqCounter.get()
         return JSONObject().apply {
@@ -196,7 +190,6 @@ class WebSyncStateCoordinator(
             put("enabledAgents", JSONArray(vm.enabledAgents.value.map { it.name }))
             put("conversations", JSONArray(json.encodeToString(vm.allConversations.value)))
             put("pinnedIds", JSONArray(PinnedChats.ids.value.toList()))
-            put("currentConversation", vm.currentConversation.value?.let { JSONObject(json.encodeToString(it)) } ?: JSONObject.NULL)
             put("messages", JSONArray(json.encodeToString(vm.messages.value)))
             put("isStreaming", vm.isStreaming.value)
             put("isLoadingConversation", vm.isLoadingConversation.value)
@@ -235,12 +228,12 @@ class WebSyncStateCoordinator(
                 }
             })
             put("activeTabPath", IdeDaemonManager.activeTabPath.value ?: JSONObject.NULL)
-            put("settings", kotlinx.coroutines.runBlocking { settingsRegistry.exportAllJson() })
+            put("settings", settingsRegistry.exportAllJson())
         }
     }
 
-    override fun handleCommand(action: String, payload: JSONObject): WebSyncServer.CommandResult =
-        commandRouter.dispatch(action, payload)
+    override suspend fun handleCommand(action: String, payload: JSONObject): WebSyncServer.CommandResult =
+        commandRouter.dispatchSuspend(action, payload)
 
     override fun onClientConnected(client: WebSyncServer.WsClient) {
         val helloAck = JSONObject().apply {
@@ -251,7 +244,14 @@ class WebSyncStateCoordinator(
         }
         client.sendText(helloAck.toString())
         scope.launch {
-            client.sendText(buildSnapshotJson().toString())
+            val snap = runCatching { buildSnapshotJson() }.getOrDefault(
+                JSONObject().apply {
+                    put("type", "snapshot")
+                    put("seq", seqCounter.get())
+                    put("conversationError", "Snapshot build failed")
+                }
+            )
+            client.sendText(snap.toString())
         }
     }
 
@@ -270,7 +270,14 @@ class WebSyncStateCoordinator(
                     replayed.forEach { client.sendText(it) }
                 } else {
                     scope.launch {
-                        client.sendText(buildSnapshotJson().toString())
+                        val snap = runCatching { buildSnapshotJson() }.getOrDefault(
+                            JSONObject().apply {
+                                put("type", "snapshot")
+                                put("seq", seqCounter.get())
+                                put("conversationError", "Snapshot build failed")
+                            }
+                        )
+                        client.sendText(snap.toString())
                     }
                 }
             }
@@ -278,15 +285,21 @@ class WebSyncStateCoordinator(
                 val reqId = msg.optString("reqId")
                 val action = msg.optString("action")
                 val payload = msg.optJSONObject("payload") ?: JSONObject()
-                val res = handleCommand(action, payload)
-                val ack = JSONObject().apply {
-                    put("type", "ack")
-                    put("reqId", reqId)
-                    put("ok", res.ok)
-                    if (res.error != null) put("error", res.error)
-                    if (res.data != null) put("data", res.data)
+                scope.launch(Dispatchers.IO) {
+                    val res = runCatching {
+                        commandRouter.dispatchSuspend(action, payload)
+                    }.getOrElse { e ->
+                        WebSyncServer.CommandResult(false, e.message ?: "Command failed")
+                    }
+                    val ack = JSONObject().apply {
+                        put("type", "ack")
+                        put("reqId", reqId)
+                        put("ok", res.ok)
+                        if (res.error != null) put("error", res.error)
+                        if (res.data != null) put("data", res.data)
+                    }
+                    client.sendText(ack.toString())
                 }
-                client.sendText(ack.toString())
             }
         }
     }

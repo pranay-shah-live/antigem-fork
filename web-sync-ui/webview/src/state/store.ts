@@ -68,11 +68,15 @@ export interface Toast {
   id: number;
   level: 'info' | 'warning' | 'error' | 'success';
   message: string;
+  /** when set, the toast offers a "Don't show again" button that remembers this choice */
+  dismissKey?: string;
 }
 
 export interface AppState {
   initialized: boolean;
   viewKind: 'sidebar' | 'panel' | 'browser';
+  /** The browser's link to the phone itself (Web Sync); null until the bridge reports one. */
+  connection: 'connecting' | 'connected' | 'disconnected' | null;
   workspaceFolders: WorkspaceFolder[];
   /** Project of the next new chat (file:// URI). */
   workspaceUri: string | null;
@@ -125,6 +129,7 @@ const saved = host.getState<{ ui?: Partial<ViewUi> }>();
 export const [state, setState] = createStore<AppState>({
   initialized: false,
   viewKind: 'sidebar',
+  connection: null,
   workspaceFolders: [],
   workspaceUri: null,
   defaultAgent: 'AGY',
@@ -200,9 +205,9 @@ export function setUi<K extends keyof ViewUi>(key: K, value: ViewUi[K]) {
 // ------------------------------------------------------------------------------------------------ host → view
 
 let toastId = 0;
-export function showToast(message: string, level: Toast['level'] = 'info') {
+export function showToast(message: string, level: Toast['level'] = 'info', dismissKey?: string) {
   const id = ++toastId;
-  setState('toasts', (t) => [...t, { id, level, message }]);
+  setState('toasts', (t) => [...t, { id, level, message, ...(dismissKey != null ? { dismissKey } : {}) }]);
   setTimeout(() => setState('toasts', (t) => t.filter((x) => x.id !== id)), level === 'error' ? 5000 : 3000);
 }
 
@@ -272,6 +277,9 @@ function applyChat(conversationId: string | null, patch: ChatPatch) {
 
 function onHostMessage(msg: HostToView) {
   switch (msg.type) {
+    case 'connection':
+      setState('connection', msg.state);
+      break;
     case 'init':
       batch(() => {
         setState({
@@ -314,7 +322,7 @@ function onHostMessage(msg: HostToView) {
       setState('commands', msg.agent, reconcile(msg.commands));
       break;
     case 'toast':
-      showToast(msg.message, msg.level);
+      showToast(msg.message, msg.level, msg.dismissKey);
       break;
     case 'uiPrefs':
       batch(() => {
@@ -479,20 +487,6 @@ export function sendMessage(text: string, attachments: ChatAttachment[]) {
   const running = state.chat.isStreaming;
   batch(() => {
     if (!state.chat.conversationId) setState('chat', 'conversationId', conversationId);
-    if (!running) {
-      // shown at once; replaced by the host's copy when it lists the chat
-      const local: ChatMessage = {
-        id: `local-${uuid()}`,
-        conversationId,
-        role: 'USER',
-        content: text,
-        toolCalls: [],
-        isStreaming: false,
-        attachments,
-        createdAt: Date.now(),
-      };
-      setState('chat', 'pending', (p) => [...p, local]);
-    }
     setState('chat', 'sentTick', (n) => n + 1);
     if (!running) {
       setAwaitingReply(true);

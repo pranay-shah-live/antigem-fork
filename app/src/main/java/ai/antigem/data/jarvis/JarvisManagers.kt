@@ -20,6 +20,19 @@ import org.json.JSONObject
 object JarvisManagers {
     const val VOICE = "voice"
 
+    /**
+     * Key prefix of a guest: Jarvis called into a normal chat with "/jarvis …" (see JarvisGuest). A guest has its own
+     * manager (memory, guide version, hidden chat) but is NOT a Jarvis chat: the chat stays a normal chat in every list.
+     */
+    const val GUEST_PREFIX = "guest:"
+
+    fun guestKey(chatId: String): String = GUEST_PREFIX + chatId
+
+    fun isGuest(key: String?): Boolean = !key.isNullOrBlank() && key.startsWith(GUEST_PREFIX)
+
+    /** The normal chat id a guest key belongs to, or null. */
+    fun guestChatId(key: String?): String? = key?.takeIf { isGuest(it) }?.removePrefix(GUEST_PREFIX)
+
     data class Step(val n: Int, val text: String, val status: String = "todo", val note: String = "")
 
     data class Mission(
@@ -61,9 +74,15 @@ object JarvisManagers {
         val bootFor: String = "",
         val createdAt: Long = System.currentTimeMillis(),
         /** Last time a message (the user's or news) was sent to this chat. */
-        val lastSentAt: Long = 0L
+        val lastSentAt: Long = 0L,
+        /**
+         * The hidden chat this guest works in (Jarvis called into a normal chat with "/jarvis …", see [GUEST_PREFIX]).
+         * Empty until the first question; the same chat answers every later one.
+         */
+        val guestChatId: String = ""
     ) {
         val isVoice: Boolean get() = key == VOICE
+        val isGuest: Boolean get() = JarvisManagers.isGuest(key)
         /** Replies are read out loud: the chat's Voice switch, and only while Jarvis' voice side is on (not "chat only"). */
         val voiceOn: Boolean get() = speak && JarvisPreferences.voiceAssistant.value
     }
@@ -94,7 +113,7 @@ object JarvisManagers {
 
     fun isTextManager(id: String?): Boolean = !id.isNullOrBlank() && id != VOICE && _managers.value.containsKey(id)
 
-    fun textKeys(): List<String> = _managers.value.keys.filter { it != VOICE }
+    fun textKeys(): List<String> = _managers.value.keys.filter { it != VOICE && !isGuest(it) }
 
     /** The manager a chat belongs to: its own key for a text chat, [VOICE] for the voice chat, null otherwise. */
     fun keyForChat(chatId: String?): String? = when {
@@ -105,7 +124,7 @@ object JarvisManagers {
     }
 
     /** A valid owner: a text chat that still exists as a manager, otherwise the voice chat. */
-    fun ownerOrVoice(key: String?): String = if (isTextManager(key)) key!! else VOICE
+    fun ownerOrVoice(key: String?): String = if (isTextManager(key) || isGuest(key)) key!! else VOICE
 
     /** Who is calling a tool, and whether that is certain (not a guess between several Jarvis chats at work). */
     data class Caller(val key: String, val sure: Boolean)
@@ -187,6 +206,25 @@ object JarvisManagers {
         if (_managers.value.containsKey(chatId)) return
         update(chatId) { Manager(chatId, agent = agent, speak = speak) }
     }
+
+    /**
+     * Makes [chatId] a guest: Jarvis called into that normal chat with "/jarvis …". The chat itself stays a normal chat
+     * (it is not added to [JarvisPreferences.chatIds] and gets no command strip); only the guest's own memory lives here.
+     */
+    fun registerGuest(chatId: String, agent: AgentKind, speak: Boolean = false) {
+        if (chatId.isBlank() || chatId == VOICE || isGuest(chatId)) return
+        val key = guestKey(chatId)
+        if (_managers.value.containsKey(key)) return
+        update(key) { Manager(key, agent = agent, speak = speak) }
+    }
+
+    /** The guest of a normal chat, or null when Jarvis was never called into it. */
+    fun guestFor(chatId: String?): Manager? = chatId?.takeIf { it.isNotBlank() }?.let { _managers.value[guestKey(it)] }
+
+    fun removeGuest(chatId: String?) = chatId?.takeIf { it.isNotBlank() }?.let { remove(guestKey(it)) } ?: Unit
+
+    /** The hidden chat the guest answers in (set on its first question). */
+    fun setGuestChat(chatId: String, guestChatId: String) = update(guestKey(chatId)) { it.copy(guestChatId = guestChatId) }
 
     @Synchronized
     fun remove(key: String) {
@@ -353,7 +391,7 @@ object JarvisManagers {
         _managers.value.values.forEach { m ->
             arr.put(JSONObject().apply {
                 put("key", m.key); put("agent", m.agent?.name ?: ""); put("speak", m.speak); put("boot", m.bootFor)
-                put("created", m.createdAt); put("sent", m.lastSentAt)
+                put("created", m.createdAt); put("sent", m.lastSentAt); put("guest_chat", m.guestChatId)
                 put("mission", JSONObject().apply {
                     put("goal", m.mission.goal); put("done_when", m.mission.doneWhen); put("status", m.mission.status)
                     put("autopilot", m.mission.autopilot); put("notes", m.mission.notes); put("updated", m.mission.updatedAt)
@@ -403,7 +441,8 @@ object JarvisManagers {
                 teams = teams,
                 bootFor = o.optString("boot"),
                 createdAt = o.optLong("created", System.currentTimeMillis()),
-                lastSentAt = o.optLong("sent")
+                lastSentAt = o.optLong("sent"),
+                guestChatId = o.optString("guest_chat")
             )
         }
         return out
