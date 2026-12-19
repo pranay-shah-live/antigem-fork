@@ -10,7 +10,8 @@ Commits on `merge-test`, oldest first:
 2. `78014bce` "fix(voice): reliable readback with exact correlation and a buffered audio gate".
 3. `fca558b5` "fix(voice): gate on the matching readback utterance".
 4. `fdf67c35` "fix(voice): keep the shadow context on a reused voice chat".
-5. The commit that adds the fifth-pass section below, "fix(voice): open the readback window on the marker".
+5. `b6141a5f` "fix(voice): open the readback window on the marker".
+6. The commit that adds the sixth-pass section below, "fix(voice): stop muting the voice agent in bridge mode".
 
 The first pass failed on device. The second pass was tested live on the new APK and one more gate bug was found (third pass).
 
@@ -127,11 +128,27 @@ Verification this time: `:app:compileDebugKotlin` and the new unit tests were ru
 
 Pending: install and repeat the call. Expected Call log: `readback written`, `readback turn pushed`, `gate open (readback window)`, then the summary heard.
 
+## Sixth pass: the mute gate is gone
+
+The window build (`b6141a5f`) was tested live. It confirmed the last structural problem: arming before the push buffered the voice agent's own pre-marker answer, and opening the window replayed that answer late, after the harness reply, out of order. The gate kept turning one ordered stream into a jumbled one.
+
+Your requirement was explicit: it may answer on its own first, but the harness answer must also be spoken. So the sixth commit removes the mute entirely instead of tuning it again.
+
+What the sixth commit changes (Savant):
+
+| File | Change |
+|---|---|
+| `AgyVoiceCall.kt` | Bridge-mode audio is played like native audio. The gate, its buffer, its window and `stopSpeaking()` are deleted. |
+| `HarnessVoiceBridge.kt` | The gate polling, marker wait, arm/open/close calls and seq bookkeeping are deleted. A finished reply writes `reply-<token>.json` and pushes the readback turn. Matching stays only for the echo guard. |
+| `hook.py` | No longer writes `speaking-<token>.txt` (nothing reads it). Token correlation, no blocking, no answering real turns, 30 min expiry stay. |
+
+What remains of the bridge: exact token correlation, reasoning-free summary extraction, the shadow-context handoff, Jev routing, the echo guard, and the readback push. The voice agent speaks its own answers and the injected readback in natural order.
+
 ## Rollback
 
 1. Revert the latest pass only: `git revert HEAD` on `merge-test` and push.
-2. Revert all the reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD fdf67c35 fca558b5 78014bce` (newest first).
-3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD fdf67c35 fca558b5 78014bce 91a92738`.
+2. Revert all the reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD b6141a5f fdf67c35 fca558b5 78014bce` (newest first).
+3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD b6141a5f fdf67c35 fca558b5 78014bce 91a92738`.
 4. Reinstall the previous `vF2.1.0-debug` APK if needed (same signing key). No data migration is involved, so app data survives.
 
 The instructions above assume no later commits on `merge-test`; run `git log --oneline` and revert by hash if there are.
