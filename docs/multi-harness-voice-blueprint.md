@@ -243,7 +243,8 @@ The first push-triggered readback (`91a92738`) failed on device in Codex and Ope
 - **Fix**: exact `<voice>` extraction after stripping; token per readback (`reply-<token>.json`, trigger carries it, `speaking-<token>.txt`); gate armed before the push, previous answer dropped, readback buffered and replayed, closed after it plays; newest-wins with barge-in; echo guard; Jev split restored; `DFN` denoising lines moved to logcat only.
 - **Verification**: summary extraction checked against the exported Codex and OpenCode chats; hook checked against fake records; `scripts/check_fork_locks.py` passes. Kotlin compile and unit tests run in CI (no local Android SDK).
 - **Live test on the new APK**: `audio_timing` is sent and its seqs line up with `voice_transcript` seqs (item 3 verified). The readback was generated, but the voice agent spoke a preamble first and the gate opened and closed on that, muting the real readback. The next pass buffers audio tagged by seq and opens only on the matching readback utterance; see the third-pass section of `docs/voice-readback-fix-tracker.md`.
-- **Pending live check**: install the next debug APK and repeat the same call; expect `gate open on readback (seq N)`, then `gate closed` after it plays.
+- **Live test on `fca558b5`**: every readback was skipped with `readback skipped (no shadow context)`, because `prepareShadowVoiceCall()` handed the shadow to the bridge only when it created one. The fourth pass sets the context on reuse too; see `docs/voice-readback-fix-tracker.md`.
+- **Pending live check**: install the next debug APK and repeat the same call; expect `readback written`, `gate open on readback (seq N)`, then `gate closed` after it plays.
 
 ### Done (pushed to `origin/merge-test`, tip `ef25ac8a`, CI run `504934...` green, `check_fork_locks.py` passes)
 - **Phase 1: UI Button + Bridge Core**
