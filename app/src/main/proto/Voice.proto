@@ -20,6 +20,15 @@ import "LanguageServerService.proto";
 // language_server_call, voice_chat, snapshot); they are skipped when they arrive.
 
 message VoiceClientMessage {
+  // The session setup the hub expects first (field numbers from the real descriptor in the hub
+  // binary). Only the fields this app sets are declared; the rest keep the hub's defaults.
+  message Setup {
+    string cascade_id = 1;
+    string voice = 2;
+    int32 sample_rate_hertz = 3;
+    // false stops the voice agent from narrating its progress before the actual answer
+    bool speak_progress = 12;
+  }
   message SettingsUpdate {
     exa.language_server_pb.Model plan_model = 1;
     double playback_speed = 2;
@@ -29,6 +38,7 @@ message VoiceClientMessage {
     bool is_final = 2;
   }
   oneof kind {
+    Setup setup = 1;
     bytes mic_audio = 2;
     SettingsUpdate settings_update = 3;
     UserTranscript user_transcript = 5;

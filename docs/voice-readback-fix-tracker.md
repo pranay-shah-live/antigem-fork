@@ -11,7 +11,8 @@ Commits on `merge-test`, oldest first:
 3. `fca558b5` "fix(voice): gate on the matching readback utterance".
 4. `fdf67c35` "fix(voice): keep the shadow context on a reused voice chat".
 5. `b6141a5f` "fix(voice): open the readback window on the marker".
-6. The commit that adds the sixth-pass section below, "fix(voice): stop muting the voice agent in bridge mode".
+6. `51616b41` "fix(voice): stop muting the voice agent in bridge mode".
+7. The commit that adds the seventh-pass section below, "fix(voice): disable the voice agent's progress narration".
 
 The first pass failed on device. The second pass was tested live on the new APK and one more gate bug was found (third pass).
 
@@ -144,11 +145,21 @@ What the sixth commit changes (Savant):
 
 What remains of the bridge: exact token correlation, reasoning-free summary extraction, the shadow-context handoff, Jev routing, the echo guard, and the readback push. The voice agent speaks its own answers and the injected readback in natural order.
 
+## Seventh pass: turn off the voice agent's progress narration
+
+With the mute gone the readback works, but the voice agent talks too much before the real answer.
+
+The hub binary contains the real `VoiceClientMessage` descriptor, including a `Setup` message the app never sent. Recovered field numbers: `cascade_id = 1`, `voice = 2`, `sample_rate_hertz = 3`, `plan_model = 4`, `playback_speed = 5`, `sends_user_transcript = 6`, `backend = 10`, `variant = 11`, `speak_progress = 12`, `asr_hints = 13`, `drop = 14`, `call_id = 15`, `hosted_on_proxy = 16`, `agent_name = 20`, `persona_instructions = 21`, `business_hybrid = 22`.
+
+Change in the seventh commit (Savant): `Voice.proto` declares the subset of `Setup` we use (`cascade_id`, `voice`, `sample_rate_hertz`, `speak_progress`), and `AgyVoiceCall` sends it as the first message on connect with `speak_progress = false`.
+
+Risk: the hub may treat unset `Setup` fields as defaults instead of keeping the URL values. If the next call misbehaves (wrong voice, no model, no audio), revert this commit alone.
+
 ## Rollback
 
-1. Revert the latest pass only: `git revert HEAD` on `merge-test` and push.
-2. Revert all the reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD b6141a5f fdf67c35 fca558b5 78014bce` (newest first).
-3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD b6141a5f fdf67c35 fca558b5 78014bce 91a92738`.
+1. Revert the narration change only: `git revert HEAD` on `merge-test` and push.
+2. Revert the mute removal too: `git revert --no-edit HEAD 51616b41`.
+3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD 51616b41 b6141a5f fdf67c35 fca558b5 78014bce 91a92738`.
 4. Reinstall the previous `vF2.1.0-debug` APK if needed (same signing key). No data migration is involved, so app data survives.
 
 The instructions above assume no later commits on `merge-test`; run `git log --oneline` and revert by hash if there are.
