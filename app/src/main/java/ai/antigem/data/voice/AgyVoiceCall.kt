@@ -367,26 +367,59 @@ object AgyVoiceCall {
         s.send(VoiceClientMessage(settings_update = VoiceClientMessage.SettingsUpdate(plan_model = m)))
     }
 
-    // In bridgeMode, drop Gemini Live's unprompted filler/failure audio and only allow playback
-    // right after HarnessVoiceBridge sends a real readback (forwardToChat = false).
+    // In bridgeMode, Gemini Live's own audio is muted unless the gate is open for a readback.
     @Volatile
     private var bridgeAudioOpenUntilMs: Long = 0L
+
+    /** 20 s of 24 kHz voice audio: what a readback can buffer before the gate opens. */
+    private const val BRIDGE_BUFFER_MAX_BYTES = 24_000 * 2 * 20
+
+    /** Audio received while waiting for a readback to be identified, so its first words are not lost. */
+    private val bridgeAudioBuffer = ArrayDeque<ByteArray>()
+
+    @Volatile
+    private var bridgeAudioArmed = false
 
     /** Short deterministic chime confirming a spoken task was handed to the target harness. */
     fun playBridgeAck() {
         session?.player?.enqueue(Chimes.pulse)
     }
 
-    /** Temporarily opens Gemini Live audio in bridgeMode (e.g. for trivial Q&A kept on Gemini). */
-    fun openBridgeAudio(durationMs: Long = 20_000L) {
-        if (session?.bridgeMode == true) {
-            bridgeAudioOpenUntilMs = SystemClock.elapsedRealtime() + durationMs
+    /**
+     * Prepares the gate for an incoming readback: drops whatever was playing (the tail of an earlier
+     * answer must never be mistaken for it) and buffers the audio that follows until it is identified.
+     */
+    fun armBridgeAudio() {
+        val s = session ?: return
+        if (!s.bridgeMode) return
+        bridgeAudioOpenUntilMs = 0L
+        s.player.clear()
+        synchronized(bridgeAudioBuffer) {
+            bridgeAudioBuffer.clear()
+            bridgeAudioArmed = true
         }
     }
 
-    /** Closes any open Gemini Live audio window immediately when routing a task to the harness. */
+    /** Opens the gate for the armed readback: plays what was buffered, then the rest as it arrives. */
+    fun openBridgeAudio(durationMs: Long = 20_000L) {
+        val s = session ?: return
+        if (!s.bridgeMode) return
+        bridgeAudioOpenUntilMs = SystemClock.elapsedRealtime() + durationMs
+        val buffered = synchronized(bridgeAudioBuffer) {
+            val list = bridgeAudioBuffer.toList()
+            bridgeAudioBuffer.clear()
+            bridgeAudioArmed = false
+            list
+        }
+        Log.d(TAG, "bridge gate open: flushing ${buffered.size} buffered chunks")
+        buffered.forEach { s.player.enqueueVoice24k(it) }
+    }
+
+    /** Closes the gate and drops any buffered readback audio (new task, barge-in, call end). */
     fun closeBridgeAudio() {
         bridgeAudioOpenUntilMs = 0L
+        bridgeAudioArmed = false
+        synchronized(bridgeAudioBuffer) { bridgeAudioBuffer.clear() }
     }
 
     /** Barge-in: drops queued/playing readback audio and shuts the gate. */
@@ -400,7 +433,7 @@ object AgyVoiceCall {
         if (trimmed.isEmpty()) return false
         val s = session
         if (!forwardToChat && s?.bridgeMode == true) {
-            bridgeAudioOpenUntilMs = SystemClock.elapsedRealtime() + 20_000L
+            openBridgeAudio(20_000L)
         }
         val sentToVoice = s?.send(
             VoiceClientMessage(
@@ -592,13 +625,28 @@ object AgyVoiceCall {
     private fun onServerMessage(s: Session, m: VoiceServerMessage) {
         when {
             m.voice_audio != null -> {
-                if (s.bridgeMode && SystemClock.elapsedRealtime() > bridgeAudioOpenUntilMs) return
-                s.voiceStarted = true
-                s.player.enqueueVoice24k(m.voice_audio.toByteArray())
+                val pcm = m.voice_audio.toByteArray()
+                if (s.bridgeMode) {
+                    if (bridgeAudioOpenUntilMs > SystemClock.elapsedRealtime()) {
+                        s.voiceStarted = true
+                        s.player.enqueueVoice24k(pcm)
+                    } else if (bridgeAudioArmed) {
+                        // Keep the start of the readback: never let the buffer wrap onto its first words.
+                        synchronized(bridgeAudioBuffer) {
+                            val buffered = bridgeAudioBuffer.sumOf { it.size }
+                            if (buffered + pcm.size <= BRIDGE_BUFFER_MAX_BYTES) bridgeAudioBuffer.addLast(pcm)
+                        }
+                    }
+                    // not armed and not open: the voice agent's own answer is muted in bridge mode
+                } else {
+                    s.voiceStarted = true
+                    s.player.enqueueVoice24k(pcm)
+                }
             }
             m.clear_audio != null -> {
                 if (_state.value.agentSpeaking) note(s, L.voice.agyVoiceCall.theVoiceStoppedYouTalkedOver)
                 s.player.clear()
+                if (s.bridgeMode) closeBridgeAudio()
             }
             m.user_speech != null -> {
                 if (!m.user_speech.interim && m.user_speech.text.isNotBlank()) {
@@ -609,8 +657,14 @@ object AgyVoiceCall {
                 onUserSpeech(m.user_speech)
             }
             m.voice_transcript != null -> {
+                // logcat only: used to verify how transcript seqs line up with the audio stream
+                Log.d(TAG, "voice transcript seq=${m.voice_transcript.seq} audio_ms=${m.voice_transcript.audio_ms} text=${m.voice_transcript.text.take(80)}")
                 if (SystemClock.elapsedRealtime() - s.lastAgentChunkAt > 1500) note(s, L.voice.agyVoiceCall.theVoiceAnswers)
                 onVoiceTranscript(s, m.voice_transcript)
+            }
+            m.audio_timing != null -> {
+                // logcat only: the hub's timing for each audio seq, if it sends it at all
+                Log.d(TAG, "audio timing seq=${m.audio_timing.seq} audio_ms=${m.audio_timing.audio_ms}")
             }
             m.status != null -> onStatus(s, m.status)
             m.event != null -> {
@@ -775,6 +829,7 @@ object AgyVoiceCall {
         s.endRequested = true
         s.job?.cancel()
         runCatching { s.ws?.cancel() }
+        if (s.bridgeMode) closeBridgeAudio()
         s.release()
         if (session === s) {
             session = null
@@ -883,7 +938,8 @@ object AgyVoiceCall {
             // no automatic gain, as the Antigravity app: it lifts room noise in your pauses, so the voice agent keeps
             // waiting for you to finish instead of answering
             val agc = if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = false } }.getOrNull() else null
-            val dfn = DeepFilterAudioProcessor(app, MIC_RATE) { msg -> note(this, msg) }
+            // denoising diagnostics go to logcat only: they are noise in the call log
+            val dfn = DeepFilterAudioProcessor(app, MIC_RATE) { msg -> Log.d("AgyVoiceCall", msg) }
             try {
                 rec.startRecording()
                 if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {

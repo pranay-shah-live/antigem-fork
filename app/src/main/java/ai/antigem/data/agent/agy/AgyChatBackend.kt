@@ -1568,7 +1568,7 @@ class AgyChatBackend(
     }
 
     private companion object {
-        const val VOICE_BRIDGE_HOOK_VERSION = 4
+        const val VOICE_BRIDGE_HOOK_VERSION = 5
     }
 
     fun startPersistentStream(conversationId: String) {
