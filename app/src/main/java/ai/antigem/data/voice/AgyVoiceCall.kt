@@ -184,6 +184,8 @@ object AgyVoiceCall {
         val app = context.applicationContext
         AgyVoicePreferences.init(app)
         session?.let { teardown(it) }
+        // gate state is global: never carry a window or buffer over from an earlier call
+        closeBridgeAudio()
         lastStart = StartRequest(title, bridgeMode, prepare)
         val voice = AgyVoicePreferences.voice.value
         val language = AgyVoicePreferences.language.value
@@ -374,12 +376,8 @@ object AgyVoiceCall {
     /** 30 s of 24 kHz voice audio: what a readback can buffer before the gate opens. */
     private const val BRIDGE_BUFFER_MAX_BYTES = 24_000 * 2 * 30
 
-    /** Buffered agent audio tagged with its utterance seq, so only the readback's own words are played. */
-    private val bridgeAudioBuffer = ArrayDeque<Pair<Int, ByteArray>>()
-
-    /** The seq of the voice utterance whose audio is arriving (the hub sends it in audio_timing). */
-    @Volatile
-    private var bridgeAudioSeq = 0
+    /** Audio received while a readback is on its way, so its first words are not lost. */
+    private val bridgeAudioBuffer = ArrayDeque<ByteArray>()
 
     @Volatile
     private var bridgeAudioArmed = false
@@ -404,26 +402,18 @@ object AgyVoiceCall {
         }
     }
 
-    /** Opens the gate for everything buffered (trivia answer, or a readback that could not be matched). */
-    fun openBridgeAudio(durationMs: Long = 20_000L) = openBridgeAudioFrom(durationMs, 0)
-
-    /** Opens the gate from [seq] on: buffered audio of earlier utterances is dropped, never played. */
-    fun openBridgeAudioFromSeq(seq: Int, durationMs: Long = 120_000L) = openBridgeAudioFrom(durationMs, seq)
-
-    /** The seq of the utterance whose audio is arriving: used to close the gate when the readback ends. */
-    fun currentAudioSeq(): Int = bridgeAudioSeq
-
-    private fun openBridgeAudioFrom(durationMs: Long, minSeq: Int) {
+    /** Opens the gate: plays what was buffered, then the rest as it arrives, for [durationMs]. */
+    fun openBridgeAudio(durationMs: Long = 20_000L) {
         val s = session ?: return
         if (!s.bridgeMode) return
         bridgeAudioOpenUntilMs = SystemClock.elapsedRealtime() + durationMs
         val buffered = synchronized(bridgeAudioBuffer) {
-            val list = bridgeAudioBuffer.filter { it.first >= minSeq }.map { it.second }
+            val list = bridgeAudioBuffer.toList()
             bridgeAudioBuffer.clear()
             bridgeAudioArmed = false
             list
         }
-        Log.d(TAG, "bridge gate open (seq>=$minSeq): flushing ${buffered.size} buffered chunks")
+        Log.d(TAG, "bridge gate open: flushing ${buffered.size} buffered chunks")
         buffered.forEach { s.player.enqueueVoice24k(it) }
     }
 
@@ -643,13 +633,12 @@ object AgyVoiceCall {
                         s.voiceStarted = true
                         s.player.enqueueVoice24k(pcm)
                     } else if (bridgeAudioArmed) {
-                        // Tag with the utterance seq: the gate later plays only the readback's own words.
-                        // Over the cap the oldest audio goes, since the readback is the newest utterance.
+                        // Over the cap the oldest audio goes: a readback is the newest utterance.
                         synchronized(bridgeAudioBuffer) {
-                            bridgeAudioBuffer.addLast(bridgeAudioSeq to pcm)
-                            var buffered = bridgeAudioBuffer.sumOf { it.second.size }
+                            bridgeAudioBuffer.addLast(pcm)
+                            var buffered = bridgeAudioBuffer.sumOf { it.size }
                             while (buffered > BRIDGE_BUFFER_MAX_BYTES && bridgeAudioBuffer.isNotEmpty()) {
-                                buffered -= bridgeAudioBuffer.removeFirst().second.size
+                                buffered -= bridgeAudioBuffer.removeFirst().size
                             }
                         }
                     }
@@ -680,7 +669,6 @@ object AgyVoiceCall {
             }
             m.audio_timing != null -> {
                 // logcat only: the hub's timing for each audio seq (verified live: seqs line up with the audio)
-                bridgeAudioSeq = m.audio_timing.seq
                 Log.d(TAG, "audio timing seq=${m.audio_timing.seq} audio_ms=${m.audio_timing.audio_ms}")
             }
             m.status != null -> onStatus(s, m.status)
@@ -785,8 +773,6 @@ object AgyVoiceCall {
     }
 
     private fun onVoiceTranscript(s: Session, vt: VoiceServerMessage.VoiceTranscript) {
-        // The transcript can arrive before the first audio_timing of its seq: tag that audio right.
-        if (vt.seq > bridgeAudioSeq) bridgeAudioSeq = vt.seq
         val now = SystemClock.elapsedRealtime()
         val recent = now - s.lastAgentChunkAt < 1500
         s.lastAgentChunkAt = now
