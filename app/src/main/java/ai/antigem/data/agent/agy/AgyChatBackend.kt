@@ -1519,9 +1519,6 @@ class AgyChatBackend(
             val ws = ensureShadowVoiceHook(hub) ?: ai.antigem.data.remote.HostFileUri.of(workspaceUri)
             agyHubClient.startCascade(cascadeId = cached.cascadeId, modelEnum = modelEnum, workspaceUri = ws)
                 .exceptionOrNull()?.let { if (!isAlreadyOnHub(it.message)) throw it }
-            // Every call must hand the shadow to the bridge, not only the call that created it:
-            // a reused shadow used to leave the bridge without context and skip every readback.
-            ai.antigem.data.voice.HarnessVoiceBridge.setShadowContext(cached.cascadeId, agyHubClient)
             return cached.cascadeId to modelNumber
         }
 

@@ -5,11 +5,10 @@ Tracking document for the multi-harness voice readback work.
 **Author of every change in this document: SubQ Savant 1.4 Free ("Savant"), an AI agent.**
 The git commits carry the human git identity (Pranay Shah), so this document is the record of which agent actually wrote them. The first-pass design and its bugs, and the second-pass fixes, are all Savant's work.
 
-Commits on `merge-test`:
+Three commits on `merge-test`:
 1. `91a92738` "feat(voice): push-triggered readback with correlated relay and voice prompt shaping".
 2. `78014bce` "fix(voice): reliable readback with exact correlation and a buffered audio gate".
-3. `fca558b5` "fix(voice): gate on the matching readback utterance".
-4. The commit that adds the fourth-pass section below, "fix(voice): keep the shadow context on a reused voice chat".
+3. The commit that adds the third-pass section below, "fix(voice): gate on the matching readback utterance".
 
 The first pass failed on device. The second pass was tested live on the new APK and one more gate bug was found (third pass).
 
@@ -90,21 +89,11 @@ Fixes in the third commit (Savant):
 
 Pending: install this build and repeat the same call. Expected log: `gate open on readback (seq N)` where seq N is the utterance carrying the battery answer, then `gate closed` after it plays.
 
-## Fourth pass: readback skipped on a reused shadow
-
-Live test on `fca558b5` (OpenCode, chat `ses_d702`) logged `readback skipped (no shadow context)` after every harness reply, so no readback was ever attempted.
-
-Cause (Savant): `prepareShadowVoiceCall()` called `HarnessVoiceBridge.setShadowContext()` only on the branch that creates a new shadow. When the shadow mapping was reused, the context stayed null after `attach()`/`detach()`, and `observeCompletion` skipped every readback.
-
-Fix in the fourth commit (Savant): set the shadow context on the reuse branch too, so every call, new or reused, hands the shadow to the bridge.
-
-Pending: install and repeat the call. Expected Call log: `readback written (N chars)`, `readback turn pushed`, `gate open on readback (seq N)`, `gate closed`.
-
 ## Rollback
 
 1. Revert the latest pass only: `git revert HEAD` on `merge-test` and push.
-2. Revert the three reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD fca558b5 78014bce` (newest first).
-3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD fca558b5 78014bce 91a92738`.
+2. Revert the two reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD 78014bce` (newest first).
+3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD 78014bce 91a92738`.
 4. Reinstall the previous `vF2.1.0-debug` APK if needed (same signing key). No data migration is involved, so app data survives.
 
 The instructions above assume no later commits on `merge-test`; run `git log --oneline` and revert by hash if there are.
