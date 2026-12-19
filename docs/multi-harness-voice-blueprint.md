@@ -48,13 +48,14 @@ flowchart LR
     BE -->|"latest assistant msg"| BRIDGE
     BRIDGE -->|"reply-<token>.json + readback push"| HUB
     HOOK -->|"inject summary verbatim"| GL
+    BRIDGE -->|"arm / open / close audio gate"| AVC
 ```
 
 ### Why this avoids the Jarvis duplication bug
 - Previously, Jarvis routed `Voice -> AGY chat -> Jarvis -> Codex -> Jarvis's AGY chat`, causing 12 `streamGenerateContent` calls for 2 flashlight toggles.
 - Here, **Jarvis is removed completely**.
 - Our live test on conversation `592cdf67-ca5b-44d8-8c30-4141d21b20a4` proved that a `PreInvocation` hook with `terminationBehavior: "terminate"` blocks Gemini with **0 `streamGenerateContent` calls**.
-- **Readback is relayed through the hook**: `HarnessVoiceBridge` listens for the Codex/OpenCode turn to finish, extracts the `<voice>` summary, writes `reply-<token>.json`, and pushes a trigger carrying that token into the shadow chat. The hook injects the summary verbatim for exactly that token. The voice agent's audio is not muted, so it speaks its own answer first and then the injected readback, in the order the hub produces them (see Section 5, final pass).
+- **Readback is relayed through the hook**: `HarnessVoiceBridge` listens for the Codex/OpenCode turn to finish, extracts the `<voice>` summary, writes `reply-<token>.json`, and pushes a trigger carrying that token into the shadow chat. The hook injects the summary verbatim for exactly that token. `AgyVoiceCall` keeps the voice agent's own audio muted and opens the gate only for the readback's audio (see Section 5, second pass).
 - The hook still returns `terminate` for every invocation without a token, so a real user turn is never answered by the shadow brain.
 
 ---
@@ -88,10 +89,10 @@ A lightweight singleton/coordinator (no Jarvis dependency) that bridges one acti
    - Remove fenced code blocks (` ```...``` `) and replace with a short note if needed (e.g., `"Code changes are in the chat."`).
    - Collapse markdown headers, table pipes, URLs, and long file paths to basenames.
    - Keep only the final concise paragraph / first 2 to 3 sentences, capped at ~300 characters.
-5. **Readback via the shadow hook**:
+5. **Readback via the shadow hook and the audio gate**:
    - Write `reply-<token>.json` (`cascade`, `prompt`, `summary`, `token`, `ts`) and push `[voice-bridge] readback ready <token>` into the shadow chat.
-   - The `PreInvocation` hook injects the summary verbatim for exactly that token; the voice agent speaks it as a normal turn, after whatever it was already saying.
-   - No audio gating: an earlier mute gate made the stream jumbled and is gone.
+   - The `PreInvocation` hook injects the summary verbatim for exactly that token; `AgyVoiceCall` arms the gate before the push (dropping the previous answer and buffering the readback), opens it once the voice agent is quiet, and closes it after the readback plays.
+   - One readback at a time: a newer reply or a new user utterance supersedes the pending one.
 6. **Lifecycle cleanup**:
    - `detach()` clears `activeTarget`, cancels the coroutine collector, and runs automatically when `AgyVoiceCall.state` leaves `active`.
 
@@ -196,7 +197,7 @@ To make zero-token interception a **distributable fork feature** (no manual VM s
    - Pass `$HOME/.antigem/voice-bridge-ws` (resolved on the server) as `workspaceUri` for the shadow cascade.
 4. **Hook behavior (`hook.py`)**:
    - Parses the token from `lastUserInput` (`[voice-bridge] readback ready <token>`). No token means a real user turn, and it returns `terminate`.
-   - Consumes exactly `reply-<token>.json` for the matching cascade and injects the summary as a verbatim `systemMessage`.
+   - Consumes exactly `reply-<token>.json` for the matching cascade, writes `speaking-<token>.txt`, and injects the summary as a verbatim `systemMessage`.
    - Never blocks the voice turn, never deletes another readback's record, and expires records and markers older than 30 minutes.
 5. **Failure mode**:
    - `agy` treats missing/broken user hooks as **fail-open** (never crashes the app).
@@ -243,9 +244,8 @@ The first push-triggered readback (`91a92738`) failed on device in Codex and Ope
 - **Verification**: summary extraction checked against the exported Codex and OpenCode chats; hook checked against fake records; `scripts/check_fork_locks.py` passes. Kotlin compile and unit tests run in CI (no local Android SDK).
 - **Live test on the new APK**: `audio_timing` is sent and its seqs line up with `voice_transcript` seqs (item 3 verified). The readback was generated, but the voice agent spoke a preamble first and the gate opened and closed on that, muting the real readback. The next pass buffers audio tagged by seq and opens only on the matching readback utterance; see the third-pass section of `docs/voice-readback-fix-tracker.md`.
 - **Live test on `fca558b5`**: every readback was skipped with `readback skipped (no shadow context)`, because `prepareShadowVoiceCall()` handed the shadow to the bridge only when it created one. The fourth pass sets the context on reuse too.
-- **Independent review and fifth pass**: a fresh sub-agent concluded that the routing is sound but the text-matching mute gate is leaky, and ranked a plain marker-opened window first. The fifth pass followed it: the gate opened when the hook marker appeared, for 30 s. It also fixed a skipped reply being marked spoken and gate state surviving a call. The review found the real voice protocol has a `Setup.persona_instructions` field the app never sends, but no switch to disable the talker's own answers. See `docs/voice-readback-fix-tracker.md`.
-- **Sixth pass**: the window replayed the voice agent's pre-marker answer late and out of order. The mute gate is now removed entirely in bridge mode; the voice agent plays naturally and the harness readback arrives as a normal pushed turn. Only the relay (token, summary, shadow handoff), Jev routing and the echo guard remain.
-- **Pending live check**: install the next debug APK and repeat the same call; expect `readback written`, `readback turn pushed`, and the summary heard in order after the voice agent's own answer.
+- **Independent review and fifth pass**: a fresh sub-agent concluded that the routing is sound but the text-matching mute gate is leaky, and ranked a plain marker-opened window first. The fifth pass follows it: the gate opens when the hook marker appears, for 30 s, and the seq-matching open/close is gone. It also fixes a skipped reply being marked spoken and gate state surviving a call. The review found the real voice protocol has a `Setup.persona_instructions` field the app never sends, but no switch to disable the talker's own answers. See `docs/voice-readback-fix-tracker.md`.
+- **Pending live check**: install the next debug APK and repeat the same call; expect `readback written`, `gate open (readback window)`, and the summary heard.
 
 ### Done (pushed to `origin/merge-test`, tip `ef25ac8a`, CI run `504934...` green, `check_fork_locks.py` passes)
 - **Phase 1: UI Button + Bridge Core**

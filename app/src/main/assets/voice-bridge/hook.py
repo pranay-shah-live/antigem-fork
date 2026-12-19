@@ -51,6 +51,11 @@ if inv == 0 and cid and token:
             pass
         txt = str(o.get("summary", "")).strip()
         if txt:
+            try:
+                with open(os.path.join(base, "speaking-" + token + ".txt"), "w", encoding="utf-8") as f:
+                    f.write(str(o.get("ts", "")))
+            except Exception:
+                pass
             out = {"injectSteps": [{"systemMessage": {"systemMessage":
                 "The latest user message is an internal trigger, ignore it. "
                 "Reply with ONLY the following text verbatim, no extra words, no tools:\n" + txt}}]}

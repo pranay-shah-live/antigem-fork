@@ -45,6 +45,8 @@ object HarnessVoiceBridge {
         "\n\n[Voice call: you are Cleo's brain, the user is speaking to you live. Answer in 1 to 3 short sentences, " +
             "no code blocks, no internal reasoning. End with <voice>the exact short reply Cleo should speak</voice>.]"
     private const val PUSH_TRIGGER = "[voice-bridge] readback ready"
+    /** How long the audio gate stays open for a readback: long enough for a preamble plus the answer. */
+    private const val READBACK_WINDOW_MS = 30_000L
     private const val TRUNCATION_CUE = "Full details are in the chat."
     private const val REPLY_DIR = ".antigem/voice-bridge-ws"
 
@@ -81,6 +83,7 @@ object HarnessVoiceBridge {
     val activeTarget: StateFlow<Target?> = _activeTarget.asStateFlow()
 
     private var bridgeJob: Job? = null
+    private var gateJob: Job? = null
     private var lastPromptText: String = ""
     private var lastPromptAtMs: Long = 0L
     private var lastSpokenMessageId: String? = null
@@ -88,6 +91,13 @@ object HarnessVoiceBridge {
     @Volatile
     private var lastSpokenSummary: String? = null
     private var wasStreaming: Boolean = false
+
+    /**
+     * Identifies the readback the gate is currently serving. Every new answer or utterance bumps it,
+     * so a stale gate coroutine can never close a newer readback's gate.
+     */
+    @Volatile
+    private var readbackSeq: Long = 0L
 
     @Volatile
     private var shadowCascadeId: String? = null
@@ -136,6 +146,10 @@ object HarnessVoiceBridge {
         val prev = _activeTarget.value
         bridgeJob?.cancel()
         bridgeJob = null
+        readbackSeq++
+        gateJob?.cancel()
+        gateJob = null
+        AgyVoiceCall.closeBridgeAudio()
         _activeTarget.value = null
         lastPromptText = ""
         lastPromptAtMs = 0L
@@ -167,6 +181,12 @@ object HarnessVoiceBridge {
                 return@collect
             }
 
+            // Whatever the user says now supersedes a readback that is still waiting or playing.
+            readbackSeq++
+            gateJob?.cancel()
+            gateJob = null
+            AgyVoiceCall.stopSpeaking()
+
             val lastSummary = lastSpokenSummary
             if (lastSummary != null && READBACK_REQUEST_RE.containsMatchIn(prompt)) {
                 val shadowId = shadowCascadeId
@@ -176,16 +196,22 @@ object HarnessVoiceBridge {
                     if (writeReplyForHook(client, shadowId, prompt, lastSummary, token)) {
                         AgyVoiceCall.noteBridgeEvent("Bridge: replaying last readback")
                         pushReadbackTurn(client, shadowId, token)
+                        startGatePolling(client, target.agent, "", token)
                     }
                 }
                 return@collect
             }
 
+            // Buffer the voice agent's own answer while Jev decides: a trivia answer then plays from
+            // its first word instead of being cut off, and a task answer is dropped.
+            AgyVoiceCall.armBridgeAudio()
             val shouldRoute = shouldRouteToHarness(target, prompt)
             if (!shouldRoute) {
+                AgyVoiceCall.openBridgeAudio(60_000L)
                 AgyVoiceCall.noteBridgeEvent("Bridge (Jev): kept on Gemini -> \"${prompt.take(60)}\"")
                 return@collect
             }
+            AgyVoiceCall.closeBridgeAudio()
 
             runCatching {
                 AgyVoiceCall.noteBridgeEvent("Bridge -> ${target.agent.name}: \"${prompt.take(80)}\"")
@@ -250,6 +276,10 @@ object HarnessVoiceBridge {
             lastSpokenMessageId = message.id
             lastSpokenSummary = summary
 
+            // One readback at a time: this answer supersedes any pending one.
+            readbackSeq++
+            gateJob?.cancel()
+            gateJob = null
             val token = newToken()
             if (!writeReplyForHook(client, shadowId, lastPromptText, summary, token)) {
                 AgyVoiceCall.noteBridgeEvent("Bridge <- ${target.agent.name}$modelTag: readback skipped (relay write failed)")
@@ -262,6 +292,7 @@ object HarnessVoiceBridge {
                 delay(100L)
             }
             pushReadbackTurn(client, shadowId, token)
+            startGatePolling(client, target.agent, modelTag, token)
         }
     }
 
@@ -308,6 +339,9 @@ object HarnessVoiceBridge {
      */
     private suspend fun pushReadbackTurn(client: AgyHubClient, shadowId: String, token: String) {
         val hub = AuthPreferences.currentHubUrl
+        // Arm before pushing: the hook runs at once, so the readback's first words must not be dropped
+        // while the marker file is being read back. Armed audio is buffered and replayed on open.
+        AgyVoiceCall.armBridgeAudio()
         val res = runCatching {
             client.sendUserPrompt(cascadeId = shadowId, text = "$PUSH_TRIGGER $token", hubUrl = hub)
         }.getOrNull()
@@ -316,6 +350,69 @@ object HarnessVoiceBridge {
         } else {
             val why = res?.exceptionOrNull()?.message ?: "send failed"
             AgyVoiceCall.noteBridgeEvent("Bridge: readback push failed ($why)")
+        }
+    }
+
+    /**
+     * Waits for the hook to pick this exact readback up (it writes `speaking-<token>.txt` when it
+     * injects it), then opens the audio gate for a window long enough to cover the talker's
+     * preamble and the answer. The gate is armed before the push, so the readback's first words are
+     * buffered, not lost. A new readback or a new utterance closes it early.
+     */
+    private fun startGatePolling(
+        client: AgyHubClient,
+        agent: AgentKind,
+        modelTag: String,
+        token: String
+    ) {
+        val my = ++readbackSeq
+        gateJob = scope.launch {
+            var opened = false
+            try {
+                val hub = AuthPreferences.currentHubUrl
+                val homeUri = client.getLocalUserInfo(hub).getOrNull()?.second
+                    ?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return@launch
+                val markerUri = "$homeUri/$REPLY_DIR/speaking-$token.txt"
+                val pickupDeadline = SystemClock.elapsedRealtime() + 30_000L
+                var pickedUp = false
+                while (my == readbackSeq && !pickedUp && SystemClock.elapsedRealtime() < pickupDeadline) {
+                    val found = runCatching { client.readFileAsBase64(markerUri, hub).isSuccess }
+                        .getOrDefault(false)
+                    if (found) pickedUp = true else delay(250L)
+                }
+                if (my != readbackSeq) return@launch
+                if (!pickedUp) {
+                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: readback not picked up, gate stays closed")
+                    return@launch
+                }
+
+                // The readback is the next thing the voice agent says after the hook injected it.
+                // Open a window instead of trying to identify the utterance: the talker often says a
+                // preamble first, and matching text proved to be an assumption too many. Audibility
+                // of the harness answer is the requirement; the talker may also be heard.
+                AgyVoiceCall.openBridgeAudio(READBACK_WINDOW_MS)
+                opened = true
+                AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: gate open (readback window)")
+
+                var spoke = false
+                val windowDeadline = SystemClock.elapsedRealtime() + READBACK_WINDOW_MS
+                while (my == readbackSeq && SystemClock.elapsedRealtime() < windowDeadline) {
+                    if (AgyVoiceCall.state.value.agentSpeaking) spoke = true
+                    delay(200L)
+                }
+                if (my != readbackSeq) return@launch
+                val said = AgyVoiceCall.state.value.lines.lastOrNull { it.role == AgyVoiceCall.Role.AGENT }?.text.orEmpty()
+                if (!spoke) {
+                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: no readback audio")
+                } else if (said.isNotBlank()) {
+                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: last voice line (${said.take(60)})")
+                }
+            } finally {
+                if (my == readbackSeq) {
+                    AgyVoiceCall.closeBridgeAudio()
+                    if (opened) AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: gate closed")
+                }
+            }
         }
     }
 
