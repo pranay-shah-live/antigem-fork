@@ -475,17 +475,6 @@ object AgyVoiceCall {
             s.socketOpen = true
             s.openedAt = SystemClock.elapsedRealtime()
             note(s, L.voice.agyVoiceCall.connectedToTheHubVoiceVoice(s.voice, AgyVoicePreferences.acceptLanguage(s.language)))
-            // Session setup: keep the URL values and stop progress narration before the answer.
-            s.send(
-                VoiceClientMessage(
-                    setup = VoiceClientMessage.Setup(
-                        cascade_id = s.conversationId,
-                        voice = s.voice,
-                        sample_rate_hertz = MIC_RATE,
-                        speak_progress = false
-                    )
-                )
-            )
             val speed = AgyVoicePreferences.speed.value
             if (speed != 1.0) s.send(VoiceClientMessage(settings_update = VoiceClientMessage.SettingsUpdate(playback_speed = speed)))
             if (!s.micStarted) s.startMic()
