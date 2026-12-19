@@ -5,12 +5,11 @@ Tracking document for the multi-harness voice readback work.
 **Author of every change in this document: SubQ Savant 1.4 Free ("Savant"), an AI agent.**
 The git commits carry the human git identity (Pranay Shah), so this document is the record of which agent actually wrote them. The first-pass design and its bugs, and the second-pass fixes, are all Savant's work.
 
-Commits on `merge-test`, oldest first:
+Commits on `merge-test`:
 1. `91a92738` "feat(voice): push-triggered readback with correlated relay and voice prompt shaping".
 2. `78014bce` "fix(voice): reliable readback with exact correlation and a buffered audio gate".
 3. `fca558b5` "fix(voice): gate on the matching readback utterance".
-4. `fdf67c35` "fix(voice): keep the shadow context on a reused voice chat".
-5. The commit that adds the fifth-pass section below, "fix(voice): open the readback window on the marker".
+4. The commit that adds the fourth-pass section below, "fix(voice): keep the shadow context on a reused voice chat".
 
 The first pass failed on device. The second pass was tested live on the new APK and one more gate bug was found (third pass).
 
@@ -101,37 +100,11 @@ Fix in the fourth commit (Savant): set the shadow context on the reuse branch to
 
 Pending: install and repeat the call. Expected Call log: `readback written (N chars)`, `readback turn pushed`, `gate open on readback (seq N)`, `gate closed`.
 
-## Fifth pass: independent review, and dropping the precision gate
-
-An independent sub-agent reviewed the whole design from scratch (fresh context, same docs, code and protocol). Its verdict, which I accept: the routing and readback idea is sound, but the mute gate built on text matching is leaky, and each fix added another unverified assumption about hub ordering. The `ef25ac8a` shape worked because it opened a plain audio window instead of trying to identify the utterance.
-
-It also found remaining bugs, all confirmed by me in the code:
-
-- The matcher looked at the last agent line without requiring it to be newer than the gate arm, so an earlier answer sharing words could match first.
-- Audio was tagged with the latest `audio_timing` seq, assuming timing arrives before its audio; unverified.
-- The gate closed when the seq advanced, assuming timing is emitted at the start of the next utterance; unverified.
-- `lastSpokenMessageId` was set before the shadow-context check, so a skipped reply could never be retried.
-- Gate state (`armed`, window, buffer) was global and could survive into the next call.
-
-What the fifth commit changes (Savant):
-
-| File | Change |
-|---|---|
-| `HarnessVoiceBridge.kt` | The gate opens as soon as `speaking-<token>.txt` appears, for a 30 s window, and closes on window end, a new readback, or a new utterance. No text-matching open, no seq-based close. Matching is kept only for the echo guard. `lastSpokenMessageId` is set only after a readback is actually handled. |
-| `AgyVoiceCall.kt` | Buffer is plain audio again (seq tagging removed). Gate state is reset when a call starts. |
-| `HarnessVoiceBridgeSummaryTest.kt` | Unchanged matcher tests (echo guard). |
-
-On the "switch off the talker's brain" question, the review found the real protocol has a `Setup` field with `persona_instructions` that the app never sends, but the talker's own template treats persona as subordinate context and tells it to answer small talk itself. There is no settings switch. `GetVoiceCallDebug` would expose the talker's system instruction for inspection; the app has no wrapper for it yet.
-
-Verification this time: `:app:compileDebugKotlin` and the new unit tests were run locally on the VM (Go bridge task excluded, no Go toolchain) and passed, then CI built the APK.
-
-Pending: install and repeat the call. Expected Call log: `readback written`, `readback turn pushed`, `gate open (readback window)`, then the summary heard.
-
 ## Rollback
 
 1. Revert the latest pass only: `git revert HEAD` on `merge-test` and push.
-2. Revert all the reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD fdf67c35 fca558b5 78014bce` (newest first).
-3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD fdf67c35 fca558b5 78014bce 91a92738`.
+2. Revert the three reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD fca558b5 78014bce` (newest first).
+3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD fca558b5 78014bce 91a92738`.
 4. Reinstall the previous `vF2.1.0-debug` APK if needed (same signing key). No data migration is involved, so app data survives.
 
 The instructions above assume no later commits on `merge-test`; run `git log --oneline` and revert by hash if there are.
