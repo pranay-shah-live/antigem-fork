@@ -46,17 +46,14 @@ flowchart LR
     BRIDGE -->|"backend.sendMessage(prompt)"| BE --> MOD
     MOD -->|"isStreaming true -> false"| BE
     BE -->|"latest assistant msg"| BRIDGE
-    BRIDGE -->|"reply-<token>.json + readback push"| HUB
-    HOOK -->|"inject summary verbatim"| GL
-    BRIDGE -->|"arm / open / close audio gate"| AVC
+    BRIDGE -->|"stripCode + cap 300 chars -> sendText()"| AVC
 ```
 
 ### Why this avoids the Jarvis duplication bug
 - Previously, Jarvis routed `Voice -> AGY chat -> Jarvis -> Codex -> Jarvis's AGY chat`, causing 12 `streamGenerateContent` calls for 2 flashlight toggles.
 - Here, **Jarvis is removed completely**.
 - Our live test on conversation `592cdf67-ca5b-44d8-8c30-4141d21b20a4` proved that a `PreInvocation` hook with `terminationBehavior: "terminate"` blocks Gemini with **0 `streamGenerateContent` calls**.
-- **Readback is relayed through the hook**: `HarnessVoiceBridge` listens for the Codex/OpenCode turn to finish, extracts the `<voice>` summary, writes `reply-<token>.json`, and pushes a trigger carrying that token into the shadow chat. The hook injects the summary verbatim for exactly that token. `AgyVoiceCall` keeps the voice agent's own audio muted and opens the gate only for the readback's audio (see Section 5, second pass).
-- The hook still returns `terminate` for every invocation without a token, so a real user turn is never answered by the shadow brain.
+- Because `terminate` prevents AGY's voice talker from reading an injected hook reply aloud, **readback happens from the phone side**: `HarnessVoiceBridge` listens for the Codex/OpenCode turn to finish, strips code blocks, and sends a tiny text-only prompt to `AgyVoiceCall.sendText(...)` so Cleo/Fola speaks the concise summary natively.
 
 ---
 
@@ -89,10 +86,9 @@ A lightweight singleton/coordinator (no Jarvis dependency) that bridges one acti
    - Remove fenced code blocks (` ```...``` `) and replace with a short note if needed (e.g., `"Code changes are in the chat."`).
    - Collapse markdown headers, table pipes, URLs, and long file paths to basenames.
    - Keep only the final concise paragraph / first 2 to 3 sentences, capped at ~300 characters.
-5. **Readback via the shadow hook and the audio gate**:
-   - Write `reply-<token>.json` (`cascade`, `prompt`, `summary`, `token`, `ts`) and push `[voice-bridge] readback ready <token>` into the shadow chat.
-   - The `PreInvocation` hook injects the summary verbatim for exactly that token; `AgyVoiceCall` arms the gate before the push (dropping the previous answer and buffering the readback), opens it once the voice agent is quiet, and closes it after the readback plays.
-   - One readback at a time: a newer reply or a new user utterance supersedes the pending one.
+5. **Readback via Gemini Live**:
+   - Call `AgyVoiceCall.sendText("Read this brief update aloud to the user in 1 to 2 short sentences without mentioning handoffs: $summary")`.
+   - This triggers one tiny Flash voice echo turn instead of dumping thousands of tokens of code.
 6. **Lifecycle cleanup**:
    - `detach()` clears `activeTarget`, cancels the coroutine collector, and runs automatically when `AgyVoiceCall.state` leaves `active`.
 
@@ -186,8 +182,8 @@ Verified current anchor:
 To make zero-token interception a **distributable fork feature** (no manual VM setup, survives reinstalls and fresh instances):
 
 1. **Commit hook files in the repo under Android assets** (automatically packaged into the APK):
-   - `app/src/main/assets/voice-bridge/hooks.json` (`PreInvocation` runs `python3 hook.py`, timeout 10s)
-   - `app/src/main/assets/voice-bridge/hook.py` (token-correlated relay, see below)
+   - `app/src/main/assets/voice-bridge/hooks.json`
+   - `app/src/main/assets/voice-bridge/terminate.sh` (or inline `sh -c 'printf "{\"terminationBehavior\":\"terminate\"}\n"'` inside `hooks.json` so there is only a single tiny file to deploy!)
 2. **Target path on the server**: `$HOME/.antigem/voice-bridge-ws/.agents/hooks.json`
    - Uses `$HOME` (not hardcoded `/home/antigem`) so it works for any username on any SSH VM or local Termux server.
    - Outside all project repos: zero git pollution, zero impact on normal AGY chats, works universally for Codex/OpenCode chats in any workspace.
@@ -195,13 +191,9 @@ To make zero-token interception a **distributable fork feature** (no manual VM s
    - Before calling `startCascade(...)`, check if `$HOME/.antigem/voice-bridge-ws/.agents/hooks.json` exists and matches the bundled asset (e.g., version/hash check).
    - If missing or outdated, run `mkdir -p "$HOME/.antigem/voice-bridge-ws/.agents"` and write the bundled `hooks.json` over the existing server connection.
    - Pass `$HOME/.antigem/voice-bridge-ws` (resolved on the server) as `workspaceUri` for the shadow cascade.
-4. **Hook behavior (`hook.py`)**:
-   - Parses the token from `lastUserInput` (`[voice-bridge] readback ready <token>`). No token means a real user turn, and it returns `terminate`.
-   - Consumes exactly `reply-<token>.json` for the matching cascade, writes `speaking-<token>.txt`, and injects the summary as a verbatim `systemMessage`.
-   - Never blocks the voice turn, never deletes another readback's record, and expires records and markers older than 30 minutes.
-5. **Failure mode**:
+4. **Failure mode**:
    - `agy` treats missing/broken user hooks as **fail-open** (never crashes the app).
-   - Per our live test on conversation `592cdf67-ca5b-44d8-8c30-4141d21b20a4`, `PreInvocation` hooks load on **new** chat sessions only, so `prepareShadowVoiceCall()` bumps/checks `hookVersion` in the per-chat mapping and creates a fresh shadow session for that `chatId` whenever `hooks.json` is newly deployed or updated. `VOICE_BRIDGE_HOOK_VERSION` is now `5`.
+   - Per our live test on conversation `592cdf67-ca5b-44d8-8c30-4141d21b20a4`, `PreInvocation` hooks load on **new** chat sessions only, so `prepareShadowVoiceCall()` bumps/checks `hookVersion` in the per-chat mapping and creates a fresh shadow session for that `chatId` whenever `hooks.json` is newly deployed or updated.
 
 ---
 
@@ -236,15 +228,7 @@ Per `AGENTS.md`: **do not run `./gradlew` locally** (GitHub Actions builds debug
 
 ## 5. Current Status (2026-12-19)
 
-### Latest: readback reliability fix (second pass)
-The first push-triggered readback (`91a92738`) failed on device in Codex and OpenCode. Findings and the fix are recorded in `docs/voice-readback-fix-tracker.md`; the commit after `91a92738` on `merge-test` contains them.
-
-- **Failures**: reasoning text read aloud (extraction ran before stripping thoughts, and the thought regex missed `<!-- thought -->`); the gate closed on the previous answer's tail so the readback was muted; the hook was not correlated to the push and consumed the newest record; overlapping readbacks shared one gate and marker; the Jev split was removed.
-- **Fix**: exact `<voice>` extraction after stripping; token per readback (`reply-<token>.json`, trigger carries it, `speaking-<token>.txt`); gate armed before the push, previous answer dropped, readback buffered and replayed, closed after it plays; newest-wins with barge-in; echo guard; Jev split restored; `DFN` denoising lines moved to logcat only.
-- **Verification**: summary extraction checked against the exported Codex and OpenCode chats; hook checked against fake records; `scripts/check_fork_locks.py` passes. Kotlin compile and unit tests run in CI (no local Android SDK).
-- **Pending live check**: install the next debug APK, then (a) confirm item 3 of the gate design, that `voice_transcript.seq` and `audio_timing.seq` line up with the audio stream, from logcat lines `voice transcript seq=...` and `audio timing seq=...` (logcat only, never the Call log), and (b) run the readback checklist in the tracker.
-
-### Done (pushed to `origin/merge-test`, tip `ef25ac8a`, CI run `504934...` green, `check_fork_locks.py` passes)
+### Done (pushed to `origin/merge-test`, tip `e8717d5e`, `check_fork_locks.py` passes)
 - **Phase 1: UI Button + Bridge Core**
   - Added `app/src/main/java/ai/antigem/data/voice/HarnessVoiceBridge.kt` (`attach()`, `detach()`, `finalUserSpeech` forwarding with 1.5s debounce, `isStreaming` completion watcher, 700-char cleaned summary with `"Full details are in the chat."` truncation cue).
   - Updated `app/src/main/java/ai/antigem/data/voice/AgyVoiceCall.kt` (`finalUserSpeech`, `bridgeMode`, `isBridgeCall`, `StartRequest` preserving `bridgeMode` across `retry()`, `noteBridgeEvent()`, `Bridge target:` logged at `00:00`, guarded `conversationMoved` / `rememberCallChat` / `AgyVoiceChats.refresh`, `HarnessVoiceBridge.detach()` on teardown).
@@ -264,29 +248,14 @@ The first push-triggered readback (`91a92738`) failed on device in Codex and Ope
   - Wired in-process Kotlin `JevMcp.call("jev_yes_no", ...)` input routing (`1.5s` timeout, fail-open to harness, threshold `0.35`, includes last 2 chat messages in `state`).
   - Wired `CrossHarnessLinks.refresh()` into `AgyChatBackend.syncAgyConversations()` and `ChatViewModel.onAppForegrounded()` so `chat-links.json` actually refreshes.
   - Installed mechanical `/home/antigem/bin/delegate` (symlinked at `/home/antigem/.local/bin/delegate`) for direct `codex exec` / `opencode run` handoffs with automatic `chat-links.json` linking (verified on both Codex and OpenCode).
-- **Hook Relay & New-Chat ID Tracking (`ef25ac8a`)**
-  - Replaced `AgyVoiceCall.sendText()` readback (ignored by `agy` hub) with a `PreInvocation` relay in `app/src/main/assets/voice-bridge/hooks.json` (inline `python3 -c`): on `invocationNum == 0`, polls `~/.antigem/voice-bridge-ws/reply-<conversationId>.txt` every `0.25s` for up to `60s`, deletes it, and injects a `systemMessage` for 1 small Flash echo turn back to Cleo; returns `{"terminationBehavior":"terminate"}` on `invocationNum > 0` or timeout.
-  - Bumped `VOICE_BRIDGE_HOOK_VERSION` from `1` to `2` in `AgyChatBackend.kt` and wired `HarnessVoiceBridge.setShadowContext(shadowId, agyHubClient)`.
-  - Added `activeChatId(target)` in `HarnessVoiceBridge.kt` to read `target.backend.currentConversation.value?.id` (fixes `codex-new` / `opencode-new` placeholder ID drop) and `writeReplyForHook()` to write cleaned summaries + open the 20s bridge audio gate.
 
-### Pending (superseded by the latest section above; kept for the test stages)
-1. **Stage 1: Install `ef25ac8a`**
-   - Download and install `AntiGem-Fork-vF2.1.0-debug.apk` from CI run `504934...` (already published under `vF2.1.0-debug`).
-2. **Stage 2: Native Cleo Readback (Codex existing + new chat)**
-   - Existing Codex chat: ask a repo question, confirm Call log shows `Bridge <- CODEX (<modelId>): readback queued (...)` and Cleo speaks Codex's real answer verbatim (no filler).
-   - Brand-new Codex chat (`codex-new`): start call before sending a message, confirm `activeChatId(target)` resolves the real session ID and readback still fires.
-3. **Stage 3: OpenCode Readback + Prefixed MCP Tools**
-   - OpenCode chat: ask a question and trigger a device tool (e.g. flashlight), confirm Cleo speaks the final reply (no thought monologue) and OpenCode uses prefixed MCP tool names (`android_automation_mcp_android_torch`).
-4. **Stage 4: Jev Input Routing + Audio Gate**
-   - Trivia (`"What is 2 + 2?"`): confirm `Bridge (Jev): kept on Gemini` and no harness call.
-   - Task right after trivia: confirm `Chimes.pulse` plays, `closeBridgeAudio()` shuts the stale window, and Cleo stays silent until readback.
-5. **Stage 5: Cross-Harness Nesting**
-   - Confirm `01a28e1c-7885-7f52-a4f6-99ac6e503bbc` and `ses_d71a20930ffej6kxKRpGfI6CIL` nest under `2ef5e9c9-1d7a-4fdd-ba23-9b77838b40c8` in the sidebar (`[2 ^]`).
-6. **Stage 6: Cleanup & Promotion (after Stages 2-5 pass)**
-   - Remove temporary `.agents/` test hook files.
-   - Add voice-bridge files to `scripts/check_fork_locks.py`.
-   - Decide keep/revert on DeepFilterNet (`b24968eb`, +28 MiB APK).
-   - Promote `merge-test` -> `standalone` when ready.
+### Pending (verify on `e8717d5e` debug APK)
+- Install the new `e8717d5e` debug APK once GitHub Actions finishes.
+- Verify on device:
+  - **Cross-harness nesting:** confirm `01a28e1c-7885-7f52-a4f6-99ac6e503bbc` and `ses_d71a20930ffej6kxKRpGfI6CIL` nest under `2ef5e9c9-1d7a-4fdd-ba23-9b77838b40c8` in the sidebar.
+  - **Jev routing + chime + audio gate:** trivial Q&A (`"What is 2 + 2?"`) stays on Gemini Live (`Bridge (Jev): kept on Gemini`); device/coding task plays `Chimes.pulse`, stays silent while executing, and reads back only the cleaned final reply (no thought monologue, no premature *"I can't do that"*).
+  - **Back-to-back turn check:** trivia followed immediately by a task closes the stale audio window cleanly.
+- Remove temporary `.agents/` test hook files only after the user asks to clean them up.
 
 ### Intentionally Deferred (post-test follow-ups)
 - Auto-saving the phone-side **Call log** to disk on call end (currently in-memory only during the live call).
