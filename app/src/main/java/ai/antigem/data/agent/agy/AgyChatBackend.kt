@@ -1152,7 +1152,6 @@ class AgyChatBackend(
 
     fun syncAgyConversations(force: Boolean = false) {
         syncCloudConversations(force)
-        backendScope.launch { ai.antigem.data.agent.CrossHarnessLinks.refresh(agyHubClient, force = force) }
         if (!force && syncJob?.isActive == true) return
         syncJob?.cancel()
         syncJob = backendScope.launch {
