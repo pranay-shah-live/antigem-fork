@@ -45,4 +45,14 @@ class HarnessVoiceBridgeSummaryTest {
         assertTrue(out.length <= 100)
         assertTrue(out.endsWith("Full details are in the chat."))
     }
+
+    @Test
+    fun theReadbackMatchesEvenWhenNumbersAreSpelledOut() {
+        assertTrue(HarnessVoiceBridge.matches("You have sixty-six percent battery left.", "You have 66% battery left."))
+    }
+
+    @Test
+    fun aVoicePreambleDoesNotMatchTheReadback() {
+        assertTrue(!HarnessVoiceBridge.matches("I see the readback is ready and will take a look.", "You have 66% battery left."))
+    }
 }

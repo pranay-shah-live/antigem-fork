@@ -175,7 +175,7 @@ object HarnessVoiceBridge {
             lastPromptAtMs = now
 
             // Echo guard: Cleo's own readback coming back through the mic is not a new request.
-            if (AgyVoiceCall.state.value.agentSpeaking && lastSpokenSummary?.let { relates(prompt, it) } == true) {
+            if (AgyVoiceCall.state.value.agentSpeaking && lastSpokenSummary?.let { matches(prompt, it) } == true) {
                 return@collect
             }
 
@@ -200,12 +200,16 @@ object HarnessVoiceBridge {
                 return@collect
             }
 
+            // Buffer the voice agent's own answer while Jev decides: a trivia answer then plays from
+            // its first word instead of being cut off, and a task answer is dropped.
+            AgyVoiceCall.armBridgeAudio()
             val shouldRoute = shouldRouteToHarness(target, prompt)
             if (!shouldRoute) {
-                AgyVoiceCall.openBridgeAudio(20_000L)
+                AgyVoiceCall.openBridgeAudio(60_000L)
                 AgyVoiceCall.noteBridgeEvent("Bridge (Jev): kept on Gemini -> \"${prompt.take(60)}\"")
                 return@collect
             }
+            AgyVoiceCall.closeBridgeAudio()
 
             runCatching {
                 AgyVoiceCall.noteBridgeEvent("Bridge -> ${target.agent.name}: \"${prompt.take(80)}\"")
@@ -382,34 +386,48 @@ object HarnessVoiceBridge {
                 }
 
                 // The gate was armed before the push, so the readback's audio is already buffered.
-                val idleDeadline = SystemClock.elapsedRealtime() + 2_000L
-                while (my == readbackSeq && AgyVoiceCall.state.value.agentSpeaking &&
-                    SystemClock.elapsedRealtime() < idleDeadline
-                ) {
-                    delay(100L)
+                // The voice agent often says a preamble first ("I see the readback is ready"): open
+                // only on the utterance whose transcript actually carries the readback.
+                var matchedSeq = -1
+                val matchDeadline = SystemClock.elapsedRealtime() + 20_000L
+                while (my == readbackSeq && matchedSeq < 0 && SystemClock.elapsedRealtime() < matchDeadline) {
+                    val line = AgyVoiceCall.state.value.lines.lastOrNull { it.role == AgyVoiceCall.Role.AGENT }
+                    if (line != null && line.seq > 0 && matches(line.text, expected)) {
+                        matchedSeq = line.seq
+                    } else {
+                        delay(150L)
+                    }
                 }
                 if (my != readbackSeq) return@launch
-                AgyVoiceCall.openBridgeAudio(120_000L)
+                if (matchedSeq > 0) {
+                    AgyVoiceCall.openBridgeAudioFromSeq(matchedSeq, 120_000L)
+                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: gate open on readback (seq $matchedSeq)")
+                } else {
+                    // Safety net: the voice agent paraphrased beyond recognition. Play what we have.
+                    AgyVoiceCall.openBridgeAudio(120_000L)
+                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: gate open (no text match)")
+                }
                 opened = true
-                AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: gate open (readback started)")
 
+                // Stay open through the readback, and through the pause between its utterances.
+                // Close when the next utterance starts, or 1.5 s after the audio goes quiet.
                 var spoke = false
+                var idleSince = 0L
                 val playDeadline = SystemClock.elapsedRealtime() + 120_000L
                 while (my == readbackSeq && SystemClock.elapsedRealtime() < playDeadline) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (matchedSeq > 0 && AgyVoiceCall.currentAudioSeq() > matchedSeq) break
                     if (AgyVoiceCall.state.value.agentSpeaking) {
                         spoke = true
+                        idleSince = 0L
                     } else if (spoke) {
-                        break
+                        if (idleSince == 0L) idleSince = now
+                        else if (now - idleSince >= 1_500L) break
                     }
-                    delay(200L)
+                    delay(150L)
                 }
                 if (my != readbackSeq) return@launch
-                val said = AgyVoiceCall.state.value.lines.lastOrNull { it.role == AgyVoiceCall.Role.AGENT }?.text.orEmpty()
-                if (!spoke) {
-                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: no readback audio")
-                } else if (said.isNotBlank() && !relates(said, expected)) {
-                    AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: readback text differs (${said.take(60)})")
-                }
+                if (!spoke) AgyVoiceCall.noteBridgeEvent("Bridge <- $agent$modelTag: no readback audio")
             } finally {
                 if (my == readbackSeq) {
                     AgyVoiceCall.closeBridgeAudio()
@@ -419,12 +437,16 @@ object HarnessVoiceBridge {
         }
     }
 
-    private fun relates(heard: String, expected: String): Boolean {
-        fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it == ' ' }.replace(WHITESPACE_RE, " ").trim()
-        val a = norm(heard)
-        val b = norm(expected)
-        if (a.isEmpty() || b.isEmpty()) return true
-        return a.contains(b.take(24)) || b.contains(a.take(24))
+    /**
+     * Enough shared words to say the heard text is the expected readback. The voice agent may
+     * spell numbers out ("sixty-six percent" for "66%"), so exact equality would never match.
+     */
+    internal fun matches(heard: String, expected: String): Boolean {
+        fun words(s: String) = s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+        val h = words(heard).toSet()
+        val e = words(expected)
+        if (h.isEmpty() || e.isEmpty()) return false
+        return e.count { it in h }.toDouble() / e.size >= 0.5
     }
 
     private fun newToken(): String = UUID.randomUUID().toString().replace("-", "").take(12)
