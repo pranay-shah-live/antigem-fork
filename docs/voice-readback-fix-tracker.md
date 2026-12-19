@@ -5,12 +5,11 @@ Tracking document for the multi-harness voice readback work.
 **Author of every change in this document: SubQ Savant 1.4 Free ("Savant"), an AI agent.**
 The git commits carry the human git identity (Pranay Shah), so this document is the record of which agent actually wrote them. The first-pass design and its bugs, and the second-pass fixes, are all Savant's work.
 
-Three commits on `merge-test`:
+Two commits on `merge-test`:
 1. `91a92738` "feat(voice): push-triggered readback with correlated relay and voice prompt shaping".
-2. `78014bce` "fix(voice): reliable readback with exact correlation and a buffered audio gate".
-3. The commit that adds the third-pass section below, "fix(voice): gate on the matching readback utterance".
+2. The commit that adds this section, "fix(voice): reliable readback with exact correlation and a buffered audio gate", directly on top of `91a92738`.
 
-The first pass failed on device. The second pass was tested live on the new APK and one more gate bug was found (third pass).
+The first pass failed on device. The fixes below were made from the Codex and OpenCode call logs and their exported chats.
 
 ## What went wrong in the first pass
 
@@ -69,34 +68,13 @@ Interaction
 - [ ] OpenCode: battery answer is read for the battery question, January's answer for January.
 - [ ] Deleting the harness chat leaves no reusable shadow mapping.
 
-## Third pass: live test on the new APK
-
-Tested live on the phone (Codex chat "Greet the user", typed task "How much battery do I have left?"). Item 3 of the gate design is now verified: the hub does send `audio_timing` and its seqs line up with `voice_transcript` seqs.
-
-What the log showed:
-
-- Summary extraction, token correlation and hook injection worked: `readback written (26 chars)`, `readback turn pushed`, marker found.
-- The voice agent first said a preamble in seq 2 ("I see the readback is ready and will take a look"), and the gate opened on it. It closed at 00:28:16.068, one tick before the real readback started in seq 3 at 00:28:16.139, so the readback was muted.
-- The Jev trivia answer was cut too: the gate opened after the answer's audio had already played.
-
-Fixes in the third commit (Savant):
-
-| File | Change |
-|---|---|
-| `AgyVoiceCall.kt` | Agent audio is buffered tagged with its utterance seq from `audio_timing` (transcript seq also advances it). `openBridgeAudioFromSeq()` plays only the matching utterance's audio; `currentAudioSeq()` lets the gate close when the next utterance starts. |
-| `HarnessVoiceBridge.kt` | The gate opens only when the agent transcript matches the expected readback (word overlap, so "sixty-six percent" matches "66%"), stays open through pauses, and closes on the next utterance or 1.5 s of silence. Trivia answers are buffered during the Jev decision and replayed from their first word. |
-| `HarnessVoiceBridgeSummaryTest.kt` | Tests for the matcher (spelled-out numbers match, a preamble does not). |
-
-Pending: install this build and repeat the same call. Expected log: `gate open on readback (seq N)` where seq N is the utterance carrying the battery answer, then `gate closed` after it plays.
-
 ## Rollback
 
-1. Revert the latest pass only: `git revert HEAD` on `merge-test` and push.
-2. Revert the two reliability passes, back to the `91a92738` push design: `git revert --no-edit HEAD 78014bce` (newest first).
-3. Revert everything back to the `ef25ac8a` behavior: `git revert --no-edit HEAD 78014bce 91a92738`.
-4. Reinstall the previous `vF2.1.0-debug` APK if needed (same signing key). No data migration is involved, so app data survives.
+1. Revert this fix only: `git revert HEAD` on `merge-test` and push (keeps the `91a92738` push design).
+2. Revert both passes, back to the `ef25ac8a` behavior: `git revert --no-edit HEAD 91a92738` on `merge-test` and push (reverts this commit first, then the push design).
+3. Reinstall the previous `vF2.1.0-debug` APK if needed (same signing key). No data migration is involved, so app data survives.
 
-The instructions above assume no later commits on `merge-test`; run `git log --oneline` and revert by hash if there are.
+The instructions above assume no later commits on `merge-test`; run `git log --oneline` and revert the two commits by hash if there are.
 
 ## Deferred
 
