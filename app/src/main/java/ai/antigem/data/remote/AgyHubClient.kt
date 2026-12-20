@@ -315,6 +315,14 @@ class AgyHubClient {
     ): Result<String> =
         projectService.readFileAsBase64(uri, hubUrl)
 
+    suspend fun writeFile(
+        uri: String,
+        base64Content: String,
+        overwrite: Boolean = true,
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<Unit> =
+        pluginService.writeFile(uri, base64Content, overwrite, hubUrl)
+
     suspend fun saveMediaAsArtifact(
         mimeType: String,
         base64Data: String,

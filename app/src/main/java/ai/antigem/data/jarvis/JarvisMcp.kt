@@ -161,6 +161,7 @@ object JarvisMcp {
             "model" to prop("string", "Model id or part of its name (default: the team's, else the agent's default)"),
             "effort" to prop("string", "Reasoning effort / thinking level for claude (low, medium, high, xhigh, max), codex (e.g. low, medium, high, xhigh) or dsh (the model's own levels, e.g. off, low, medium, high, max); default: the model's default. AGY has a model per thinking level: choose it with model instead"),
             "project" to prop("string", "Project name or path to work in (default: the team's, else the active project)"),
+            "parent_chat_id" to prop("string", "Optional parent conversation id to nest this task's chat under in the Sessions drawer"),
             "open" to prop("boolean", "Also show the chat on screen (default false)"), managerId))
         put(tool("jarvis_task_list", "Your tasks: state (starting, running, waiting for approval, asking a question, no progress, done, failed, stopped), team, age and last note. Not for polling: the news comes to you by itself.",
             emptyList(), "include_finished" to prop("boolean", "Also list finished tasks (default true)"),
@@ -961,6 +962,12 @@ object JarvisMcp {
             agent, goal, args.optString("title").ifBlank { null }, model, project?.path,
             owner = caller, team = team?.name.orEmpty(), brief = subAgentBrief(team), effort = effort
         )
+        val parentChatId = args.optString("parent_chat_id").trim().takeIf { it.isNotEmpty() && it != t.id }
+        if (parentChatId != null) {
+            runCatching {
+                ai.antigem.data.agent.CrossHarnessLinks.addLink(t.id, parentChatId, vm.agyBackend.agyHubClient)
+            }
+        }
         // work started: the autopilot's patience starts over
         JarvisManagers.resetNudges(caller)
         if (args.optBoolean("open")) {
@@ -969,7 +976,10 @@ object JarvisMcp {
             vm.requestViewMode("CHAT")
         }
         return json(JSONObject().put("task_id", t.id).put("title", t.title).put("agent", agent.name.lowercase()).put("status", "started")
-            .apply { if (team != null) put("team", team.name) }
+            .apply {
+                if (team != null) put("team", team.name)
+                if (parentChatId != null) put("parent_chat_id", parentChatId)
+            }
             .put("note", NO_WAIT_NOTE))
     }
 

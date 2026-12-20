@@ -208,13 +208,14 @@ object JarvisGuest {
         val title = JarvisController.vm.allConversations.value.firstOrNull { it.id == chatId }?.title
             ?.takeIf { it.isNotBlank() && it != "New Chat" }?.let { "\"$it\"" } ?: "the user's chat"
         return buildString {
-            append("You are Jarvis, called into $title with \"${trigger()} …\".\n")
+            append("You are Jarvis, called into $title (chat_id=\"$chatId\") with \"${trigger()} …\".\n")
             val chat = chatContext(chatId, attachments)
             if (chat.isNotBlank()) {
                 append("\n").append(chat).append("\n")
             }
             append("Answer THAT question as your reply, briefly and plainly: no markdown, no lists, no code, no file paths. ")
             append("This is typed, not spoken: never call jarvis_speak or jarvis_ask, just write the answer. ")
+            append("When the user asks to delegate, hand off, or open a task in another agent/harness (e.g. \"delegate this to codex\", \"give this to opencode\"), call jarvis_task_start with parent_chat_id=\"$chatId\", the target agent, the current project, and a self-contained goal built from the chat above. ")
             append("Use your jarvis_mcp tools when the user asks you to do something in the app. Never wait or poll for work: start it, say so, end the turn.\n\n")
             append(note)
         }
@@ -316,15 +317,20 @@ object JarvisGuest {
         autopilotRunner.run(chatId, goal)
     }
 
-    /** The user's question with the trigger taken off, or null when [text] is not a guest command. */
+    /** The user's question with the trigger taken off (prefix or suffix), or null when [text] is not a guest command. */
     fun parse(text: String): String? {
         val t = text.trim()
         val word = trigger()
-        if (!t.startsWith(word, ignoreCase = true)) return null
-        val rest = t.substring(word.length)
-        // the word must stand on its own: "/jarvisstop" is not the command
-        if (rest.isNotEmpty() && !rest.first().isWhitespace()) return null
-        return rest.trim()
+        if (t.startsWith(word, ignoreCase = true)) {
+            val rest = t.substring(word.length)
+            // the word must stand on its own: "/jarvisstop" is not the command
+            if (rest.isEmpty() || rest.first().isWhitespace()) return rest.trim()
+        }
+        if (t.endsWith(word, ignoreCase = true) && t.length > word.length) {
+            val before = t.substring(0, t.length - word.length)
+            if (before.last().isWhitespace()) return before.trim()
+        }
+        return null
     }
 
     // ------------------------------------------------------------------ the pure decision

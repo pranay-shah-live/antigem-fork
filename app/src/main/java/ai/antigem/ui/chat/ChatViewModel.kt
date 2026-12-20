@@ -414,7 +414,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun terminateInstance(conversationId: String) = agyBackend.terminateInstance(conversationId)
     fun syncAgyConversations(force: Boolean = false) {
         agyBackend.syncAgyConversations(force)
-        viewModelScope.launch { ai.antigem.data.agent.CrossHarnessLinks.refresh(agyHubClient, force = force) }
     }
     fun retryConnections() {
         agyBackend.retryConnections()

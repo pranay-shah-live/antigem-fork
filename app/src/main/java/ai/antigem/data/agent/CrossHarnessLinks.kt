@@ -77,4 +77,50 @@ object CrossHarnessLinks {
             _parentByChild.value = parsed
         }
     }
+
+    /**
+     * Records a child -> parent cross-harness link immediately in memory and persists it to
+     * `$HOME/.antigem/chat-links.json` on the hub (best effort).
+     */
+    suspend fun addLink(
+        childId: String,
+        parentId: String,
+        agyHubClient: AgyHubClient,
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ) {
+        val child = childId.trim()
+        val parent = parentId.trim()
+        if (child.isEmpty() || parent.isEmpty() || child == parent) return
+
+        // Update in-memory immediately so the drawer nests without waiting for a refresh cycle
+        _parentByChild.value = _parentByChild.value + (child to parent)
+
+        val homeUri = agyHubClient.getLocalUserInfo(hubUrl).getOrNull()?.second
+            ?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return
+        val fileUri = "$homeUri/$LINKS_RELATIVE_PATH"
+
+        // Read latest map from disk to avoid clobbering links written by CLI tools
+        val merged = LinkedHashMap<String, String>()
+        val existingB64 = agyHubClient.readFileAsBase64(uri = fileUri, hubUrl = hubUrl).getOrNull()
+        if (existingB64 != null) {
+            runCatching {
+                val obj = JSONObject(String(Base64.decode(existingB64, Base64.DEFAULT), Charsets.UTF_8))
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next().trim()
+                    val v = obj.optString(k).trim()
+                    if (k.isNotEmpty() && v.isNotEmpty() && k != v) merged[k] = v
+                }
+            }
+        } else {
+            merged.putAll(_parentByChild.value)
+        }
+        merged[child] = parent
+
+        val out = JSONObject()
+        merged.forEach { (k, v) -> out.put(k, v) }
+        val encoded = Base64.encodeToString(out.toString(2).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        agyHubClient.writeFile(uri = fileUri, base64Content = encoded, overwrite = true, hubUrl = hubUrl)
+        _parentByChild.value = merged
+    }
 }
