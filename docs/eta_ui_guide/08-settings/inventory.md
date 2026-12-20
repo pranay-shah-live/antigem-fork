@@ -34,7 +34,6 @@ Source baseline on 16 December 2026, before 8.0A. Read paths under [ai/antigem](
 | APPEARANCE | H | AppearanceSubScreen, ThemeGallery, ModernUiCard. App size restarts, chat size live. Preserve Monet-dependent palette, black and accent, jump dialog, grouping threshold, header order, launcher choices and blur capability | appTextSize, chatTextSize, monet, effects, groupAgentSteps, showMessageStats, jumpToBottomButton, chatHeaderIcons, launcherIconNameStyle |
 | FLOATING_PILLS | APPEARANCE | FloatingPillsSubScreen and switcher overview. Order, orientation, lock, handle and position reset | collapsedIcon, customizeIconsOrder, pageOverview, longPressLockDuration |
 | STEM_RENDERING | H | StemRenderingScreen, bundle installation, renderer choice and examples | offlineBundle, whatToUse, guideSyntaxAndLiveExamples |
-| MESSAGE_QUEUE | AGENTS | MessageQueueSettings, enabled-only timing, persist and pause rules | enable, automatic, delay, persist, pauseError, pauseStop |
 | PETS | H | PetsSettingsScreen, floating pet link, list anchor, import / create, device overlay permission and reset | showPet, effects, restoreDefaults, showOutside, importPack |
 | PET_EDIT | PETS | PetEditScreen or PackEditScreen, built-in ID or pack ID prefixed with `pack:`. Removal returns to Pets | Dynamic built-ins only |
 | PET_STORE | PETS | PetStoreScreen, source, installation and collection state | — |
