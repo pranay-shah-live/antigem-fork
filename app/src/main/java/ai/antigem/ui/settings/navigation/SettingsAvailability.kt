@@ -2,7 +2,6 @@ package ai.antigem.ui.settings.navigation
 
 import ai.antigem.BuildConfig
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.ui.donate.Donate
 import ai.antigem.ui.settings.SettingsSection
 
 /** Immutable inputs so background indexing and foreground navigation apply the same page gates.
@@ -29,7 +28,7 @@ internal data class SettingsAvailability(
         SettingsSection.COMMANDS -> AgentKind.AGY in agents
         SettingsSection.DEVELOPER, SettingsSection.DIAGNOSTICS,
         SettingsSection.DEV_LOGS, SettingsSection.DEV_RUNTIME -> developer
-        SettingsSection.DONATE -> Donate.enabled
+        SettingsSection.DONATE -> false
         SettingsSection.ANDROID_DEV -> BuildConfig.TARGET_ABI != "x86_64"
         SettingsSection.UBUNTU_CHROOT, SettingsSection.UBUNTU_SESSION, SettingsSection.UBUNTU_STORAGE, SettingsSection.UBUNTU_NETWORK, SettingsSection.UBUNTU_PACKAGES, SettingsSection.UBUNTU_BACKUP, SettingsSection.UBUNTU_MAINTENANCE -> BuildConfig.HAS_CHROOT && !pcActive
         SettingsSection.SERVER_ADDRESSES, SettingsSection.SERVER_SSH, SettingsSection.SERVER_CONTROL, SettingsSection.SERVER_FORWARDS, SettingsSection.SERVER_SECURITY, SettingsSection.SERVER_PATHS -> !pcActive

@@ -76,8 +76,6 @@ class ClaudeChatBackend(
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
-    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
-    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
 
     /** Set by Teams for a member's chat (before its first message): persona, the member's MCP server, tool limits. */
     @Volatile
@@ -201,8 +199,6 @@ class ClaudeChatBackend(
 
     private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
 
-    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
-
     // ---- everything below is only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val transcript = ClaudeTranscript().also { it.isCustomProvider = { providerOf(_selectedModelId.value).isNotEmpty() } }
@@ -249,8 +245,6 @@ class ClaudeChatBackend(
             refreshInfo(force = false)
             refreshProviders()
             loadChatDefaults()
-            // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
-            trajectoryEngine.initJevOrchestrator(backendScope)
             while (isActive) {
                 refreshSessions()
                 // poll faster while a Claude chat is working so the sidebar's running state stays current
@@ -345,36 +339,10 @@ class ClaudeChatBackend(
 
         val uuid = UUID.randomUUID().toString()
         backendScope.launch(worker) {
-            if (delivery?.immediate == true && (attachedId != conv.id ||
-                    store.currentConversation.value?.id != conv.id || delivery.result.isCompleted)) {
-                delivery.rejected()
-                return@launch
-            }
             if (attachedId != conv.id) {
                 detachLocked()
                 transcript.reset(conv.id)
                 attachedId = conv.id
-            }
-            if (delivery?.immediate == true) {
-                // The queue has already interrupted the previous reply and observed its end.
-                // Never put a failed write in the reconnect outbox, where it could be sent twice.
-                if (!processLive || transcript.isTurnActive || transcript.hasPending() ||
-                    _isCompacting.value || queuedMessages.value.isNotEmpty()) {
-                    delivery.rejected()
-                    emitNow()
-                    return@launch
-                }
-                val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
-                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText)
-                if (socket?.send(frame) != true) {
-                    delivery.rejected()
-                    emitNow()
-                    return@launch
-                }
-                pendingDelivery = uuid to delivery
-                transcript.addLocalUserMessage(uuid, displayText, atts)
-                emitNow()
-                return@launch
             }
             if (processLive && transcript.isTurnActive) {
                 // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
@@ -451,17 +419,6 @@ class ClaudeChatBackend(
 
     /** "Send now": interrupts the current reply; the CLI then runs the queued messages. */
     fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = stopStreaming()
-
-    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
-        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
-            !processLive || transcript.hasPending() || _isCompacting.value ||
-            queuedMessages.value.isNotEmpty()) return@withContext false
-        if (!transcript.isTurnActive) return@withContext true
-        if (transcript.activeTurnId != turn.id) return@withContext false
-        socket?.send(ClaudeJson.encodeToString(ClaudeControlRequest(
-            request_id = "app_${UUID.randomUUID()}", request = ClaudeControlRequestBody(subtype = "interrupt")
-        ))) == true
-    }
 
     override fun stopStreaming() {
         backendScope.launch(worker) {
@@ -1633,11 +1590,6 @@ class ClaudeChatBackend(
                         is ClaudeSocketEvent.Frame -> if (attachedId == id) handleFrame(ev.frame)
                         is ClaudeSocketEvent.Closed -> {
                             socket = null
-                            _queueTurn.value = null
-                            if (pendingDelivery?.second?.immediate == true) {
-                                pendingDelivery?.second?.rejected()
-                                pendingDelivery = null
-                            }
                             if (ev.error != null) Log.w(TAG, "socket closed: ${ev.error}")
                         }
                     }
@@ -1949,9 +1901,6 @@ class ClaudeChatBackend(
             _conversations.value = _conversations.value.map { if (it.id == id) it.copy(isRunning = active) else it }
         }
         _isStreaming.value = active && !transcript.hasPending()
-        _queueTurn.value = transcript.activeTurnId?.takeIf {
-            processLive && socket != null && !transcript.hasPending()
-        }?.let { QueueTurn(id, it) }
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo
         // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden

@@ -661,8 +661,6 @@ fun ChatInputBar(
     // derived, so the bar redraws only when the box turns empty / non-empty, not on every key press
     val hasText by remember(textFieldState) { derivedStateOf { textFieldState.text.isNotBlank() } }
     val canSend = hasText || attachments.isNotEmpty()
-    // attachments still being prepared or copied must be ready first (they go with the message)
-    val attachmentsBusy = isUploadingAttachment || attachmentProgress.isNotEmpty()
     val queueEnabled = false
     val addingToQueue = false
     val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) ClaudeTerracotta else GeminiBlue
@@ -732,16 +730,10 @@ fun ChatInputBar(
                                 onRemoveAttachment, onRetryAttachment, selectedModel, onOpenModelSelector)
                         }
                     }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = messageQueue != null && appQueue != null,
-                        enter = queueEnter(), exit = queueExit()
-                    ) {
-                        if (messageQueue != null && appQueue != null) AppQueueCard(messageQueue, appQueue, queueEnabled)
-                    }
                     QueuedMessagesCard(queuedMessages, onSendQueuedNow, onDeleteQueued)
                 }
             }
-            val gap = if (appQueue != null || queuedMessages.isNotEmpty() || attachments.isNotEmpty()) 8.dp else 14.dp
+            val gap = if (queuedMessages.isNotEmpty() || attachments.isNotEmpty()) 8.dp else 14.dp
             Column(
                 Modifier.fillMaxWidth().weight(1f, fill = expanded)
                     .onSizeChanged { overlays?.inputHeightPx = it.height }

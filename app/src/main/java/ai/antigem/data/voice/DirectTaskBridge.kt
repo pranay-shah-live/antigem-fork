@@ -124,8 +124,9 @@ object DirectTaskBridge {
             .replace(Regex("<!--[\\s\\S]*?-->"), " ")           // HTML comments / thought blocks
             .replace(Regex("<details\\b[\\s\\S]*?</details>", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("```[\\s\\S]*?```"), " ")             // fenced code blocks
-            .replace(Regex("`([^`]+)`"), "$1")                   // inline code (keep text)
+            .replace(Regex("`[^`]*`"), " ")                      // inline code
             .replace(Regex("https?://\\S+"), " ")                // URLs
+            .replace(FILE_PATH, " ")                             // file paths
             .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), " ")     // markdown headers
             .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")   // markdown links
             .replace(Regex("\\|"), " ")                          // table separators

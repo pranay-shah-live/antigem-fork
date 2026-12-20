@@ -92,8 +92,6 @@ class OpenCodeChatBackend(
     override val conversationError: StateFlow<String?> = _conversationError.asStateFlow()
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
-    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
-    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     private val _isLoadingConversation = MutableStateFlow(false)
     override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
 
@@ -166,8 +164,6 @@ class OpenCodeChatBackend(
     var onTurnFinished: () -> Unit = {}
 
     private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
-
-    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
 
     // ---- below: only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
@@ -348,8 +344,6 @@ class OpenCodeChatBackend(
             refreshModels()
             refreshAgents()
             refreshSlashCommands()
-            // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
-            trajectoryEngine.initJevOrchestrator(backendScope)
             while (isActive) {
                 refreshSessions()
                 delay(if (_state.value == OpenCodeState.READY) 60_000 else 15_000)
@@ -413,7 +407,6 @@ class OpenCodeChatBackend(
     }
 
     private fun attachTranscript(id: String?) {
-        _queueTurn.value = null
         watchdogJob?.cancel()
         watchdogJob = null
         attachedId = id
@@ -977,11 +970,6 @@ class OpenCodeChatBackend(
         val msgId = newId("msg", descending = false)
         val variant = _variant.value
         return backendScope.launch(worker) {
-            if (delivery?.immediate == true && (attachedId != conv.id ||
-                    store.currentConversation.value?.id != conv.id || delivery.result.isCompleted)) {
-                delivery.rejected()
-                return@launch
-            }
             if (attachedId != conv.id) attachTranscript(conv.id)
             // OpenCode was still replying in this chat: the message waits in its queue (its checkpoint is mid-turn)
             val busy = transcript.isTurnActive || conv.id in activeTurns
@@ -1045,17 +1033,11 @@ class OpenCodeChatBackend(
                 }
             }
             // project checkpoint (when on): the files right before OpenCode gets the message
-            if (busy || delivery?.immediate == true) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
+            if (busy) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
             else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.OPENCODE, conv.id, updated.workspaceUri, msgId, text)
             val files = mutableListOf<JsonObject>()
             val notes = mutableListOf<String>()
             for (a in atts) attachmentPart(a, files, notes)
-            if (delivery?.immediate == true && (delivery.result.isCompleted || attachedId != conv.id ||
-                    store.currentConversation.value?.id != conv.id || activeTurns[conv.id] !== pendingTurn)) {
-                delivery.rejected()
-                fail(conv.id, msgId, pendingTurn, L.queue.unconfirmed, null)
-                return@launch
-            }
             val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n")
             // "/name …" picked from the "/" menu: one of OpenCode's commands runs through its command call (OpenCode
             // stores the command's own prompt as the message, so the typed one is dropped); a skill is attached
@@ -1129,15 +1111,6 @@ class OpenCodeChatBackend(
 
     /** Stops a chat's turn, open or not. */
     suspend fun interrupt(id: String): Result<Unit> = client.post("/session/$id/interrupt").map { }
-
-    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
-        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
-            transcript.pendingPermissions.isNotEmpty() || transcript.pendingForms.isNotEmpty() ||
-            transcript.compacting) return@withContext false
-        val active = activeTurns[turn.chat] ?: return@withContext !transcript.isTurnActive
-        if (active.startedAt.toString() != turn.id) return@withContext false
-        interrupt(turn.chat).isSuccess
-    }
 
     override fun stopStreaming() {
         val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
@@ -1749,10 +1722,6 @@ class OpenCodeChatBackend(
         _messages.value = messages
         _pendingPermissions.value = transcript.pendingPermissions.values.toList()
         _isStreaming.value = transcript.isTurnActive
-        _queueTurn.value = activeTurns[id]?.takeIf {
-            transcript.isTurnActive && !transcript.compacting && transcript.pendingForms.isEmpty() &&
-                synchronized(created) { id in created }
-        }?.let { QueueTurn(id, it.startedAt.toString()) }
         _notice.value = when {
             transcript.compacting -> L.agent.openCodeChatBackend.compactingTheConversation
             else -> transcript.retryNotice

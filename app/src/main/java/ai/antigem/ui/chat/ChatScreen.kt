@@ -2671,7 +2671,6 @@ fun ChatScreen(
             voiceNotesEnabled = isAgyChat,
             cascadeId = activeConversationKey,
             focusRequester = chatInputFocusRequester,
-            messageQueue = null,
             queuedMessages = queuedMessages,
             onSendQueuedNow = { viewModel.sendQueuedNow(it) },
             onDeleteQueued = { viewModel.deleteQueued(it) },

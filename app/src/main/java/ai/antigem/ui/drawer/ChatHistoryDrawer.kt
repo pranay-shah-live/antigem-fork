@@ -225,7 +225,7 @@ internal fun ChatHistoryDrawer(
     } else 0L
     val options = HistoryOptions(filter, searchQuery, grouped, archived, state.parents, state.groups,
         teamsEnabled, teamVersion)
-    val snapshot = rememberHistorySnapshot(state, conversations, jarvisConversations, teamChats, pinnedIds, options, isOpen)
+    val snapshot = rememberHistorySnapshot(state, conversations, jarvisConversations, teamChats, pinnedIds.toSet(), options, isOpen)
     val folders = snapshot.catalog.folders
     val jarvisIds = snapshot.catalog.jarvisIds
     val archivedIds = snapshot.catalog.archivedIds

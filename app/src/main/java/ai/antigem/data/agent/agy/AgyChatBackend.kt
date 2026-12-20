@@ -84,7 +84,6 @@ class AgyChatBackend(
     val agyHubClient = ai.antigem.data.remote.AgyHubClient()
     val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine(toolPreviews)
 
-    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
     val speechManager = ai.antigem.data.audio.AgyAudioTranscriptionManager(agyHubClient) {
         AuthPreferences.currentHubUrl
     }
@@ -108,8 +107,6 @@ class AgyChatBackend(
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
-    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
-    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
@@ -121,8 +118,6 @@ class AgyChatBackend(
         }
         // an opened card whose step came without its detail reads that one step (see loadFullStep)
         ai.antigem.domain.model.ToolDetailRequests.handler = { loadFullStep(it) }
-        // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
-        trajectoryEngine.initJevOrchestrator(backendScope)
     }
 
     // an opened card whose step came without its detail reads that one step (asked through the chat's ViewModel)
@@ -1358,7 +1353,6 @@ class AgyChatBackend(
         _bridgeStatusMessage.value = null
         clearOptimisticSend()
         _streamRun.value = null
-        _queueTurn.value = null
         _queuedMessages.value = emptyList()
         // a new chat starts on the model the user last picked, not on the one an opened chat showed
         _availableModels.value.firstOrNull { it.id == pickedModelId || it.key == pickedModelId }
@@ -1420,7 +1414,6 @@ class AgyChatBackend(
         _isLoadingConversation.value = true
         clearOptimisticSend()
         _streamRun.value = null
-        _queueTurn.value = null
         _queuedMessages.value = emptyList()
 
         backendScope.launch {
@@ -1711,9 +1704,6 @@ class AgyChatBackend(
                                         _isStreaming.value = isRunning && !isWaiting
                                         val previous = _streamRun.value
                                         _streamRun.value = StreamRunState(conversationId, isRunning, trajectoryEngine.fullyIdle)
-                                        _queueTurn.value = if (isWaiting || (!isRunning && trajectoryEngine.fullyIdle)) null
-                                        else _queueTurn.value?.takeIf { it.chat == conversationId }
-                                            ?: QueueTurn(conversationId, UUID.randomUUID().toString())
                                         if (!isRunning && !isWaiting && trajectoryEngine.fullyIdle &&
                                             (previous?.let { it.conversationId == conversationId && (!it.fullyIdle || it.loopRunning) } == true ||
                                                 _optimisticSend.value?.let { it.conversationId == conversationId && trajectoryEngine.hasSeenClientTag(it.tag) } == true)
@@ -2265,12 +2255,6 @@ class AgyChatBackend(
             }
 
             val history = updatedList.await()
-            if (delivery?.immediate == true && (delivery.result.isCompleted || cloudFailed.isNotEmpty() ||
-                    _currentConversation.value?.id != conv.id || hubUrl != AuthPreferences.currentHubUrl)) {
-                if (_optimisticSend.value?.tag == clientTag) clearOptimisticSend()
-                delivery.rejected()
-                return@launch
-            }
             executeStream(
                 updatedConv, history,
                 mediaItems = mediaList,
@@ -2732,7 +2716,7 @@ class AgyChatBackend(
                 if (clientMessageId != null && !conv.isCloud) {
                     val ws = _currentConversation.value?.takeIf { it.id == conv.id }?.workspaceUri?.takeIf { it.isNotBlank() } ?: conv.workspaceUri
                     val title = promptText ?: userPrompt
-                    if (queued || delivery?.immediate == true) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title)
+                    if (queued) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title)
                     else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.AGY, conv.id, ws, clientMessageId, title)
                 }
 
@@ -2755,7 +2739,7 @@ class AgyChatBackend(
                     Log.e("ChatViewModel", "sendUserPrompt error: $err")
                     // If trajectory was not found on daemon (e.g. daemon restarted or session expired),
                     // attempt to re-start cascade and retry sending the prompt once!
-                    if (delivery?.immediate != true && (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true))) {
+                    if (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true)) {
                         Log.i("ChatViewModel", "Trajectory not found on daemon. Attempting to restart cascade ${conv.id} and retry...")
                         val restartRes = agyHubClient.startCascade(
                             cascadeId = conv.id,
@@ -2929,17 +2913,7 @@ class AgyChatBackend(
         }
     }
 
-    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean {
-        if (_currentConversation.value?.id != turn.chat || _queueTurn.value != turn ||
-            !systemConnectionState.value.canSend || isReconnecting.value || hasPendingSend(turn.chat) ||
-            trajectoryEngine.isWaitingInteraction || pendingApprovals.value.isNotEmpty() ||
-            queuedMessages.value.isNotEmpty()) return false
-        // Keep the stream attached so it can report that cancellation has completed.
-        return agyHubClient.cancelCascadeInvocation(turn.chat).isSuccess
-    }
-
     override fun stopStreaming() {
-        _queueTurn.value = null
         val conv = _currentConversation.value
         streamingJob?.cancel()
         isPromptInFlight = false
@@ -3431,7 +3405,6 @@ class AgyChatBackend(
         _bridgeStatusMessage.value = null
         clearOptimisticSend()
         _streamRun.value = null
-        _queueTurn.value = null
         _queuedMessages.value = emptyList()
         // the chat left keeps nothing in memory (the engine held every step, the messages every tool output): opening it
         // again loads it. Skipped when a chat was opened or started since (it may use the engine already).

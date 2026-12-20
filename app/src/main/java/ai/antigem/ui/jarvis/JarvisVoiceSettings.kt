@@ -79,7 +79,7 @@ internal fun VoiceEngine() {
         }
         val filteredVoices = remember(selectedLanguageName, languageGroups, voiceInfos) {
             val list = if (selectedLanguageName.isNotBlank()) languageGroups[selectedLanguageName].orEmpty() else voiceInfos
-            listOf("" to L.jarvis.settings.systemDefault) + list.map { it.name to it.label }
+            listOf("" to L.jarvis.settings.systemDefault) + list.map { it.name to it.voiceVariant }
         }
         SettingsCardRow {
             SearchableSetting(SettingsSection.JARVIS_ENGINE, L.jarvis.settings.languageOptionalEGEnUs, keywords = "tts locale accent") {

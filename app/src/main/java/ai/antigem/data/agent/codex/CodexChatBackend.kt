@@ -131,8 +131,6 @@ class CodexChatBackend(
     override val conversationError: StateFlow<String?> = _conversationError.asStateFlow()
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
-    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
-    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     private val _isLoadingConversation = MutableStateFlow(false)
     override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
 
@@ -230,8 +228,6 @@ class CodexChatBackend(
     var onTurnFinished: () -> Unit = {}
 
     private val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
-
-    override val jevToolSchemas: org.json.JSONArray get() = trajectoryEngine.getJevToolSchemas()
 
     // ---- below: only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
@@ -363,8 +359,6 @@ class CodexChatBackend(
             refreshProviders()
             if (_state.value == CodexState.READY || _state.value == CodexState.SIGNED_OUT) refreshModels()
             if (_state.value == CodexState.READY) refreshSkills()
-            // initialize native Jev orchestrator for Type 1 decision tasks (no MCP overhead)
-            trajectoryEngine.initJevOrchestrator(backendScope)
             while (isActive) {
                 refreshThreads()
                 delay(if (_state.value == CodexState.READY) 60_000 else 15_000)
@@ -1003,11 +997,6 @@ class CodexChatBackend(
         val clientId = "agm_" + UUID.randomUUID()
         _isStreaming.value = true
         backendScope.launch(worker) {
-            if (delivery?.immediate == true && (attachedId != conv.id ||
-                    store.currentConversation.value?.id != conv.id || delivery.result.isCompleted)) {
-                delivery.rejected()
-                return@launch
-            }
             if (attachedId != conv.id) switchTo(conv.id)
             val isNew = conv.id !in createdSnapshot()
             val busy = !isNew && transcript.isTurnActive
@@ -1087,22 +1076,13 @@ class CodexChatBackend(
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { transcript.model = it }
             // project checkpoint (when on): the files right before Codex gets the message
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforePrompt(
-                AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text, delivery?.immediate == true
+                AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text, false
             )
             val mode = prefs.permissionMode.value
             // a Teams member's thread: its own MCP server again (lost when the app-server restarted since thread/start)
             if (!isNew) (teamSetup ?: ai.antigem.data.agent.AgentTeamLinks.codex?.invoke(threadId))?.let { ts ->
                 client.rpc("thread/resume", buildJsonObject { put("threadId", threadId); put("config", ts.config) })
                     .onFailure { Log.w(TAG, "team thread/resume: ${it.message}") }
-            }
-            if (delivery?.immediate == true && (delivery.result.isCompleted || attachedId != threadId ||
-                    store.currentConversation.value?.id != threadId || transcript.activeTurnId != null)) {
-                if (attachedId == threadId) {
-                    transcript.removeLocalPrompt(clientId)
-                    emitNow()
-                }
-                delivery.rejected()
-                return@launch
             }
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
@@ -1135,7 +1115,6 @@ class CodexChatBackend(
      * chat opened takes over its live copy, if it has one (on [worker]).
      */
     private fun switchTo(id: String?) {
-        _queueTurn.value = null
         val left = attachedId
         if (left != null && left != id && transcript.isTurnActive && !left.startsWith("codex-new-")) shadows[left] = transcript
         transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty())
@@ -1223,27 +1202,6 @@ class CodexChatBackend(
         attachedId?.let { running.remove(it) }
         publishConversations()
         emitNow()
-    }
-
-    private fun publishQueueTurn(id: String) {
-        _queueTurn.value = transcript.activeTurnId?.takeIf {
-            synchronized(created) { id in created } && pendingAll.values.none { it.threadId == id }
-        }?.let { QueueTurn(id, it) }
-    }
-
-    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
-        // These commands have local side effects and don't acknowledge a turn/start.
-        val command = ai.antigem.data.remote.PromptExpansion.collapse(message.text).trim().substringBefore(' ').lowercase()
-        if (command in setOf("/compact", "/review", "/fork", "/plan", "/stop")) return@withContext false
-        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
-            turn.chat !in createdSnapshot() || pendingAll.values.any { it.threadId == turn.chat } ||
-            queuedMessages.value.isNotEmpty()) return@withContext false
-        if (!transcript.isTurnActive) return@withContext true
-        if (transcript.activeTurnId != turn.id) return@withContext false
-        client.rpc("turn/interrupt", buildJsonObject {
-            put("threadId", turn.chat)
-            put("turnId", turn.id)
-        }).isSuccess
     }
 
     /** Stops a chat's turn, open or not. */
@@ -1975,7 +1933,6 @@ class CodexChatBackend(
             "error" -> if (p.str("willRetry") == "true") _notice.value = L.agent.codexChatBackend.reconnectingO(p.o("error").str("message").orEmpty().take(140))
         }
         val changed = transcript.apply(method, p)
-        if (method == "turn/started") publishQueueTurn(tid)
         if (method == "turn/completed") {
             _notice.value = null
             emitNow()
@@ -2127,7 +2084,6 @@ class CodexChatBackend(
         _messages.value = ai.antigem.ui.chat.ChatPerf.emit { transcript.toChatMessages(id, awaiting, question) }
         _pendingApprovals.value = mine.filter { !it.isQuestion }
         _isStreaming.value = transcript.isTurnActive
-        publishQueueTurn(id)
         _lastPlan.value = if (transcript.isTurnActive) null else transcript.lastPlan
     }
 

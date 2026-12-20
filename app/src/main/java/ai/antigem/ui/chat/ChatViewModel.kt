@@ -915,7 +915,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val wait = MemoryWait(chatId).also { it.queue += send }
         memoryWait = wait
-        messageQueue.refresh()
         wait.job = viewModelScope.launch {
             val memory = kotlinx.coroutines.withTimeoutOrNull(ai.antigem.data.memory.AgentMemory.waitMs() + 500) {
                 ai.antigem.data.memory.AgentMemory.contextFor(conv.agent, conv.workspaceUri, content)
@@ -937,7 +936,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (memoryWait !== wait) return
         memoryWait = null
         wait.queue.forEachIndexed { i, send -> send(if (i == 0) memory else null) }
-        messageQueue.refresh()
         if (memory != null) ai.antigem.data.memory.AgentMemory.markSent(wait.chatId ?: currentConversation.value?.id)
     }
 

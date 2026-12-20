@@ -192,7 +192,7 @@ internal fun ChatSettingsContent(
                 COMMANDS, AGY_RULES, AGY_PROJECTS, AGY_APPROVAL, LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS,
                 CLAUDE, OPENCODE, CODEX, DSH, CLAUDE_PAGE, OPENCODE_PAGE, CODEX_PAGE, DSH_PAGE ->
                     AgentDestination(vm, visit, nav, agentStatuses)
-                MESSAGE_QUEUE -> ai.antigem.ui.settings.chat.MessageQueueSettings(vm.messageQueue)
+                MESSAGE_QUEUE -> Unit // App message queue removed in fork.
                 STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS -> StemRenderingScreen(section, nav::open)
                 TEAMS, TEAMS_HISTORY, TEAMS_FRESH, TEAMS_NOTIFICATIONS,
                 TEAMS_BUDGET, TEAMS_KNOWLEDGE, TEAMS_RULE, TEAMS_CARRY ->
@@ -232,7 +232,7 @@ internal fun ChatSettingsContent(
                     editing = (route as? SettingsRoute.ReaGroup)?.id,
                     onOpenGroup = { nav.open(SettingsRoute.ReaGroup(it)) },
                     onMissingGroup = { if (nav.visit.id == visit.id) nav.back() })
-                ABOUT_HELP -> AboutHelp(access.allows(DONATE), nav::open)
+                ABOUT_HELP -> AboutHelp(false, nav::open)
                 ABOUT -> AppInformation()
                 CHANGELOG -> ChangelogScreen()
                 UPDATES -> UpdateSettingsScreen()
@@ -244,7 +244,7 @@ internal fun ChatSettingsContent(
                 DEV_LOGS -> DeveloperLogScreen()
                 DEV_RUNTIME -> DeveloperRuntimeScreen()
                 TROUBLESHOOT -> TroubleshootScreen(nav::open)
-                DONATE -> ai.antigem.ui.donate.DonatePage()
+                DONATE -> Unit // Donate page removed in fork.
             }
         }
     }
