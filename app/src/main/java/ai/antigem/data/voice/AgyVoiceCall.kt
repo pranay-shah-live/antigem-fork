@@ -363,7 +363,7 @@ object AgyVoiceCall {
         s.send(VoiceClientMessage(settings_update = VoiceClientMessage.SettingsUpdate(plan_model = m)))
     }
 
-    fun sendText(text: String, forwardToChat: Boolean = true): Boolean {
+    fun sendText(text: String, forwardToChat: Boolean = true, logAsUser: Boolean = true): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
         val s = session
@@ -382,11 +382,12 @@ object AgyVoiceCall {
             vm.sendMessage(trimmed)
         }
         if (sentToVoice || vm != null) {
-            if (s != null) note(s, "Typed: $trimmed")
+            if (s != null && logAsUser) note(s, "Typed: $trimmed")
             _state.update { st ->
                 val nextKey = lineKeys.incrementAndGet()
                 val nextSeq = (st.lines.lastOrNull()?.seq ?: 0) + 1
-                st.copy(lines = (st.lines + Line(nextKey, Role.USER, nextSeq, trimmed, interim = false)).takeLast(40))
+                val role = if (logAsUser) Role.USER else Role.AGENT
+                st.copy(lines = (st.lines + Line(nextKey, role, nextSeq, trimmed, interim = false)).takeLast(40))
             }
             return true
         }

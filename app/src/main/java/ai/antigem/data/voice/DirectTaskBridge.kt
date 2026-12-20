@@ -65,6 +65,9 @@ object DirectTaskBridge {
                 completionJob?.cancel()
                 completionJob = null
 
+                // Mute any leftover Cleo audio from the previous readback before starting a new turn.
+                AgyVoiceCall.closeBridgeAudio()
+
                 // Forward the spoken prompt to the harness backend.
                 backend.sendMessage(speech)
                 AgyVoiceCall.noteBridgeEvent("Bridge -> ${backend.kind.name}: \"${speech.take(80)}\"")
@@ -103,7 +106,7 @@ object DirectTaskBridge {
             it.role == MessageRole.ASSISTANT && it.content.isNotBlank()
         } ?: return
 
-        val outcome = extractOutcome(lastMsg.content)
+        val outcome = extractOutcome(lastMsg.content, lastMsg.thoughtText)
         if (outcome.isBlank()) return
 
         AgyVoiceCall.noteBridgeEvent("Bridge <- ${backend.kind.name}: readback written (${outcome.length} chars)")
@@ -114,13 +117,19 @@ object DirectTaskBridge {
         AgyVoiceCall.openBridgeAudio()
         AgyVoiceCall.sendText(
             "Read this aloud to the user concisely:\n$outcome",
-            forwardToChat = false
+            forwardToChat = false,
+            logAsUser = false
         )
     }
 
-    /** Strip code blocks, inline code, reasoning tags, markdown, URLs and file paths from raw text. */
-    private fun extractOutcome(raw: String): String {
+    /** Strip reasoning/thought text, code blocks, inline code, HTML comments, markdown, URLs and file paths. */
+    private fun extractOutcome(raw: String, thoughtText: String? = null): String {
         var cleaned = raw
+        val thought = thoughtText?.trim().orEmpty()
+        if (thought.isNotEmpty()) {
+            cleaned = cleaned.replace(thought, " ")
+        }
+        cleaned = cleaned
             .replace(Regex("<!--[\\s\\S]*?-->"), " ")           // HTML comments / thought blocks
             .replace(Regex("<details\\b[\\s\\S]*?</details>", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("```[\\s\\S]*?```"), " ")             // fenced code blocks
