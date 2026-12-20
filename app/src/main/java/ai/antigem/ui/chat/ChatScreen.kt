@@ -780,21 +780,22 @@ fun ChatScreen(
             ai.antigem.data.voice.AgyVoiceCall.start(context, title) { viewModel.agyBackend.prepareVoiceCall() }
         } else {
             val conv = currentConv
-            if (conv == null) return
-            // Non-AGY chat: bridge to the harness backend. One reusable AGY cascade holds the voice WebSocket.
-            val backend = when {
-                isCodexChat -> viewModel.codexBackend
-                isOpenCodeChat -> viewModel.openCodeBackend
-                isClaudeChat -> viewModel.claudeBackend
-                isDshChat -> viewModel.dshBackend
-                else -> viewModel.localBackend
+            if (conv != null) {
+                // Non-AGY chat: bridge to the harness backend. One reusable AGY cascade holds the voice WebSocket.
+                val backend = when {
+                    isCodexChat -> viewModel.codexBackend
+                    isOpenCodeChat -> viewModel.openCodeBackend
+                    isClaudeChat -> viewModel.claudeBackend
+                    isDshChat -> viewModel.dshBackend
+                    else -> viewModel.localBackend
+                }
+                ai.antigem.data.voice.AgyVoiceCall.start(context, title, bridgeMode = true) {
+                    viewModel.agyBackend.prepareShadowVoiceCall()
+                }
+                ai.antigem.data.voice.DirectTaskBridge.attach(
+                    conv.agent, conv.id, conv.workspaceUri, backend
+                )
             }
-            ai.antigem.data.voice.AgyVoiceCall.start(context, title, bridgeMode = true) {
-                viewModel.agyBackend.prepareShadowVoiceCall()
-            }
-            ai.antigem.data.voice.DirectTaskBridge.attach(
-                conv.agent, conv.id, conv.workspaceUri, backend
-            )
         }
     }
     val voiceCallPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
