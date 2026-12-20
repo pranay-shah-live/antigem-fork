@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Bridges a single active [AgyVoiceCall] session to a non-AGY [AgentChatBackend]
- * (Codex, OpenCode, Claude Code, DeepSeek Harness, or Local).
+ * (Codex or OpenCode).
  *
  * Spoken user prompts are forwarded straight to [Target.backend].sendMessage. When the backend
  * finishes streaming, a short spoken outcome is sent back to Cleo through the voice WebSocket
@@ -126,9 +126,9 @@ object DirectTaskBridge {
             .replace(Regex("```[\\s\\S]*?```"), " ")             // fenced code blocks
             .replace(Regex("`[^`]*`"), " ")                      // inline code
             .replace(Regex("https?://\\S+"), " ")                // URLs
+            .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")   // markdown links
             .replace(FILE_PATH, " ")                             // file paths
             .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), " ")     // markdown headers
-            .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")   // markdown links
             .replace(Regex("\\|"), " ")                          // table separators
             .replace(Regex("\\s+"), " ")
             .trim()
@@ -136,3 +136,11 @@ object DirectTaskBridge {
         return if (cleaned.isBlank()) "" else cleaned
     }
 }
+
+private val FILE_PATH = Regex(
+    "(?<![A-Za-z0-9_.])(?:" +
+        "(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+[.][A-Za-z0-9]+" +
+        "|/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*" +
+        "|(?:[.]{1,2}/)[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*" +
+    ")"
+)
