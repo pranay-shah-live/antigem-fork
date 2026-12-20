@@ -1489,6 +1489,44 @@ class AgyChatBackend(
         return id to planModelNumber()
     }
 
+    /**
+     * Voice bridge call for non-AGY chats (Codex, OpenCode, etc.): creates or reuses a single
+     * lightweight AGY cascade just to hold the voice WebSocket session. The harness backend does
+     * the actual work; this cascade is only there so the hub accepts the voice call.
+     */
+    suspend fun prepareShadowVoiceCall(): Pair<String, Int> {
+        val hub = AuthPreferences.currentHubUrl
+        val modelEnum = resolveShadowFlashModelEnum()
+        val modelNumber = runCatching { exa.language_server_pb.Model.valueOf(modelEnum).value }.getOrDefault(0)
+
+        // Reuse an existing cascade if we have one stored.
+        val existing = ai.antigem.data.voice.AgyVoicePreferences.voiceBridgeCascadeId()
+        if (existing.isNotBlank()) {
+            knownDaemonCascadeIds.add(existing)
+            val ws = ai.antigem.data.remote.HostFileUri.of("")
+            agyHubClient.startCascade(cascadeId = existing, modelEnum = modelEnum, workspaceUri = ws, hubUrl = hub)
+                .exceptionOrNull()?.let { if (!isAlreadyOnHub(it.message)) throw it }
+            return existing to modelNumber
+        }
+
+        // Create a new reusable cascade for voice calls.
+        val shadowId = java.util.UUID.randomUUID().toString()
+        knownDaemonCascadeIds.add(shadowId)
+        val ws = ai.antigem.data.remote.HostFileUri.of("")
+        agyHubClient.startCascade(cascadeId = shadowId, modelEnum = modelEnum, workspaceUri = ws, hubUrl = hub)
+            .exceptionOrNull()?.let { if (!isAlreadyOnHub(it.message)) throw it }
+        ai.antigem.data.voice.AgyVoicePreferences.setVoiceBridgeCascadeId(shadowId)
+        return shadowId to modelNumber
+    }
+
+    /** Lowest-cost Gemini Flash model enum available on the hub for shadow voice-bridge calls. */
+    private fun resolveShadowFlashModelEnum(): String =
+        _availableModels.value.firstOrNull {
+            it.displayName.contains("flash", ignoreCase = true) ||
+                it.key.contains("flash", ignoreCase = true) ||
+                it.id.contains("flash", ignoreCase = true)
+        }?.id ?: AgyHubClient.resolveModelEnum("flash")
+
     fun startPersistentStream(conversationId: String) {
         Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] convId=$conversationId, current activeId=$activeStreamConversationId, jobActive=${persistentStreamJob?.isActive}")
         if (conversationId.isBlank()) return

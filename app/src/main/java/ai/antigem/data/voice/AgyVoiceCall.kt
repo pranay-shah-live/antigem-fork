@@ -112,6 +112,8 @@ object AgyVoiceCall {
         val problem: Problem = Problem.NONE,
         val lines: List<Line> = emptyList(),
         val minimized: Boolean = false,
+        /** True when this call is bridged to a non-AGY chat (Codex, OpenCode, etc.) via DirectTaskBridge. */
+        val isBridgeCall: Boolean = false,
         /** What happened in the call, newest last ("mm:ss  text"): to see why the voice did or did not answer. */
         val log: List<String> = emptyList()
     ) {
@@ -135,6 +137,10 @@ object AgyVoiceCall {
     /** The voice agent moved the call to another chat (it started a new one): open it. */
     private val _conversationMoved = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val conversationMoved: SharedFlow<String> = _conversationMoved.asSharedFlow()
+
+    /** Finalized user speech transcripts for bridged non-AGY calls (DirectTaskBridge). */
+    private val _finalUserSpeech = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val finalUserSpeech: SharedFlow<String> = _finalUserSpeech.asSharedFlow()
 
     private val lineKeys = AtomicLong(0)
 
@@ -167,7 +173,7 @@ object AgyVoiceCall {
      * Starts a call. [prepare] makes sure the chat exists on the hub and returns its id and the model the agent plans
      * with (a `Model` number); it runs after the call screen is up. A call already running is just brought back.
      */
-    fun start(context: Context, title: String, prepare: suspend () -> Pair<String, Int>) {
+    fun start(context: Context, title: String, bridgeMode: Boolean = false, prepare: suspend () -> Pair<String, Int>) {
         val cur = _state.value
         if (cur.inCall || cur.phase == Phase.ENDING) {
             _state.update { it.copy(minimized = false) }
@@ -179,7 +185,7 @@ object AgyVoiceCall {
         lastStart = title to prepare
         val voice = AgyVoicePreferences.voice.value
         val language = AgyVoicePreferences.language.value
-        val s = Session(app, voice)
+        val s = Session(app, voice, bridgeMode)
         s.language = language
         session = s
         _micLevel.value = 0f
@@ -191,6 +197,7 @@ object AgyVoiceCall {
             language = language,
             statusText = L.voice.agyVoiceCall.gettingTheChatReady,
             startedAtWall = System.currentTimeMillis(),
+            isBridgeCall = bridgeMode,
             log = carryLog
         )
         carryLog = emptyList()
@@ -321,6 +328,15 @@ object AgyVoiceCall {
         _state.update { it.copy(log = (it.log + line).takeLast(LOG_MAX)) }
     }
 
+    /** Appends a voice-bridge routing event to the active Call log. */
+    internal fun noteBridgeEvent(text: String) {
+        val s = session ?: return
+        val sec = (SystemClock.elapsedRealtime() - s.startedAt) / 1000
+        val line = "%02d:%02d  %s".format(sec / 60, sec % 60, text)
+        Log.i(TAG, text)
+        _state.update { it.copy(log = (it.log + line).takeLast(LOG_MAX)) }
+    }
+
     fun selectAudioOutput(output: AudioOutput): Boolean =
         _state.value.inCall && session?.route?.select(output) == true
 
@@ -347,7 +363,7 @@ object AgyVoiceCall {
         s.send(VoiceClientMessage(settings_update = VoiceClientMessage.SettingsUpdate(plan_model = m)))
     }
 
-    fun sendText(text: String): Boolean {
+    fun sendText(text: String, forwardToChat: Boolean = true): Boolean {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
         val s = session
@@ -359,8 +375,9 @@ object AgyVoiceCall {
                 )
             )
         ) == true
-        // Forward typed command directly to the active chat so the agent receives it
-        val vm = ai.antigem.ui.chat.ChatViewModelHolder.peek()
+        // Forward typed command directly to the active chat so the agent receives it.
+        // Bridge readbacks pass forwardToChat = false to avoid re-triggering the backend in a loop.
+        val vm = if (forwardToChat) ai.antigem.ui.chat.ChatViewModelHolder.peek() else null
         if (vm != null) {
             vm.sendMessage(trimmed)
         }
@@ -387,6 +404,36 @@ object AgyVoiceCall {
             )
         }
         return false
+    }
+
+    /** Bridge audio gate: when open, Cleo's voice audio plays; when closed, it is muted in bridge mode. */
+    @Volatile
+    private var bridgeAudioOpenUntilMs: Long = 0L
+
+    /** True while Cleo's audio is currently being muted in bridge mode (to log transitions only). */
+    @Volatile
+    private var cleoAudioMuted = false
+
+    /** Fallback job that closes the gate after the duration if LISTENING never arrives. */
+    private var gateCloseJob: Job? = null
+
+    /** Opens the gate for the armed readback: plays Cleo's audio for the given duration. */
+    fun openBridgeAudio(durationMs: Long = 20_000L) {
+        bridgeAudioOpenUntilMs = SystemClock.elapsedRealtime() + durationMs
+        gateCloseJob?.cancel()
+        gateCloseJob = scope.launch {
+            delay(durationMs)
+            if (bridgeAudioOpenUntilMs > 0) closeBridgeAudio()
+        }
+        Log.d(TAG, "bridge gate open for ${durationMs}ms")
+    }
+
+    /** Closes the gate and mutes Cleo's audio (new task, barge-in, call end). */
+    fun closeBridgeAudio() {
+        bridgeAudioOpenUntilMs = 0L
+        gateCloseJob?.cancel()
+        gateCloseJob = null
+        Log.d(TAG, "bridge gate closed")
     }
 
     // ------------------------------------------------------------------------------------------------ hub
@@ -538,6 +585,18 @@ object AgyVoiceCall {
         when {
             m.voice_audio != null -> {
                 s.voiceStarted = true
+                if (s.bridgeMode && SystemClock.elapsedRealtime() > bridgeAudioOpenUntilMs) {
+                    // bridge mode: mute Cleo's audio unless the gate is open for a readback
+                    if (!cleoAudioMuted) {
+                        cleoAudioMuted = true
+                        note(s, "Cleo audio muted (bridge mode, gate closed)")
+                    }
+                    return@when
+                }
+                if (cleoAudioMuted) {
+                    cleoAudioMuted = false
+                    note(s, "Cleo audio resumed (bridge mode, gate open)")
+                }
                 s.player.enqueueVoice24k(m.voice_audio.toByteArray())
             }
             m.clear_audio != null -> {
@@ -591,6 +650,10 @@ object AgyVoiceCall {
                 }
                 s.stopPulses()
                 if (first) s.player.enqueue(Chimes.connected)
+                // Voice agent finished speaking: close the bridge gate if it was open for a readback.
+                if (s.bridgeMode && SystemClock.elapsedRealtime() < bridgeAudioOpenUntilMs) {
+                    closeBridgeAudio()
+                }
             }
             LinkState.RETRYING -> {
                 _state.update {
@@ -649,6 +712,10 @@ object AgyVoiceCall {
             }
             st.copy(lines = lines.takeLast(80), userSpeaking = us.interim && text.isNotBlank())
         }
+        // Emit final user speech for bridge mode (DirectTaskBridge forwards it to the harness).
+        if (!us.interim && text.isNotBlank()) {
+            _finalUserSpeech.tryEmit(text)
+        }
     }
 
     private fun onVoiceTranscript(s: Session, vt: VoiceServerMessage.VoiceTranscript) {
@@ -665,6 +732,11 @@ object AgyVoiceCall {
                 if (t.isEmpty()) st.lines else st.lines + Line(lineKeys.incrementAndGet(), Role.AGENT, vt.seq, t, false)
             }
             st.copy(lines = lines.takeLast(80), userSpeaking = false)
+        }
+        // Log Cleo's spoken text chunks for timeline debugging.
+        val t = vt.text.trimStart()
+        if (t.isNotBlank()) {
+            note(s, "Cleo: ${t.take(120)}")
         }
     }
 
@@ -713,6 +785,7 @@ object AgyVoiceCall {
         s.endRequested = true
         s.job?.cancel()
         runCatching { s.ws?.cancel() }
+        if (s.bridgeMode) DirectTaskBridge.detach()
         s.release()
         if (session === s) session = null
         _micLevel.value = 0f
@@ -728,7 +801,7 @@ object AgyVoiceCall {
 
     // ------------------------------------------------------------------------------------------------ one call
 
-    private class Session(val app: Context, voice: String) {
+    private class Session(val app: Context, voice: String, val bridgeMode: Boolean = false) {
         @Volatile var voice: String = voice
         @Volatile var language: String = AgyVoicePreferences.LANGUAGE_AUTO
         val startedAt = SystemClock.elapsedRealtime()

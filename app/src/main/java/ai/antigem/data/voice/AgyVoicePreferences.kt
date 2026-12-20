@@ -147,6 +147,13 @@ object AgyVoicePreferences {
         return readCallChats(sp ?: return emptyList()).filter { it.first == key }.map { it.second }
     }
 
+    /** The reusable AGY cascade ID used to hold voice-bridge calls for non-AGY chats. */
+    fun voiceBridgeCascadeId(): String? = sp?.getString("voice_bridge_cascade_id", null)
+
+    fun setVoiceBridgeCascadeId(cascadeId: String) {
+        sp?.edit()?.putString("voice_bridge_cascade_id", cascadeId)?.apply()
+    }
+
     private fun hubKey(hub: String) = hub.trim().trimEnd('/')
 
     private fun readCallChats(p: SharedPreferences): List<Pair<String, String>> = runCatching {
