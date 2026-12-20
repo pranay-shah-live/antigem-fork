@@ -15,9 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -32,8 +29,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 
 @Composable
 internal fun BoxScope.ChatJumpButton(
@@ -44,27 +44,6 @@ internal fun BoxScope.ChatJumpButton(
     onJump: () -> Unit
 ) {
     val config by JumpButtonSetting.config.collectAsState()
-    var scrollingUp by remember(listState) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        var prevIndex = listState.firstVisibleItemIndex
-        var prevOffset = listState.firstVisibleItemScrollOffset
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (index, offset) ->
-                if (listState.isScrollInProgress) {
-                    if (index < prevIndex || (index == prevIndex && offset < prevOffset)) {
-                        scrollingUp = true
-                    } else if (index > prevIndex || (index == prevIndex && offset > prevOffset)) {
-                        scrollingUp = false
-                    }
-                }
-                prevIndex = index
-                prevOffset = offset
-            }
-    }
-    val showUp = scrollingUp && listState.canScrollBackward
-    val scope = rememberCoroutineScope()
-    // The arrow follows the scroll direction: scrolling up flips it to an up arrow that
-    // jumps to the top, scrolling down shows the down arrow that jumps to the newest message.
     val visible = listState.canScrollForward && !expanded
     val transition = updateTransition(visible, label = "Jump to latest")
     val opacity = transition.animateFloat(
@@ -121,30 +100,21 @@ internal fun BoxScope.ChatJumpButton(
             }
             val arrow: @Composable () -> Unit = {
                 Icon(
-                    if (showUp) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                    if (showUp) L.chat.screen.jumpToTop else L.chat.screen.jumpToBottom,
+                    rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown), L.chat.screen.jumpToBottom,
                     Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f)
                 )
             }
             val page = LocalChatPage.current
             if (page != null && config.defaultOpacity == 1f) {
                 GlassIconButton(
-                    onClick = {
-                        if (visible) {
-                            if (showUp) scope.launch { listState.scrollToItem(0) } else onJump()
-                        }
-                    }, backdrop = page, shadow = shadow,
+                    onClick = { if (visible) onJump() }, backdrop = page, shadow = shadow,
                     material = top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults.buttonMaterial().adjustBlur(),
                     size = 40.dp, modifier = motion, content = arrow
                 )
             } else {
                 Box(
                     motion.size(40.dp).chatGlass(CircleShape, ChatSurface.FLOATING, config.defaultOpacity)
-                        .clickable(
-                            enabled = visible,
-                            role = Role.Button,
-                            onClick = { if (showUp) scope.launch { listState.scrollToItem(0) } else onJump() }
-                        ),
+                        .clickable(enabled = visible, role = Role.Button, onClick = onJump),
                     contentAlignment = Alignment.Center
                 ) { arrow() }
             }

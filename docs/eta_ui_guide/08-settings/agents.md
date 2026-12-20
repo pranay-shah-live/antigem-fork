@@ -18,7 +18,7 @@ Give each agent a separate card for its logo, name, current location and cached 
 | **Memory** (`AGENT_MEMORY`) | Master, supported-agent selection, list limit and save-chat-history choice. A separate Manage memories list provides search across memory and past chats. Detail keeps name, description, content, author, always vs relevant, global vs selected project, path and deletion. Disabled memory does not delete stored entries. |
 | **Memory → Saved chats** (`AGENT_HISTORY`) | Distinguish agent-visible history from the main conversation list. Filter by title, project or agent. Keep grouping, edited badges, read/edit limits, save feedback, single removal and guarded Remove all. Show bridge unavailable and retry without losing the query. |
 | **Design reviews (EGM)** (`EGM`) | A brief example of a planner and reviewer with scope and token-cost note. **Setup** owns release/development source, install/update/reinstall and output. **Review process** holds command enablement, reviewer choices, stop between stages, re-review count and parallelism. **Reports** owns project output folder. **Instructions** separates ordinary and Jarvis roles, per-command templates, edit/reset and the usage guide. Keep variant restrictions and removal confirmation. |
-| **Notifications** | Links to [the conversation settings](personal.md#84--chat-navigation-and-notifications). Keep original source callers and search terms. |
+| **Message queue**, **Notifications** | Links to [the conversation settings](personal.md#84--chat-navigation-and-notifications). Keep original source callers and search terms. |
 
 ### Standard pattern for account, model and permission pages
 

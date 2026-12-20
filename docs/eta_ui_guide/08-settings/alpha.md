@@ -34,6 +34,7 @@ Appearance                           Chat & navigation
 │ Custom fonts           › │          │ Agent steps            › │
 │ Glass & motion         › │          │ Links                  › │
 ╰──────────────────────────╯          │ Math & diagrams        › │
+                                      │ Message queue          › │
 ╭──────────────────────────╮          ╰──────────────────────────╯
 │ Pets                   › │          Layout
 ╰──────────────────────────╯          ╭──────────────────────────╮
@@ -138,6 +139,7 @@ Every editing page below gets an example. Start `CHAT_NAVIGATION` with the links
 | **Offline bundle** · proposed `STEM_BUNDLE` | A storage breakdown with real known download/cache sizes and current availability. Show unknown sizes honestly. | Keep download, unpack, cancel, retry, cache clearing and confirmed removal, plus errors and progress. Disabled library results explain the dependency and link here without starting a download. Preserve the existing `RenderBundle` job across navigation. |
 | **Agent instructions** · proposed `STEM_INSTRUCTIONS` | Show the exact text the agent would receive inside a read-only expandable card, with an explicit off state. | Keep the opt-in and its scope together. Preserve the original injection logic and selectable text. Opening a preview must never change global context. |
 | **Syntax & examples** · existing `StemGuideDialog` | First show the selected format’s syntax, with its local result or a reason it cannot render. | Keep the guide distinct from the library controls, group the examples and preserve Close/Back, scroll, text selection and local fallback. Defer heavy examples until requested. |
+| **Message queue** · `MESSAGE_QUEUE` | Replace the single low-surface page with a small sequence. A running reply is followed by a pending sample, then Manual or the chosen wait. Show no queued sample when off. Reflect delay while dragging. | Card 1 enables the queue. Card 2 holds automatic delivery and delay (0–10 s, write on release). In manual mode show just the relevant dependency. Card 3 groups persistence and pause after error/stop. These still apply in manual mode. Keep `MessageQueueManager` and the Agents link. Never enqueue a real message. |
 
 ### Layout
 

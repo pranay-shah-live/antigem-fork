@@ -78,7 +78,6 @@ internal object SettingsSearchData {
                 SettingsSection.GLASS_MOTION -> "blur effects dropdown animations"
                 SettingsSection.SLASH_COMMANDS -> "slash commands"
                 SettingsSection.WEBVIEW_EXTENSIONS -> "custom antigem plugins zip"
-                SettingsSection.WEB_SYNC -> "web sync browser desktop connect pair pairing sessions url phone"
                 SettingsSection.PLUGIN_REPOSITORIES -> "github plugin store sdk"
                 SettingsSection.CHAT_JUMP -> "jump to bottom button"
                 SettingsSection.STEM_BUNDLE -> "download remove cache libraries"

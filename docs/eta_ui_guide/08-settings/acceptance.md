@@ -16,10 +16,10 @@ The left column uses existing `SettingsSection` identifiers. During each migrati
 | --- | --- | --- |
 | `MAIN` | [Home and Search](foundation.md) | History gear returns to the same open drawer. Direct entry returns to its actual host. |
 | `APPEARANCE`, `THEMES` | [Appearance](personal.md) | Appearance opens the hub. Themes opens Theme & colors. Route old row links to their new owner. |
-| `FLOATING_PILLS`, `STEM_RENDERING` | Chat & navigation | Preserve child section, live preview and editor state. |
+| `FLOATING_PILLS`, `STEM_RENDERING`, `MESSAGE_QUEUE` | Chat & navigation | Preserve child section, live preview and editor state. |
 | `PETS`, `PET_EDIT`, `PET_STORE` | Appearance → Pets | Keep built-in or pack ID, collection scroll and source. |
 | `LANGUAGE`, `LANGUAGE_TEXTS`, `HOME_SCREEN` | Language and Home screen | Keep language ID, text filter, widget/shortcut picker state. |
-| `AGENTS`, `GLOBAL_CONTEXT`, `AGENT_MEMORY`, `AGENT_HISTORY`, `EGM` | [Agents](agents.md) | Saved chats returns to Memory. Notifications use canonical links. |
+| `AGENTS`, `GLOBAL_CONTEXT`, `AGENT_MEMORY`, `AGENT_HISTORY`, `EGM` | [Agents](agents.md) | Saved chats returns to Memory. Queue and notifications use canonical links. |
 | `ANTIGRAVITY`, `AGY_CLI`, `AGY_CLOUD`, `AGY_VOICE`, `COMMANDS`, `MCP`, `SKILLS_PLUGINS` | Agents → Antigravity | Direct account and approval actions, selected account/project, MCP result and tool setup. |
 | `CLAUDE`, `CLAUDE_PAGE`, `OPENCODE`, `OPENCODE_PAGE` | Agents → Claude Code or OpenCode | Preserve every page enum, project and account. |
 | `CODEX`, `CODEX_PAGE`, `DSH`, `DSH_PAGE`, `LOCAL` | Agents → chosen agent | Preserve every page enum, provider state and local model choice. |
