@@ -164,7 +164,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
             L.common.notesToDos, L.opencode.mcp.readEditYourNotes, Icons.Outlined.EditNote, local(bridge.NOTES_MCP_NAME, "/notes")),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.jarvis, page = "MCP"),
             L.common.jarvis, L.opencode.mcp.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, local(bridge.JARVIS_MCP_NAME, "/jarvis")),
-        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, JEV_PRESET_NAME, page = "MCP"),
+        OpenCodeMcpPreset(Modifier,
             JEV_PRESET_NAME, JEV_PRESET_SUBTITLE, Icons.Outlined.FlashOn, local(bridge.JEV_MCP_NAME, "/jev")),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.theme, page = "MCP"),
             L.common.theme, L.opencode.mcp.createSwitchAppThemes, Icons.Outlined.Palette, local(bridge.THEME_MCP_NAME, "/theme")),

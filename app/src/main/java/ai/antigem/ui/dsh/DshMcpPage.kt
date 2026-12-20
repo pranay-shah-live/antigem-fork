@@ -281,7 +281,7 @@ fun DshMcpPage(backend: ai.antigem.data.agent.dsh.DshChatBackend, onOpenRea: () 
             L.common.notesToDos, L.codex.mcp.readEditYourNotes, Icons.Outlined.EditNote, local(bridge.NOTES_MCP_NAME, "/notes")),
         DshMcpPreset(Modifier.searchableSetting(SettingsSection.DSH_PAGE, L.common.jarvis, page = "MCP"),
             L.common.jarvis, L.codex.mcp.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, local(bridge.JARVIS_MCP_NAME, "/jarvis")),
-        DshMcpPreset(Modifier.searchableSetting(SettingsSection.DSH_PAGE, JEV_PRESET_NAME, page = "MCP"),
+        DshMcpPreset(Modifier,
             JEV_PRESET_NAME, JEV_PRESET_SUBTITLE, Icons.Outlined.FlashOn, local(bridge.JEV_MCP_NAME, "/jev")),
         DshMcpPreset(Modifier.searchableSetting(SettingsSection.DSH_PAGE, L.common.theme, page = "MCP"),
             L.common.theme, L.codex.mcp.createSwitchAppThemes, Icons.Outlined.Palette, local(bridge.THEME_MCP_NAME, "/theme")),
