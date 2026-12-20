@@ -26,6 +26,7 @@ jobs:
       - name: Build agy_ide_bridge (linux/amd64)
         working-directory: agy_ide_bridge
         run: |
+          cp ../version.json pkg/buildinfo/version.json
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
             -trimpath \
             -ldflags "-s -w -X gemini-server/pkg/buildinfo.Override=${{ steps.version.outputs.name }}" \
