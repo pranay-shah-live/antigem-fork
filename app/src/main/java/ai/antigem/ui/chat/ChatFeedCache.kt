@@ -286,7 +286,9 @@ object ChatFeedCache {
             }
             MessageRole.ASSISTANT -> {
                 val durTag = msg.thoughtDurationMs?.takeIf { it > 0 }?.let { ":$it" }.orEmpty()
-                val contentToParse = if (!msg.thoughtText.isNullOrEmpty() && !msg.content.contains("<!-- thought") && !msg.content.contains("<thought")) {
+                val trimmedStart = msg.content.trimStart()
+                val hasLeadingThought = trimmedStart.startsWith("<!-- thought") || trimmedStart.startsWith("<thought")
+                val contentToParse = if (!msg.thoughtText.isNullOrEmpty() && !hasLeadingThought) {
                     "<!-- thought$durTag -->\n${msg.thoughtText}\n<!-- /thought -->\n${msg.content}"
                 } else {
                     msg.content
@@ -461,7 +463,9 @@ object ChatFeedCache {
                     it.status == "RUNNING" || it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE"
                 }
                 val durTag = msg.thoughtDurationMs?.takeIf { it > 0 }?.let { ":$it" }.orEmpty()
-                val contentToParse = if (!msg.thoughtText.isNullOrEmpty() && !msg.content.contains("<!-- thought") && !msg.content.contains("<thought")) {
+                val trimmedStart = msg.content.trimStart()
+                val hasLeadingThought = trimmedStart.startsWith("<!-- thought") || trimmedStart.startsWith("<thought")
+                val contentToParse = if (!msg.thoughtText.isNullOrEmpty() && !hasLeadingThought) {
                     if (msg.content.isBlank()) {
                         "<!-- thought:streaming$durTag -->\n${msg.thoughtText}"
                     } else {

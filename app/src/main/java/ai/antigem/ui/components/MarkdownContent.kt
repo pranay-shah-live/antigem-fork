@@ -3549,32 +3549,21 @@ fun parseMarkdownBlocks(
             }
 
             // -1. Sequential Agent Thought Block <!-- thought -->...<!-- /thought --> or <thought>
-            val thoughtStartMatch = THOUGHT_START_REGEX.find(line)
+            // Match only standalone lines (and mask inline code) so tags inside prose, quotes, or code blocks
+            // never open or close a thought block early.
+            val maskedThoughtLine = maskInlineCode(line).trim()
+            val thoughtStartMatch = THOUGHT_START_REGEX.matchEntire(maskedThoughtLine)
             if (thoughtStartMatch != null) {
                 val isExplicitStreaming = line.contains(":streaming", ignoreCase = true) || line.contains(" streaming", ignoreCase = true)
-                val durationMs = THOUGHT_DURATION_REGEX.find(line)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                val durationMs = THOUGHT_DURATION_REGEX.find(maskedThoughtLine)?.groupValues?.getOrNull(1)?.toLongOrNull()
                     ?: thoughtStartMatch.groupValues.getOrNull(2)?.toLongOrNull()
                 val thoughtLines = mutableListOf<String>()
-
-                if (line.contains("</thought>", ignoreCase = true) || line.contains("<!-- /thought -->", ignoreCase = true)) {
-                    val raw = line.replace(THOUGHT_START_REGEX, "").replace(THOUGHT_END_REGEX, "").trim()
-                    if (raw.isNotBlank()) {
-                        result.add(MarkdownBlock.AgentThought(raw, durationMs, isStreaming = isExplicitStreaming))
-                    }
-                    i++
-                    continue
-                }
-
-                val firstLine = line.replace(THOUGHT_START_REGEX, "").trim()
-                if (firstLine.isNotBlank()) thoughtLines.add(firstLine)
 
                 i++
                 var closed = false
                 while (i < lines.size) {
                     val curr = lines[i]
-                    if (curr.contains("</thought>", ignoreCase = true) || curr.contains("<!-- /thought -->", ignoreCase = true)) {
-                        val endContent = curr.replace(THOUGHT_END_REGEX, "").trim()
-                        if (endContent.isNotBlank()) thoughtLines.add(endContent)
+                    if (THOUGHT_END_REGEX.matches(maskInlineCode(curr).trim())) {
                         closed = true
                         i++
                         break
