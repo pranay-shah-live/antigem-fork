@@ -1528,8 +1528,9 @@ class AgyChatBackend(
         val prompt = buildString {
             appendLine("Voice relay mode.")
             appendLine("Target chat: ${agent.name} (id: $chatId).")
-            appendLine("For every user task, forward it to that target chat using jarvis_mcp (jarvis_send_to_chat with the chat id, then jarvis_read_chat when done).")
-            appendLine("Return only a brief, natural spoken summary of the final answer. Do not include reasoning, code blocks, or file paths.")
+            appendLine("For every user task, call jarvis_send_to_chat with id=\"$chatId\", manager_id=\"voice\", reason=\"continues_that_chats_work\", and the user's message.")
+            appendLine("Then end your turn and wait for the <jarvis_events> reply (do not read stale output immediately).")
+            appendLine("When the reply arrives, return only a brief, natural spoken summary of the final answer. Do not include reasoning, code blocks, or file paths.")
         }
         agyHubClient.sendUserPrompt(
             cascadeId = cascadeId,
@@ -1537,7 +1538,6 @@ class AgyChatBackend(
             leadingItems = emptyList(),
             modelEnum = modelEnum,
             thinkingBudget = 0,
-            autoExecutionPolicy = null,
             deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
             clientMessageId = java.util.UUID.randomUUID().toString(),
             rawMedia = emptyList(),
