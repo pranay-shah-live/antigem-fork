@@ -35,11 +35,11 @@ Follow [8.alpha’s Chat & navigation plan](alpha.md#chat--navigation) and the a
 
 | Group | Destinations |
 | --- | --- |
-| Messages | Message details, Agent steps, Links, Math & diagrams, Message queue |
+| Messages | Message details, Agent steps, Links, Math & diagrams |
 | Layout | Header shortcuts, Agent picker, Sidebar, Jump to bottom, Navigation pills |
 | Shortcuts | Text size (Chat), Notifications & alerts, Custom commands |
 
-Retain the queue’s Agents link and the existing controls, search keys and return paths. Separate downloads and agent instructions from the rendering choices. Preserve all header shortcuts and project/agent context when splitting the picker.
+Separate downloads and agent instructions from the rendering choices. Preserve all header shortcuts and project/agent context when splitting the picker.
 
 ### Navigation pills
 

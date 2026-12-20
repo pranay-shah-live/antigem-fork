@@ -661,15 +661,12 @@ fun ChatInputBar(
     // derived, so the bar redraws only when the box turns empty / non-empty, not on every key press
     val hasText by remember(textFieldState) { derivedStateOf { textFieldState.text.isNotBlank() } }
     val canSend = hasText || attachments.isNotEmpty()
-    val queueEnabled = false
-    val addingToQueue = false
     val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) ClaudeTerracotta else GeminiBlue
     val voice = isRecordingAudio || isLiveDictating || isTranscribingAudio
     val cancelPress = remember { MutableInteractionSource() }
     val cancelling by cancelPress.collectIsPressedAsState()
     val paste = remember(onPasteUris) { onPasteUris?.let { Modifier.pastedFilesReceiver(it) } ?: Modifier }
     val action = when {
-        canSend && addingToQueue -> ComposerAction.Queue
         canSend -> ComposerAction.Send
         isStreaming -> ComposerAction.Stop
         !voiceEnabled || !voiceNotesEnabled || voice -> ComposerAction.Inactive
@@ -790,7 +787,7 @@ fun ChatInputBar(
                         onDictate = if (voiceEnabled && !isStreaming && !voice) ::startLiveDictation else null,
                         action = action,
                         blocked = if (!sending) null else blocked ?: L.chat.screen.chooseApiModel.takeIf { needsApiModel },
-                        warning = sending && (isBackgroundActive || (isStreaming && !addingToQueue)),
+                        warning = sending && (isBackgroundActive || isStreaming),
                         separateStop = isStreaming && canSend, onStop = onStopStreaming,
                         onPrimary = {
                             when (action) {
