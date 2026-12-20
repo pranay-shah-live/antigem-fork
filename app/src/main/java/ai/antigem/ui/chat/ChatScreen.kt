@@ -3630,7 +3630,7 @@ fun ChatScreen(
                     onDeleteQueued = { viewModel.deleteQueued(it) },
                     quotedText = quotedReplyText,
                     onClearQuote = { quotedReplyText = null },
-                    onStartVoiceCall = if (isAgyChat) onStartVoiceCall else null,
+                    onStartVoiceCall = if (isAgyChat || isCodexChat || isOpenCodeChat) onStartVoiceCall else null,
                     voiceCallActive = voiceCall.active,
                     expanded = inputExpanded,
                     onExpandedChange = { inputExpanded = it },
