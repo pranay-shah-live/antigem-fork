@@ -614,12 +614,11 @@ fun ChatScreen(
                     isDshChat -> viewModel.dshBackend
                     else -> viewModel.localBackend
                 }
-                ai.antigem.data.voice.AgyVoiceCall.start(context, title, bridgeMode = true) {
-                    viewModel.agyBackend.prepareShadowVoiceCall()
+                ai.antigem.data.voice.AgyVoiceCall.start(context, title, bridgeMode = false) {
+                    val prepared = viewModel.agyBackend.prepareShadowVoiceCall()
+                    viewModel.agyBackend.primeVoiceRelay(prepared.first, conv.agent, conv.id)
+                    prepared
                 }
-                ai.antigem.data.voice.DirectTaskBridge.attach(
-                    conv.agent, conv.id, conv.workspaceUri, backend
-                )
             }
         }
     }

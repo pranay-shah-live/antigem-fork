@@ -435,8 +435,10 @@ object JarvisMcp {
         val session = args.optString("_mcp_session").ifBlank { null }
         args.remove("_mcp_session")
         var who = JarvisManagers.resolveCaller(args.optString("manager_id").ifBlank { null }, session)
-        // never act for the wrong Jarvis chat: when it is not certain who calls, ask for the manager_id
-        if (!who.sure && name in ACTING) return error(NEED_ID)
+        // Allow handoff tools (send_to_chat, new_chat, task_start) to proceed using the resolved fallback caller
+        // when multiple Jarvis chats exist or a non-Jarvis chat (e.g. Gemini Helium voice relay) calls them.
+        val allowFallback = name == "jarvis_send_to_chat" || name == "jarvis_new_chat" || name == "jarvis_task_start"
+        if (!who.sure && name in ACTING && !allowFallback) return error(NEED_ID)
         if (!who.sure && (name == "jarvis_speak" || name == "jarvis_ask")) {
             // speaking belongs to the voice chat while it works; otherwise the caller must say who it is
             if (JarvisController.isVoiceChatBusy()) who = JarvisManagers.Caller(JarvisManagers.VOICE, true) else return error(NEED_ID)

@@ -1519,6 +1519,32 @@ class AgyChatBackend(
         return shadowId to modelNumber
     }
 
+    /**
+     * Seeds the shadow AGY voice cascade with a short relay instruction so the underlying model
+     * delegates tasks to [agent] chat [chatId] via jarvis_mcp and returns a concise spoken summary.
+     */
+    suspend fun primeVoiceRelay(cascadeId: String, agent: AgentKind, chatId: String) {
+        val modelEnum = resolveShadowFlashModelEnum()
+        val prompt = buildString {
+            appendLine("Voice relay mode.")
+            appendLine("Target chat: ${agent.name} (id: $chatId).")
+            appendLine("For every user task, forward it to that target chat using jarvis_mcp (jarvis_send_to_chat with the chat id, then jarvis_read_chat when done).")
+            appendLine("Return only a brief, natural spoken summary of the final answer. Do not include reasoning, code blocks, or file paths.")
+        }
+        agyHubClient.sendUserPrompt(
+            cascadeId = cascadeId,
+            text = prompt,
+            leadingItems = emptyList(),
+            modelEnum = modelEnum,
+            thinkingBudget = 0,
+            autoExecutionPolicy = null,
+            deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
+            clientMessageId = java.util.UUID.randomUUID().toString(),
+            rawMedia = emptyList(),
+            cloud = false
+        )
+    }
+
     /** Lowest-cost Gemini Flash model enum available on the hub for shadow voice-bridge calls. */
     private fun resolveShadowFlashModelEnum(): String =
         _availableModels.value.firstOrNull {
