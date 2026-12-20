@@ -151,7 +151,7 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Switch(checked = enabled, onCheckedChange = null, modifier = Modifier.mergedIntoRow())
+                Switch(checked = enabled, onCheckedChange = onToggleEnabled, modifier = Modifier.mergedIntoRow())
             }
             if (!enabled) Hint(L.pc.connectPc.turningThisOnAddsAPc)
         }
