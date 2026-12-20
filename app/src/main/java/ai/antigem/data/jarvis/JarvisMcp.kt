@@ -964,7 +964,9 @@ object JarvisMcp {
             agent, goal, args.optString("title").ifBlank { null }, model, project?.path,
             owner = caller, team = team?.name.orEmpty(), brief = subAgentBrief(team), effort = effort
         )
-        val parentChatId = args.optString("parent_chat_id").trim().takeIf { it.isNotEmpty() && it != t.id }
+        val parentChatId = args.optString("parent_chat_id").trim()
+            .ifBlank { vm.currentConversation.value?.id.orEmpty() }
+            .takeIf { it.isNotEmpty() && it != t.id }
         if (parentChatId != null) {
             runCatching {
                 ai.antigem.data.agent.CrossHarnessLinks.addLink(t.id, parentChatId, vm.agyBackend.agyHubClient)
