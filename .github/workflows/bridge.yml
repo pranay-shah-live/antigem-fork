@@ -1,0 +1,34 @@
+name: Bridge (linux/amd64)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-bridge-linux-amd64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agy_ide_bridge/go.mod
+          cache-dependency-path: agy_ide_bridge/go.sum
+
+      - name: Read app version
+        id: version
+        run: echo "name=$(python3 scripts/release_version.py name)" >> "$GITHUB_OUTPUT"
+
+      - name: Build agy_ide_bridge (linux/amd64)
+        working-directory: agy_ide_bridge
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+            -trimpath \
+            -ldflags "-s -w -X gemini-server/pkg/buildinfo.Override=${{ steps.version.outputs.name }}" \
+            -o agy_ide_bridge_linux_amd64 .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agy_ide_bridge_linux_amd64
+          path: agy_ide_bridge/agy_ide_bridge_linux_amd64
+          if-no-files-found: error
