@@ -40,8 +40,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
-        with:
-          cache: true
 
       # testDebugUnitTest compiles main + test sources and runs the JVM unit tests.
       # Scoped to the jev and Jarvis voice tests (like web-sync.yml scopes to its own): the

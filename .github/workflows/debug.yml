@@ -42,8 +42,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
-        with:
-          cache: true
 
       - name: Prepare persistent debug signing
         env:

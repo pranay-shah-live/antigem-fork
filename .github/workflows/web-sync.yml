@@ -87,8 +87,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
-        with:
-          cache: true
 
       - name: Run Web Sync unit tests
         run: ./gradlew :app:testDebugUnitTest --tests "ai.antigem.data.websync.*"
