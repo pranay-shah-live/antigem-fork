@@ -24,7 +24,7 @@ UPDATER_FILES = [
     "app/src/main/java/ai/antigem/data/updater/AppUpdateManager.kt",
     "app/src/main/java/ai/antigem/ui/updater/AppUpdateDialog.kt",
     "app/src/main/java/ai/antigem/crash/CrashActivity.kt",
-    "app/src/main/java/ai/antigem/ui/settings/SettingsDialog.kt",
+    "app/src/main/java/ai/antigem/ui/settings/system/AboutHelp.kt",
 ]
 
 FORK_URL = "pranay-shah-live/antigem-fork"

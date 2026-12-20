@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -37,6 +38,7 @@ import android.util.Log
 import org.json.JSONObject
 import java.util.UUID
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.navigation.SettingsLaunch
 
 data class PendingToolApproval(
     val toolCall: ai.antigem.domain.model.ToolCall,
@@ -451,7 +453,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     /** New chat with [agent] (e.g. `/clear` in a Claude chat), without changing the new-chat default. */
-    fun startNewChat(agent: AgentKind, useSharedDraft: Boolean = false) {
+    fun startNewChat(agent: AgentKind, useSharedDraft: Boolean = false) =
+        attachNewChat(agent, useSharedDraft, null)
+
+    private fun attachNewChat(agent: AgentKind, useSharedDraft: Boolean, draft: Conversation?) {
         _dmHandoff.value = null
         flushMemoryWait()
         when (agent) {
@@ -461,7 +466,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 codexBackend.detach()
                 localBackend.detach()
                 dshBackend.detach()
-                claudeBackend.startNewChat()
+                claudeBackend.startNewChat(draft)
             }
             AgentKind.OPENCODE -> {
                 agyBackend.detach()
@@ -469,7 +474,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 codexBackend.detach()
                 localBackend.detach()
                 dshBackend.detach()
-                openCodeBackend.startNewChat()
+                openCodeBackend.startNewChat(draft)
             }
             AgentKind.CODEX -> {
                 agyBackend.detach()
@@ -477,7 +482,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 openCodeBackend.detach()
                 localBackend.detach()
                 dshBackend.detach()
-                codexBackend.startNewChat()
+                codexBackend.startNewChat(draft)
             }
             AgentKind.LOCAL -> {
                 agyBackend.detach()
@@ -485,7 +490,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 openCodeBackend.detach()
                 codexBackend.detach()
                 dshBackend.detach()
-                localBackend.startNewChat()
+                localBackend.startNewChat(draft)
             }
             AgentKind.DSH -> {
                 agyBackend.detach()
@@ -493,7 +498,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 openCodeBackend.detach()
                 codexBackend.detach()
                 localBackend.detach()
-                dshBackend.startNewChat()
+                dshBackend.startNewChat(draft)
             }
             AgentKind.AGY -> {
                 claudeBackend.detach()
@@ -501,7 +506,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 codexBackend.detach()
                 localBackend.detach()
                 dshBackend.detach()
-                agyBackend.startNewChat()
+                agyBackend.startNewChat(draft)
             }
         }
         store.newChatDraftId.value = if (useSharedDraft) currentConversation.value?.id else null
@@ -611,6 +616,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var outsideOpenJob: Job? = null
+
+    /** Capture before switching agents. Absence on return alone can also mean deletion. */
+    internal fun unsentVisit(chat: Conversation): Conversation? {
+        if (!chat.isEmptyDraft(messages.value, dmHandoff.value) || chat.isRunning || chat.stepCount != 0) return null
+        if (chat.id == newChatDraftId.value) return chat
+        if (isLoadingConversation.value || isStreaming.value) return null
+        return chat.takeUnless { allConversations.value.any { it.id == chat.id && it.agent == chat.agent } }
+    }
+
+    internal fun restoreVisitedChat(id: String, agent: AgentKind, draft: Conversation?, shared: Boolean) {
+        outsideOpenJob?.cancel()
+        val current = currentConversation.value
+        if (current?.id == id && current.agent == agent) return
+        if (agent !in enabledAgents.value) {
+            ai.antigem.ui.components.AppToastHelper.showToast(
+                L.chat.viewModel.agentlabelIsTurnedOffTurnIt(ai.antigem.data.homescreen.HomeIcons.agentLabel(agent)),
+                ai.antigem.ui.components.ChatToastType.INFO
+            )
+            return
+        }
+        val chats = allConversations.value
+        val listed = chats.any { it.id == id && it.agent == agent }
+        if (!listed && draft?.id == id && draft.agent == agent) {
+            attachNewChat(agent, shared, draft)
+            return
+        }
+        if (!listed && chats.any { it.agent == agent }) {
+            ai.antigem.ui.components.AppToastHelper.showToast(L.chat.viewModel.previousChatUnavailable)
+            return
+        }
+        openChatFromOutside(id, agent)
+    }
 
     /**
      * A home-screen shortcut or widget asked for this chat. It opens once its agent's chats have loaded: right after a
@@ -808,6 +845,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             _attachments.value = emptyList()
             return true
         }
+        // A failed bridge copy stays in the draft until retried or removed. Never
+        // enqueue an empty path, even when a shortcut bypasses the composer.
+        if (attachments.any { it.reference && it.path.isBlank() }) {
+            ai.antigem.ui.components.AppToastHelper.showToast(
+                L.common.failed + " · " + L.common.retry, ai.antigem.ui.components.ChatToastType.ERROR
+            )
+            return false
+        }
         // An explicit cancellation must always reach the running turn.
         if (isCodexActive && content.trim().equals("/stop", true) && attachments.isEmpty()) {
             stopStreaming()
@@ -870,6 +915,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val wait = MemoryWait(chatId).also { it.queue += send }
         memoryWait = wait
+        messageQueue.refresh()
         wait.job = viewModelScope.launch {
             val memory = kotlinx.coroutines.withTimeoutOrNull(ai.antigem.data.memory.AgentMemory.waitMs() + 500) {
                 ai.antigem.data.memory.AgentMemory.contextFor(conv.agent, conv.workspaceUri, content)
@@ -891,6 +937,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (memoryWait !== wait) return
         memoryWait = null
         wait.queue.forEachIndexed { i, send -> send(if (i == 0) memory else null) }
+        messageQueue.refresh()
         if (memory != null) ai.antigem.data.memory.AgentMemory.markSent(wait.chatId ?: currentConversation.value?.id)
     }
 
@@ -1230,20 +1277,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _conversations = store.conversations
+    // Share the ViewModel lifetime, but also keep StateFlow's list equality
+    // checks off Main when a provider republishes a large history.
+    private val historyScope = viewModelScope + Dispatchers.Default
     /** Every conversation of the enabled agents, Jarvis' own chats included. */
     val allConversations: StateFlow<List<Conversation>> = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, combine(codexBackend.conversations, localBackend.conversations, dshBackend.conversations, JarvisManagers.managers) { x, l, d, managers -> AgentChats(x, l, d, managers) }, enabledAgents) { agy, claude, openCode, others, enabled ->
         val (codex, local, dsh, managers) = others
         // [FORK-UNSHACKLE] a guest's hidden chat is an implementation detail: it answers in the user's chat and is never listed
         val hiddenGuests = managers.values.mapNotNull { m -> m.guestChatId.takeIf { id -> id.isNotBlank() } }.toSet()
         // a disabled agent's chats stay on disk but are not listed
-        ((if (AgentKind.AGY in enabled) agy else emptyList()) + (if (AgentKind.CLAUDE in enabled) claude else emptyList()) +
-            (if (AgentKind.OPENCODE in enabled) openCode else emptyList()) + (if (AgentKind.CODEX in enabled) codex else emptyList()) +
-            (if (AgentKind.LOCAL in enabled) local else emptyList()) + (if (AgentKind.DSH in enabled) dsh else emptyList()))
-            .filter { it.id !in hiddenGuests }
-            .sortedByDescending { it.updatedAt }
-            // one row per id: the sidebar keys its rows by id and Compose crashes on a repeated key (the newest copy stays)
-            .distinctBy { it.id }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        mergeAgentConversations(buildList {
+            if (AgentKind.AGY in enabled) add(agy)
+            if (AgentKind.CLAUDE in enabled) add(claude)
+            if (AgentKind.OPENCODE in enabled) add(openCode)
+            if (AgentKind.CODEX in enabled) add(codex)
+            if (AgentKind.LOCAL in enabled) add(local)
+            if (AgentKind.DSH in enabled) add(dsh)
+        }).filter { it.id !in hiddenGuests }
+    }.stateIn(historyScope, SharingStarted.Eagerly, emptyList())
 
     /**
      * Sidebar list: every agent's conversations together, newest first. Jarvis' chats are listed under Jarvis; they also
@@ -1262,14 +1313,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             inAll == "text" -> all.filter { it.id !in jarvisIds || it.id in managers.keys }
             else -> all.filter { it.id !in jarvisIds }
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(historyScope, SharingStarted.Eagerly, emptyList())
 
     /** The Jarvis filter in the sidebar: the chats Jarvis opened. */
     val jarvisConversations: StateFlow<List<Conversation>> = combine(
         allConversations, ai.antigem.data.jarvis.JarvisPreferences.chatIds, ai.antigem.data.jarvis.JarvisPreferences.enabled.state
     ) { all, jarvisIds, jarvisOn ->
         if (!jarvisOn) emptyList() else all.filter { it.id in jarvisIds }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(historyScope, SharingStarted.Eagerly, emptyList())
 
     private val _currentConversation = store.currentConversation
     val currentConversation: StateFlow<Conversation?> = _currentConversation.asStateFlow()
@@ -1284,6 +1335,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _incomingMarkdownPreview = MutableStateFlow<Pair<String, String>?>(null)
     val incomingMarkdownPreview: StateFlow<Pair<String, String>?> = _incomingMarkdownPreview.asStateFlow()
 
+    internal val requestedMainChat = MutableStateFlow<ai.antigem.ui.navigation.ChatTarget?>(null)
     val requestedViewMode = MutableStateFlow<String?>(null)
 
     fun requestViewMode(mode: String) {
@@ -1294,16 +1346,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         requestedViewMode.value = null
     }
 
-    /** A settings page another screen wants shown (a SettingsSection name, e.g. the terminal drawer's gear); ChatScreen opens it. */
-    val requestedSettingsSection = MutableStateFlow<String?>(null)
+    /** Main-window links may arrive before the first composition. */
+    private val pendingSettings = MutableStateFlow<SettingsLaunch?>(null)
+    internal val requestedSettingsSection = pendingSettings.asStateFlow()
 
     fun requestSettingsSection(section: String) {
-        requestedSettingsSection.value = section
+        pendingSettings.value = SettingsLaunch.named(section)
     }
 
-    fun consumeRequestedSettingsSection() {
-        requestedSettingsSection.value = null
-    }
+    internal fun consumeRequestedSettingsSection(request: SettingsLaunch): Boolean =
+        pendingSettings.compareAndSet(request, null)
 
     /** Antigravity's chat state (shared store); Claude Code keeps its own, see [messages]. */
     private val _messages = store.messages
@@ -1360,7 +1412,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Asks the open chat's agent for its older messages (see [hasOlderMessages]; not while it is still loading the chat). */
     fun loadOlderMessages(id: String) {
-        if (id.isNotBlank() && !ChatTails.isShowing(id)) backendOf(openAgentOf(id)).loadOlder()
+        val open = store.currentConversation.value ?: return
+        if (id.isNotBlank() && open.id == id && !ChatTails.isShowing(id)) backendOf(open.agent).loadOlder()
     }
 
     /** The open chat [id] goes back to its newest part when its agent holds much more (see AgentChatBackend.trimToNewest). */
@@ -1467,6 +1520,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** True while picked images are being prepared (shrunk); sending waits for it. */
     val isUploadingAttachment: StateFlow<Boolean> = _isUploadingAttachment.asStateFlow()
 
+    // Backends keep using store.attachments for the visible composer. Each
+    // picker and copy captures its draft before suspending, so a late result
+    // still updates that draft after New chat or a trip through history.
+    private inner class DraftFiles {
+        private val saved = MutableStateFlow<List<ChatAttachment>>(emptyList())
+        val items get() = if (this === activeFiles) _attachments else saved
+        var pending = 0
+        var cloud = false
+        var deleted = false
+
+        fun preparing(delta: Int) {
+            pending += delta
+            if (this === activeFiles) _isUploadingAttachment.value = pending > 0
+        }
+    }
+
+    private var activeFiles = DraftFiles()
+    private var activeFilesKey: String? = null
+    private val savedFiles = mutableMapOf<String, DraftFiles>()
+
+    internal fun switchDraftFiles(from: String, to: String, carry: Boolean) {
+        if (activeFilesKey == to) return
+        if (!carry) {
+            val previous = activeFiles
+            val files = _attachments.value
+            val next = savedFiles.remove(to) ?: DraftFiles()
+            val restored = next.items.value
+            next.items.value = emptyList()
+            activeFiles = next
+            if (files.isNotEmpty() || previous.pending > 0) {
+                previous.items.value = files
+                savedFiles[from] = previous
+            }
+            _attachments.value = restored
+            _isUploadingAttachment.value = activeFiles.pending > 0
+        }
+        activeFilesKey = to
+    }
+
     /** Files being copied to the bridge machine: attachment id → 0..1, shown on their chips. Sending waits for them. */
     private val _attachmentProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val attachmentProgress: StateFlow<Map<String, Float>> = _attachmentProgress.asStateFlow()
@@ -1481,14 +1573,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun addAttachmentsFromUris(uris: List<android.net.Uri>, context: android.content.Context) {
         if (uris.isEmpty()) return
         val appContext = context.applicationContext
+        val draft = activeFiles
+        draft.cloud = currentConversation.value?.isCloud == true
         viewModelScope.launch {
-            _isUploadingAttachment.value = true
+            draft.preparing(1)
             try {
                 for (uri in uris) {
-                    addFromUri(uri, appContext)
+                    draft.addFromUri(uri, appContext)
                 }
             } finally {
-                _isUploadingAttachment.value = false
+                draft.preparing(-1)
             }
         }
     }
@@ -1503,15 +1597,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * True (with a toast) for a file an Antigravity cloud chat can't take: the hub sends it files up to
      * [ai.antigem.data.agent.agy.AgyCloud.MAX_FILE_BYTES]. Always false in other chats, and when the size is unknown.
      */
-    private fun tooLargeForCloud(fileName: String, size: Long): Boolean {
-        if (size <= ai.antigem.data.agent.agy.AgyCloud.MAX_FILE_BYTES || currentConversation.value?.isCloud != true) return false
+    private fun DraftFiles.tooLargeForCloud(fileName: String, size: Long): Boolean {
+        if (size <= ai.antigem.data.agent.agy.AgyCloud.MAX_FILE_BYTES || !cloud) return false
         ai.antigem.ui.components.AppToastHelper.showToast(
             L.chat.viewModel.filenameIsTooLargeCloudAgents(fileName), ai.antigem.ui.components.ChatToastType.ERROR
         )
         return true
     }
 
-    private suspend fun addFromUri(uri: android.net.Uri, context: android.content.Context) {
+    private suspend fun DraftFiles.addFromUri(uri: android.net.Uri, context: android.content.Context) {
         var fileName = "attachment_${System.currentTimeMillis()}"
         try {
             val contentResolver = context.contentResolver
@@ -1534,8 +1628,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             if (mimeType.startsWith("image/")) {
                 val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
+                if (deleted) return
                 if (shrunk != null) {
-                    _attachments.value = _attachments.value + ChatAttachment(
+                    items.value = items.value + ChatAttachment(
                         id = newAttachmentId(),
                         name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
                         path = "",
@@ -1549,7 +1644,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
             }
-            if (tooLargeForCloud(fileName, fileSize)) return
+            if (deleted || tooLargeForCloud(fileName, fileSize)) return
             startCopy(uri, context, fileName, fileSize, mimeType)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
@@ -1561,12 +1656,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Streams a picked file to [AttachedFiles.UPLOADS_DIR] on the bridge machine; its chip shows the progress. */
-    private fun startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String) {
-        val id = newAttachmentId()
+    fun retryAttachment(id: String, context: android.content.Context) {
+        val file = _attachments.value.firstOrNull { it.id == id && it.reference && it.path.isBlank() } ?: return
+        val uri = file.localUri ?: return
+        if (uploadJobs.containsKey(id) || _attachmentProgress.value.containsKey(id)) return
+        activeFiles.startCopy(android.net.Uri.parse(uri), context.applicationContext, file.name, file.size,
+            file.mimeType ?: "application/octet-stream", id)
+    }
+
+    /** Retry with the same chip ID and draft position, but a fresh remote folder. */
+    private fun DraftFiles.startCopy(
+        uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long,
+        mimeType: String, retryId: String? = null
+    ) {
+        val id = retryId ?: newAttachmentId()
         val folder = "${ai.antigem.data.files.AttachedFiles.UPLOADS_DIR}/${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val safeName = fileName.replace('/', '_').replace('\u0000', '_').trim().ifBlank { "attachment" }.take(200)
-        _attachments.value = _attachments.value + ChatAttachment(
+        if (retryId == null) items.value = items.value + ChatAttachment(
             id = id,
             name = fileName,
             path = "",
@@ -1597,10 +1703,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val path = result.path
             if (result.ok && !path.isNullOrBlank()) {
                 val size = if (fileSize > 0) fileSize else sentTotal
-                _attachments.update { list -> list.map { if (it.id == id) it.copy(path = path, size = size) else it } }
+                items.update { list -> list.map { if (it.id == id) it.copy(path = path, size = size) else it } }
             } else if (isActive) {
-                _attachments.update { list -> list.filter { it.id != id } }
-                uploadFolders.remove(id)?.let { ai.antigem.data.files.FileExplorerApi.delete(listOf(it)) }
+                uploadFolders.remove(id)?.let { failedFolder ->
+                    viewModelScope.launch(Dispatchers.IO) {
+                        ai.antigem.data.files.FileExplorerApi.delete(listOf(failedFolder))
+                    }
+                }
                 ai.antigem.ui.components.AppToastHelper.showToast(
                     L.chat.viewModel.couldNotCopyFilenameToThe(fileName, result.error ?: L.chat.viewModel.unknownError),
                     ai.antigem.ui.components.ChatToastType.ERROR
@@ -1621,11 +1730,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun addExplorerFiles(entries: List<ai.antigem.data.files.ExplorerEntry>) {
         val files = entries.filter { !it.isDir }
         if (files.isEmpty()) return
+        val draft = activeFiles
+        draft.cloud = currentConversation.value?.isCloud == true
         viewModelScope.launch {
-            _isUploadingAttachment.value = true
+            draft.preparing(1)
             try {
                 for (e in files) {
-                    if (_attachments.value.any { it.reference && it.path == e.path }) continue
+                    if (draft.items.value.any { it.reference && it.path == e.path }) continue
                     val mime = ai.antigem.data.files.AttachedFiles.mimeOf(e.name)
                     var att = ChatAttachment(
                         id = newAttachmentId(),
@@ -1649,11 +1760,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     // (an image goes to a cloud chat as its shrunk copy, any size)
-                    if (att.base64.isNullOrBlank() && tooLargeForCloud(e.name, e.size)) continue
-                    _attachments.value = _attachments.value + att
+                    if (att.base64.isNullOrBlank() && draft.tooLargeForCloud(e.name, e.size)) continue
+                    if (!draft.deleted) draft.items.value = draft.items.value + att
                 }
             } finally {
-                _isUploadingAttachment.value = false
+                draft.preparing(-1)
             }
         }
     }
@@ -1770,16 +1881,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, authPreferences.getThemeModeSync())
     val agyHubUrl = authPrefs.agyHubUrl
     val agyBridgeHttpUrl = authPrefs.agyBridgeHttpUrl
-    val terminalFontSize = authPrefs.terminalFontSize
-    val terminalCursorStyle = authPrefs.terminalCursorStyle
-    val terminalBufferSize = authPrefs.terminalBufferSize
-    val terminalTheme = authPrefs.terminalTheme
-
     val useSshTerminal = authPrefs.useSshTerminal
-    val termuxSshHost = authPrefs.termuxSshHost
-    val termuxSshPort = authPrefs.termuxSshPort
-    val termuxSshUser = authPrefs.termuxSshUser
-    val termuxSshPass = authPrefs.termuxSshPass
     val isLocalToolsEnabled = authPrefs.isLocalToolsEnabled
     val isLocalToolsInstalled = authPrefs.isLocalToolsInstalled
 
@@ -1972,21 +2074,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveServerUrls(hubUrl: String, bridgeUrl: String) {
-        viewModelScope.launch {
-            if (hubUrl.isNotBlank()) {
-                authPrefs.saveAgyHubUrl(hubUrl.trim())
-                agyHubClient.clearCsrfToken()
-            }
-            if (bridgeUrl.isNotBlank()) {
-                authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
-            }
-        }
+        viewModelScope.launch { persistServerUrls(hubUrl, bridgeUrl) }
     }
 
-    fun saveTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
-        viewModelScope.launch {
-            authPrefs.saveTerminalPreferences(fontSize, cursorStyle, bufferSize, theme)
+    internal suspend fun persistServerUrls(hubUrl: String, bridgeUrl: String) {
+        if (hubUrl.isNotBlank()) {
+            authPrefs.saveAgyHubUrl(hubUrl.trim())
+            agyHubClient.clearCsrfToken()
         }
+        if (bridgeUrl.isNotBlank()) authPrefs.saveAgyBridgeHttpUrl(bridgeUrl.trim())
     }
 
     fun setUseSshTerminal(enabled: Boolean) {
@@ -1995,12 +2091,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (enabled) {
                 authPrefs.setTerminalToolEnabled(true)
             }
-        }
-    }
-
-    fun saveSshSettings(host: String, port: Int, user: String, pass: String) {
-        viewModelScope.launch {
-            authPrefs.saveSshSettings(host, port, user, pass)
         }
     }
 
@@ -2265,8 +2355,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         _conversationDrafts.remove(conversationId)
     }
 
-    fun searchConversations(query: String) {
-        _searchQuery.value = query
+    /** Read one transcript for an explicit content search without selecting it or changing the feed. */
+    internal suspend fun loadHistoryMessages(chat: Conversation): List<ChatMessage> = when (chat.agent) {
+        AgentKind.CLAUDE -> loadClaudeMessages(chat.id)
+        AgentKind.OPENCODE -> loadOpenCodeMessages(chat.id)
+        AgentKind.CODEX -> loadCodexMessages(chat.id)
+        AgentKind.DSH -> loadDshMessages(chat.id)
+        AgentKind.LOCAL -> loadLocalMessages(chat.id)
+        AgentKind.AGY -> {
+            val steps = agyHubClient.getCascadeTrajectorySteps(chat.id).getOrThrow()
+            ai.antigem.domain.chat.TrajectoryEngine().ingestStepsDirect(steps, chat.id)
+        }
     }
 
     fun addAttachment(attachment: ChatAttachment) {

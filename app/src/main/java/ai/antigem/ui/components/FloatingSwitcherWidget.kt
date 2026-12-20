@@ -11,6 +11,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +60,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
@@ -66,13 +69,16 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import ai.antigem.AppViewMode
 import ai.antigem.theme.ClaudeTerracotta
+import top.yukonga.miuix.kmp.glass.glassPress
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -115,7 +121,7 @@ private class SwitcherHitState {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FloatingSwitcherWidget(
-    currentViewMode: AppViewMode,
+    currentViewMode: AppViewMode?,
     orientation: String, // "VERTICAL" or "HORIZONTAL"
     items: List<String>, // e.g. ["chat", "ide", "terminal", "browser"]
     autoCollapseTimeoutSec: Int, // 0 = never, >0 = seconds
@@ -127,6 +133,7 @@ fun FloatingSwitcherWidget(
     tapOpensOverview: Boolean = false, // a tap calls onOpenOverview instead of opening the icon panel
     positionLocked: Boolean = false, // dragging moves nothing (Settings → Appearance or the panel's lock button)
     onPositionLockedChange: ((Boolean) -> Unit)? = null, // null: no lock button in the open panel
+    settingsEdge: Boolean = false,
     edgeHandleStyle: Boolean = false, // true: slim vertical tab flush against the right screen edge (Mode 2b)
     edgeHandleScale: Float = 1f, // size multiplier for the right-edge tab & arrow (0.7..2.0, default 1.0)
     showLockButtonInPanel: Boolean = true, // true: show the lock button inside the expanded panel
@@ -151,6 +158,10 @@ fun FloatingSwitcherWidget(
     bottomAreaTopPx: () -> Float? = { null },
     modifier: Modifier = Modifier
 ) {
+    // Keep both switcher shortcuts in the empty outer gutters in Settings. A drag
+    // here only changes height. The saved horizontal position belongs to other panes.
+    val edge = settingsEdge || edgeHandleStyle
+    val leftEdge = settingsEdge && handleIconOverride != null
     // Every dp of the widget (pill, panel, icons, gaps) follows the chosen size; positions stay in px
     val baseDensity = LocalDensity.current
     val density = remember(baseDensity, scale) {
@@ -169,7 +180,7 @@ fun FloatingSwitcherWidget(
     // The collapsed pill's press ripple: its touch goes through the gesture handler, not a clickable, so it sends these
     val pillInteractionSource = remember { MutableInteractionSource() }
     val expandedHandleInteractionSource = remember { MutableInteractionSource() }
-    LaunchedEffect(edgeHandleStyle) { isExpanded = false }
+    LaunchedEffect(edge, settingsEdge) { isExpanded = false }
 
     // Position model:
     // - pillX/pillY = top-left of the COLLAPSED pill inside the container (this is what is persisted).
@@ -225,7 +236,7 @@ fun FloatingSwitcherWidget(
     val currentOnOpenOverview by rememberUpdatedState(onOpenOverview)
     val currentPositionLocked by rememberUpdatedState(positionLocked)
     val currentOnPositionLockedChange by rememberUpdatedState(onPositionLockedChange)
-    val currentEdgeHandleStyle by rememberUpdatedState(edgeHandleStyle)
+    val currentEdgeHandleStyle by rememberUpdatedState(edge)
     val currentLongPressLockEnabled by rememberUpdatedState(longPressLockEnabled)
     val currentLongPressLockMs by rememberUpdatedState(longPressLockMs)
     val currentSavedPosXRatio by rememberUpdatedState(savedPosXRatio)
@@ -260,6 +271,8 @@ fun FloatingSwitcherWidget(
     val statusBarsTopPx = WindowInsets.statusBars.getTop(density).toFloat()
 
     BoxWithConstraints(
+        // Saved ratios and drag deltas measure from the physical left edge in every language.
+        contentAlignment = AbsoluteAlignment.TopLeft,
         modifier = modifier
             .fillMaxSize()
             .zIndex(999f)
@@ -292,7 +305,7 @@ fun FloatingSwitcherWidget(
         // Top-left of a widget of size w x h, positioned from the anchored corner of the pill, clamped on screen.
         fun widgetTopLeft(w: Int, h: Int): Pair<Float, Float> {
             if (currentEdgeHandleStyle) {
-                val x = maxXFor(w)
+                val x = if (leftEdge && !isExpanded) 0f else maxXFor(w)
                 val rawY = if (isExpanded) pillY + (collapsedSize.height - h) / 2f else pillY
                 return x to rawY.coerceIn(currentMinY, maxOf(currentMinY, maxYFor(h)))
             }
@@ -359,11 +372,11 @@ fun FloatingSwitcherWidget(
 
         // Restore from saved ratio on first layout, on rotation/resize, and when the saved value changes
         // externally (e.g. "Reset position" in settings). Re-applying our own saved value is a no-op.
-        LaunchedEffect(containerW, ratioH, savedPosXRatio, savedPosYRatio, collapsedSize, edgeHandleStyle) {
+        LaunchedEffect(containerW, ratioH, savedPosXRatio, savedPosYRatio, collapsedSize, edge, settingsEdge) {
             if (containerW > 0f && ratioH > 0f && !isDragging) {
                 val rangeX = (containerW - collapsedSize.width).coerceAtLeast(0f)
                 val rangeY = (ratioH - collapsedSize.height).coerceAtLeast(0f)
-                pillX = if (edgeHandleStyle) rangeX else savedPosXRatio.coerceIn(0f, 1f) * rangeX
+                pillX = if (edge) rangeX else savedPosXRatio.coerceIn(0f, 1f) * rangeX
                 pillY = savedPosYRatio.coerceIn(0f, 1f) * rangeY
                 if (!isExpanded) recomputeAnchors()
                 isPositionInitialized = true
@@ -465,7 +478,7 @@ fun FloatingSwitcherWidget(
                 }
                 val contentDesc = when (id) {
                     "chat" -> L.common.chat
-                    "ide" -> "IDE"
+                    "ide" -> L.settings.home.ide
                     "terminal" -> L.common.terminal
                     "browser" -> L.common.browser
                     "notes" -> L.common.notes
@@ -620,33 +633,54 @@ fun FloatingSwitcherWidget(
         ) {
             // The pill's and panel's dp follow the chosen size (see density above)
             CompositionLocalProvider(LocalDensity provides density) {
-                if (edgeHandleStyle) {
+                val backdrop = LocalNavigationGlass.current?.backdrop
+                val pillShape = if (isExpanded) RoundedCornerShape(24.dp) else CircleShape
+                if (settingsEdge && !isExpanded) {
+                    CompositionLocalProvider(LocalDensity provides baseDensity) {
+                        val label = if (tapOpensOverview) L.components.floatingSwitcherWidget.openPageOverview
+                            else L.components.floatingSwitcherWidget.expandSwitcher
+                        Box(
+                            Modifier.systemGestureExclusion().size(if (talkBackOn) 48.dp else 22.dp, 64.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = label
+                                    onClick(label) {
+                                        if (tapOpensOverview) onOpenOverview() else expand()
+                                        true
+                                    }
+                                    customActions = listOf(CustomAccessibilityAction(L.common.back) { onNavigateBack(); true })
+                                },
+                            contentAlignment = if (leftEdge) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight
+                        ) {
+                            Box(Modifier.absolutePadding(left = 3.dp, right = 3.dp).size(5.dp, 44.dp)
+                                .clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .72f))
+                                .indication(pillInteractionSource, ripple()))
+                        }
+                    }
+                } else if (edgeHandleStyle) {
                     // Mode 2(b): slim vertical tab tucked flush to the right screen edge.
                     val hs = edgeHandleScale.coerceIn(0.7f, 2f)
-                    val edgeShape = RoundedCornerShape(topStart = 12.dp * hs, bottomStart = 12.dp * hs, topEnd = 0.dp, bottomEnd = 0.dp)
+                    val edgeShape = AbsoluteRoundedCornerShape(topLeft = 12.dp * hs, bottomLeft = 12.dp * hs)
                     val edgeHandle: @Composable (Boolean, MutableInteractionSource, Modifier) -> Unit = { expanded, rippleSource, touchModifier ->
-                        // Touch box wraps the entire visual tab plus small left/top/bottom hit padding (end stays 0dp
+                        // Touch box wraps the entire visual tab plus small left/top/bottom hit padding (right stays 0dp
                         // so the visual tab stays flush on the screen edge), making any tap on or along it responsive.
                         Box(
                             modifier = Modifier
                                 .systemGestureExclusion()
                                 .then(touchModifier)
-                                .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
-                            contentAlignment = Alignment.CenterEnd
+                                .absolutePadding(left = 8.dp, top = 6.dp, bottom = 6.dp),
+                            contentAlignment = AbsoluteAlignment.CenterRight
                         ) {
                             Surface(
                                 shape = edgeShape,
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.2.dp,
-                                    if (positionLocked) ClaudeTerracotta.copy(alpha = 0.65f)
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
-                                ),
-                                shadowElevation = 6.dp,
+                                color = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = if (positionLocked) BorderStroke(1.2.dp, ClaudeTerracotta.copy(alpha = .65f)) else null,
                                 modifier = Modifier
                                     .a11yMinTouchTarget(talkBackOn, a11yTarget)
                                     .width(24.dp * hs)
                                     .height(48.dp * hs)
+                                    .navigationPillGlass(edgeShape, backdrop)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -656,8 +690,8 @@ fun FloatingSwitcherWidget(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.CenterStart)
-                                            .padding(start = 2.dp * hs)
+                                            .align(AbsoluteAlignment.CenterLeft)
+                                            .absolutePadding(left = 2.dp * hs)
                                             .width(3.dp * hs)
                                             .height(18.dp * hs)
                                             .clip(CircleShape)
@@ -666,7 +700,7 @@ fun FloatingSwitcherWidget(
                                     Column(
                                         modifier = Modifier
                                             .align(Alignment.Center)
-                                            .padding(start = 3.dp * hs),
+                                            .absolutePadding(left = 3.dp * hs),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp * hs)
                                     ) {
@@ -712,13 +746,14 @@ fun FloatingSwitcherWidget(
                     } else CompositionLocalProvider(LocalViewConfiguration provides orientationHoldViewConfiguration) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(0.dp)
+                            // Keep the tab on the physical right of the panel. Items inside still follow RTL.
+                            horizontalArrangement = Arrangement.Absolute.Left
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
-                                shadowElevation = 8.dp
+                                modifier = Modifier.navigationPillGlass(pillShape, backdrop),
+                                shape = pillShape,
+                                color = Color.Transparent,
+                                contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
                                 if (isVertical) {
                                     Column(
@@ -774,13 +809,13 @@ fun FloatingSwitcherWidget(
                         }
                     }
                 } else {
-                    // Solid fill with a single shadow: a see-through fill let the shadow underneath show through as a
-                    // second, smaller circle behind the arrow
+                    // The glass owns the outline and shadow in both collapsed and expanded states.
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
-                        shadowElevation = 8.dp
+                        modifier = Modifier.glassPress(pillInteractionSource, enabled = !isExpanded)
+                            .navigationPillGlass(pillShape, backdrop),
+                        shape = pillShape,
+                        color = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         if (!isExpanded) {
                             // Collapsed Compact Pill with the chosen icon (by default not an arrow, so it can't be mistaken for
@@ -790,8 +825,7 @@ fun FloatingSwitcherWidget(
                             Box(
                                 modifier = Modifier
                                     .a11yMinTouchTarget(talkBackOn, a11yTarget)
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .indication(pillInteractionSource, ripple())
+                                    .clip(pillShape)
                                     // TalkBack: one button with the icon's name (unmerged, the name sat on the icon, read
                                     // as an image, and the action on a nameless node around it)
                                     .semantics(mergeDescendants = true) {
@@ -811,8 +845,8 @@ fun FloatingSwitcherWidget(
                                 Icon(
                                     imageVector = pillIcon,
                                     contentDescription = if (tapOpensOverview) L.components.floatingSwitcherWidget.openPageOverview else L.components.floatingSwitcherWidget.expandSwitcher,
-                                    tint = ClaudeTerracotta,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp)
                                 )
                                 if (positionLocked) {
                                     Box(
@@ -876,7 +910,8 @@ fun FloatingSwitcherWidget(
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                                         )
                                     }
-                                    if (anchorRight) {
+                                    val collapseAtEnd = if (LocalLayoutDirection.current == LayoutDirection.Rtl) !anchorRight else anchorRight
+                                    if (collapseAtEnd) {
                                         switcherItems()
                                         divider()
                                         lockButton()

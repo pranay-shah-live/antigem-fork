@@ -122,7 +122,7 @@ fun Modifier.terminalKeySemantics(
 }
 
 /** What TalkBack says for a terminal key's label: symbols and abbreviations become words. */
-private fun terminalKeySpokenName(label: String): String = when (label) {
+internal fun terminalKeySpokenName(label: String): String = when (label) {
     "ESC" -> L.components.a11y.keyEscape
     "/" -> L.components.a11y.keySlash
     "-" -> L.components.a11y.keyDash

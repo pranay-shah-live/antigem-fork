@@ -177,8 +177,10 @@ class AgyPluginService(
 
             // 3. Build server config object
             val serverSpecObj = JSONObject()
-            if (plugin.local != null && plugin.local.commands.isNotEmpty()) {
-                val cmdEntry = plugin.local.commands.values.firstOrNull()?.template
+            val commands = plugin.local?.commands.orEmpty()
+            val remoteTemplate = plugin.remote?.template
+            if (commands.isNotEmpty()) {
+                val cmdEntry = commands.values.firstOrNull()?.template
                 if (cmdEntry != null) {
                     serverSpecObj.put("command", cmdEntry.command)
                     val argsArr = JSONArray()
@@ -205,10 +207,10 @@ class AgyPluginService(
                         serverSpecObj.put("env", envObj)
                     }
                 }
-            } else if (plugin.remote != null && plugin.remote.template != null) {
-                serverSpecObj.put("serverUrl", plugin.remote.template.serverUrl)
-                if (plugin.remote.template.authProviderType.isNotBlank()) {
-                    serverSpecObj.put("authProviderType", plugin.remote.template.authProviderType)
+            } else if (remoteTemplate != null) {
+                serverSpecObj.put("serverUrl", remoteTemplate.serverUrl)
+                if (remoteTemplate.authProviderType.isNotBlank()) {
+                    serverSpecObj.put("authProviderType", remoteTemplate.authProviderType)
                 }
             }
 

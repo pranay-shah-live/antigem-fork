@@ -5,6 +5,7 @@ import ai.antigem.data.remote.core.AgyCsrfManager
 import ai.antigem.data.remote.dto.AgyStreamFrameDto
 import ai.antigem.data.remote.services.*
 import ai.antigem.domain.chat.TrajectoryParser
+import ai.antigem.domain.chat.extractAttachedFiles
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
@@ -392,14 +393,14 @@ class AgyHubClient {
         TrajectoryParser.findLastUserStepIndex(steps)
 
     fun parseStepsToChatMessages(stepsJson: String, conversationId: String): List<ChatMessage> =
-        TrajectoryParser.parseStepsToChatMessages(stepsJson, conversationId)
+        TrajectoryParser.parseStepsToChatMessages(stepsJson, conversationId, ::extractAttachedFiles)
 
     fun parseStepsArrayToChatMessages(
         steps: JSONArray,
         conversationId: String,
         cascadeStatus: String = ""
     ): List<ChatMessage> =
-        TrajectoryParser.parseStepsArrayToChatMessages(steps, conversationId, cascadeStatus)
+        TrajectoryParser.parseStepsArrayToChatMessages(steps, conversationId, cascadeStatus, ::extractAttachedFiles)
 
     fun extractToolCallFromStep(
         step: JSONObject,

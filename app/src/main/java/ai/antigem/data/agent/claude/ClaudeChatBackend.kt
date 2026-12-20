@@ -76,6 +76,8 @@ class ClaudeChatBackend(
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
 
     /** Set by Teams for a member's chat (before its first message): persona, the member's MCP server, tool limits. */
     @Volatile
@@ -268,9 +270,9 @@ class ClaudeChatBackend(
 
     // ------------------------------------------------------------------ AgentChatBackend
 
-    override fun startNewChat() {
-        val id = UUID.randomUUID().toString()
-        val conv = Conversation(
+    override fun startNewChat(draft: Conversation?) {
+        val id = draft?.id ?: UUID.randomUUID().toString()
+        val conv = draft ?: Conversation(
             id = id,
             title = "New Chat",
             modelId = _selectedModelId.value,
@@ -343,10 +345,36 @@ class ClaudeChatBackend(
 
         val uuid = UUID.randomUUID().toString()
         backendScope.launch(worker) {
+            if (delivery?.immediate == true && (attachedId != conv.id ||
+                    store.currentConversation.value?.id != conv.id || delivery.result.isCompleted)) {
+                delivery.rejected()
+                return@launch
+            }
             if (attachedId != conv.id) {
                 detachLocked()
                 transcript.reset(conv.id)
                 attachedId = conv.id
+            }
+            if (delivery?.immediate == true) {
+                // The queue has already interrupted the previous reply and observed its end.
+                // Never put a failed write in the reconnect outbox, where it could be sent twice.
+                if (!processLive || transcript.isTurnActive || transcript.hasPending() ||
+                    _isCompacting.value || queuedMessages.value.isNotEmpty()) {
+                    delivery.rejected()
+                    emitNow()
+                    return@launch
+                }
+                val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
+                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText)
+                if (socket?.send(frame) != true) {
+                    delivery.rejected()
+                    emitNow()
+                    return@launch
+                }
+                pendingDelivery = uuid to delivery
+                transcript.addLocalUserMessage(uuid, displayText, atts)
+                emitNow()
+                return@launch
             }
             if (processLive && transcript.isTurnActive) {
                 // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
@@ -423,6 +451,17 @@ class ClaudeChatBackend(
 
     /** "Send now": interrupts the current reply; the CLI then runs the queued messages. */
     fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = stopStreaming()
+
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
+        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
+            !processLive || transcript.hasPending() || _isCompacting.value ||
+            queuedMessages.value.isNotEmpty()) return@withContext false
+        if (!transcript.isTurnActive) return@withContext true
+        if (transcript.activeTurnId != turn.id) return@withContext false
+        socket?.send(ClaudeJson.encodeToString(ClaudeControlRequest(
+            request_id = "app_${UUID.randomUUID()}", request = ClaudeControlRequestBody(subtype = "interrupt")
+        ))) == true
+    }
 
     override fun stopStreaming() {
         backendScope.launch(worker) {
@@ -1126,24 +1165,30 @@ class ClaudeChatBackend(
 
     /** The folder the commands on show were read in; the latest request (an older answer arriving late is dropped). */
     @Volatile private var infoCwd: String? = null
+    @Volatile private var commandsLoaded = false
     private val infoRequests = java.util.concurrent.atomic.AtomicInteger()
 
     /** The "/" menu follows the open chat's project: reads its commands and skills when the project is another one. */
     fun refreshInfoForChat() {
-        if (slashCwd() != infoCwd) refreshInfo(force = false)
+        if (!commandsLoaded || slashCwd() != infoCwd) refreshInfo(force = false)
     }
 
     fun refreshInfo(force: Boolean = true) {
         val cwd = slashCwd()
         val request = infoRequests.incrementAndGet()
+        if (!commandsLoaded || cwd != infoCwd) {
+            commandsLoaded = false
+            _slashCommands.value = _slashCommands.value.filter { it.type == "app" }
+        }
         backendScope.launch {
             _isRefreshingModels.value = true
             client.info(refresh = force, cwd = cwd)
                 .onSuccess { resp ->
                     val info = resp.info
-                    if (request != infoRequests.get()) return@onSuccess
+                    if (request != infoRequests.get() || cwd != slashCwd()) return@onSuccess
                     if (resp.success && info != null) {
                         infoCwd = cwd
+                        commandsLoaded = true
                         applyInfo(info)
                         prefs.saveInfo(info)
                         _modelsError.value = null
@@ -1588,6 +1633,11 @@ class ClaudeChatBackend(
                         is ClaudeSocketEvent.Frame -> if (attachedId == id) handleFrame(ev.frame)
                         is ClaudeSocketEvent.Closed -> {
                             socket = null
+                            _queueTurn.value = null
+                            if (pendingDelivery?.second?.immediate == true) {
+                                pendingDelivery?.second?.rejected()
+                                pendingDelivery = null
+                            }
                             if (ev.error != null) Log.w(TAG, "socket closed: ${ev.error}")
                         }
                     }
@@ -1899,6 +1949,9 @@ class ClaudeChatBackend(
             _conversations.value = _conversations.value.map { if (it.id == id) it.copy(isRunning = active) else it }
         }
         _isStreaming.value = active && !transcript.hasPending()
+        _queueTurn.value = transcript.activeTurnId?.takeIf {
+            processLive && socket != null && !transcript.hasPending()
+        }?.let { QueueTurn(id, it) }
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo
         // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden

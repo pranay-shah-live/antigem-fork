@@ -1,5 +1,6 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.components.AppDropdownMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -138,7 +139,7 @@ fun ProjectSidebar(
                     contentDescription = null
                 )
 
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = projectsDropdownExpanded,
                     onDismissRequest = { projectsDropdownExpanded = false }
                 ) {
@@ -811,7 +812,7 @@ fun FileTreeNodeItem(
                     )
                 }
 
-                DropdownMenu(
+                AppDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                     shape = RoundedCornerShape(12.dp),

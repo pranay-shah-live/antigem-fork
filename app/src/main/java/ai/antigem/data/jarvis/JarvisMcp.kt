@@ -1220,23 +1220,27 @@ object JarvisMcp {
 
     private fun openSettings(args: JSONObject): JSONObject {
         val want = args.optString("section").trim().lowercase().replace(' ', '_')
-        val all = ai.antigem.ui.settings.SettingsSection.values()
-            .filter { it != ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE && it != ai.antigem.ui.settings.SettingsSection.TERMUX_ONLY }
-        val s = all.firstOrNull { it.name.lowercase() == want }
+        val all = ai.antigem.ui.settings.navigation.jarvisSettingsPages()
+        val exact = ai.antigem.ui.settings.SettingsSection.entries.firstOrNull { it.name.equals(want, true) }
+        fun unavailable() = error(ai.antigem.i18n.L.settings.targets.unknown(want,
+            all.filter { it != ai.antigem.ui.settings.SettingsSection.MAIN }.joinToString { it.name.lowercase() }))
+        val alias = when (want) {
+            "theme", "dark_mode" -> ai.antigem.ui.settings.SettingsSection.THEMES
+            "font" -> ai.antigem.ui.settings.SettingsSection.APPEARANCE
+            "voice", "hands_free" -> ai.antigem.ui.settings.SettingsSection.JARVIS
+            "plugins" -> ai.antigem.ui.settings.SettingsSection.WEBVIEW_EXTENSIONS
+            "permissions", "approvals" -> ai.antigem.ui.settings.SettingsSection.COMMANDS
+            "server", "remote" -> ai.antigem.ui.settings.SettingsSection.SERVERS
+            else -> null
+        }
+        val s = exact ?: alias
             ?: all.firstOrNull { it.title.lowercase().contains(want.replace('_', ' ')) }
             ?: all.firstOrNull { it.name.lowercase().contains(want) || want.contains(it.name.lowercase()) }
-            ?: when (want) {
-                "theme", "dark_mode" -> ai.antigem.ui.settings.SettingsSection.THEMES
-                "font" -> ai.antigem.ui.settings.SettingsSection.APPEARANCE
-                "voice", "hands_free" -> ai.antigem.ui.settings.SettingsSection.JARVIS
-                "plugins" -> ai.antigem.ui.settings.SettingsSection.WEBVIEW_EXTENSIONS
-                "permissions", "approvals" -> ai.antigem.ui.settings.SettingsSection.COMMANDS
-                "server", "remote" -> ai.antigem.ui.settings.SettingsSection.SERVERS
-                else -> null
-            }
-            ?: return error("No settings page \"$want\". Pages: ${all.filter { it != ai.antigem.ui.settings.SettingsSection.MAIN }.joinToString { it.name.lowercase() }}")
+            ?: return unavailable()
+        if (s !in all && (exact == null || s !in ai.antigem.ui.settings.navigation.jarvisSettingsPages(includeDefaults = true)))
+            return unavailable()
         JarvisController.requestSettings(s.name)
-        return text("Opened Settings → ${s.title}.")
+        return text(ai.antigem.i18n.L.settings.targets.opened(s.title))
     }
 
     private fun windowJson(usedFraction: Double, resetMs: Long?, label: String): JSONObject = JSONObject().apply {
@@ -1593,8 +1597,8 @@ object JarvisMcp {
         listOf(
             // ---- app (only when the user allowed it)
             choice("theme_mode", "Light, dark or follow the system", false, listOf("LIGHT", "DARK", "SYSTEM"), { vm.themeMode.value }, { vm.setThemeMode(it) }),
-            Setting("theme", "Color theme by id or name (switches the app to its light or dark side). Creating themes: the theme_mcp tools.",
-                ai.antigem.theme.BuiltInThemes.all.joinToString("|") { it.id } + "|or a custom theme's name", false,
+            Setting("theme", "Eta light or dark. Use theme_mode to follow the system.",
+                "eta_light|eta_dark", false,
                 get = { ai.antigem.theme.ThemeManager.current.let { "${it.id} (${it.name}, ${if (it.dark) "dark" else "light"})" } },
                 set = { v ->
                     val t = ai.antigem.theme.ThemeManager.find(v)

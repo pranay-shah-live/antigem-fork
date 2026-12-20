@@ -198,6 +198,7 @@ class ClaudeTranscript {
     }
 
     val isTurnActive: Boolean get() = activeTurn?.isStreaming == true
+    val activeTurnId: String? get() = activeTurn?.takeIf { it.isStreaming }?.id
 
     fun pendingFor(toolUseId: String): PendingPermission? = pending[toolUseId]
 

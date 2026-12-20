@@ -405,8 +405,11 @@ class DshBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.in
     /** A cold dsh start can take a while on a phone (11–16 s, the bridge waits up to a few minutes). */
     private val client by lazy { bridge.client.newBuilder().readTimeout(300, TimeUnit.SECONDS).build() }
 
-    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
-        client.newCall(request).execute().use { resp ->
+    private suspend fun execute(request: Request, olderPage: Boolean = false): String = withContext(Dispatchers.IO) {
+        // Older pages read an existing log. Use the ordinary local/remote bridge
+        // timeout rather than waiting for the SDK's cold-start timeout on failure.
+        val http = if (olderPage) bridge.client else client
+        http.newCall(request).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
             val isJson = text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
             if (resp.code == 404 && !isJson) throw DshUnavailableException("This server has no DeepSeek Harness support yet. Update and restart the server.", outdated = true)
@@ -588,6 +591,13 @@ class DshBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.in
         })), L.agent.dshBridgeClient.couldNotSwitchTheModel)
     }
 
+    /** Interrupt just this reply. Older bridges must never fall back to killing every session job. */
+    suspend fun cancelTurn(sessionId: String): Result<Unit> = runCatching {
+        checked(execute(post("/cancel-turn", buildJsonObject { put("session_id", sessionId) })),
+            L.agent.dshBridgeClient.couldNotStop)
+        Unit
+    }
+
     /** Stop: the chat's turn and its shell jobs. */
     suspend fun cancel(sessionId: String): Result<JsonElement> = runCatching {
         checked(execute(post("/cancel", buildJsonObject { put("session_id", sessionId) })), L.agent.dshBridgeClient.couldNotStop)["result"] ?: JsonNull
@@ -627,7 +637,7 @@ class DshBridgeClient(private val bridge: AgyBridgeService = AgyBridgeService.in
             check(page.success) { page.error ?: "Could not read the chat" }
             return@runCatching checkNotNull(page.transcript)
         }
-        val text = execute(get(q.toString()))
+        val text = execute(get(q.toString()), olderPage = beforeSeq >= 0 && tail > 0 && afterSeq < 0)
         val perfFetched = if (ChatPerf.on) System.nanoTime() else 0L
         val r = withContext(Dispatchers.Default) { DshJson.decodeFromString<TranscriptResponse>(text) }
         if (ChatPerf.on) ChatPerf.net("dsh transcript tail=$tail before=$beforeSeq after=$afterSeq", text.length.toLong(),

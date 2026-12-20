@@ -1,5 +1,6 @@
 package ai.antigem.ui.onboarding
 
+import ai.antigem.ui.components.chatGlass
 import ai.antigem.data.local.BootstrapSource
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LocalInstallerState
@@ -79,7 +80,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -267,7 +267,7 @@ internal fun LinuxSetupStep(
                         icon = Icons.Default.Download,
                         onClick = { installSelected(fallbackToFull = false) }
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SetupTextButton(L.onboarding.linuxSetup.useServerOrPc, onServerOrPc, Modifier.weight(1f))
                         SetupTextButton(L.settings.fullScreenLocalToolsInstaller.skipForNow, onSkip, Modifier.weight(1f))
                     }
@@ -387,7 +387,6 @@ internal fun LinuxSetupStep(
                         if (failedMirror != null) {
                             // the full download failed: the same site again, or the other one
                             MirrorChooser(selected = mirror, onSelect = { mirror = it })
-                            Spacer(Modifier.height(10.dp))
                             SetupPrimaryButton(
                                 text = if (mirror == failedMirror) L.common.tryAgain else L.settings.fullScreenLocalToolsInstaller.downloadFromLabel(mirror.label),
                                 icon = if (mirror == failedMirror) Icons.Default.Refresh else Icons.Default.Download,
@@ -396,7 +395,7 @@ internal fun LinuxSetupStep(
                         } else {
                             SetupPrimaryButton(L.common.tryAgain, { installSelected(fallbackToFull = true) }, icon = Icons.Default.Refresh)
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SetupTextButton(L.settings.fullScreenLocalToolsInstaller.changeSource, { LocalEnvironmentManager.resetState() }, Modifier.weight(1f))
                             SetupTextButton(L.settings.fullScreenLocalToolsInstaller.skipForNow, onSkip, Modifier.weight(1f))
                         }
@@ -523,7 +522,10 @@ internal fun ServerOrPcStep(
                 Spacer(Modifier.height(8.dp))
                 Text(L.onboarding.linuxSetup.noServerText, fontSize = 13.sp, lineHeight = 19.sp, color = AppColors.onBackground.copy(alpha = 0.85f))
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(
+                SetupTextButton(
+                    text = L.onboarding.linuxSetup.uninstall,
+                    icon = Icons.Outlined.DeleteForever,
+                    destructive = true,
                     onClick = {
                         val pkg = Uri.parse("package:${context.packageName}")
                         runCatching { context.startActivity(Intent(Intent.ACTION_DELETE, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -534,15 +536,8 @@ internal fun ServerOrPcStep(
                                     )
                                 }
                             }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, AppColors.danger.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.DeleteForever, contentDescription = null, tint = AppColors.danger, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(L.onboarding.linuxSetup.uninstall, color = AppColors.danger, fontWeight = FontWeight.SemiBold)
-                }
+                    }
+                )
             }
         }
     }
@@ -640,10 +635,11 @@ private fun SourcePicker(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .setupGlass(24)
+                .heightIn(min = 48.dp)
                 .semantics { stateDescription = if (others) L.components.a11y.expanded else L.components.a11y.collapsed }
                 .clickable(role = Role.Button) { others = !others }
-                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
                 .staggerIn(3),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -685,12 +681,11 @@ private fun SourcePicker(
                 ) {
                     AnimatedVisibility(visible = selected == SourceKind.ZIP) {
                         Column(Modifier.padding(top = 12.dp)) {
-                            OutlinedButton(onClick = onPickZip, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    if (zipName != null) L.settings.fullScreenLocalToolsInstaller.chooseAnotherFile else L.settings.fullScreenLocalToolsInstaller.chooseFile,
-                                    fontSize = 13.5.sp
-                                )
-                            }
+                            SetupTextButton(
+                                text = if (zipName != null) L.settings.fullScreenLocalToolsInstaller.chooseAnotherFile
+                                    else L.settings.fullScreenLocalToolsInstaller.chooseFile,
+                                onClick = onPickZip
+                            )
                             if (zipName != null) {
                                 Text(
                                     zipName,
@@ -723,10 +718,10 @@ private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Un
             val isSelected = m == selected
             Surface(
                 onClick = { onSelect(m) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (isSelected) accent.copy(alpha = 0.12f) else AppColors.card,
-                border = BorderStroke(1.dp, if (isSelected) accent else AppColors.border.copy(alpha = 0.6f)),
-                modifier = Modifier.weight(1f).semantics { this.selected = isSelected; role = Role.RadioButton }
+                shape = RoundedCornerShape(18.dp),
+                color = if (isSelected) accent.copy(alpha = .12f) else Color.Transparent,
+                border = if (isSelected) BorderStroke(1.dp, accent) else null,
+                modifier = Modifier.weight(1f).setupGlass(18).semantics { this.selected = isSelected; role = Role.RadioButton }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp)) {
                     Text(
@@ -770,10 +765,10 @@ private fun ChoiceCard(
     val isSelected = selected
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) accent.copy(alpha = 0.06f) else AppColors.card,
+        shape = SetupShape,
+        color = if (selected) accent.copy(alpha = .08f) else Color.Transparent,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
-        modifier = modifier.fillMaxWidth().semantics {
+        modifier = modifier.fillMaxWidth().chatGlass(SetupShape).semantics {
             if (choice) {
                 this.selected = isSelected
                 role = Role.RadioButton
@@ -788,7 +783,7 @@ private fun ChoiceCard(
                     Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
                     if (tag != null) Text(tag, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (selected) accent else AppColors.textSecondary)
                     Spacer(Modifier.height(4.dp))
-                    Text(description, fontSize = 12.5.sp, lineHeight = 17.sp, color = AppColors.textSecondary)
+                    Text(description, fontSize = 13.sp, lineHeight = 18.sp, color = AppColors.textSecondary)
                 }
                 if (choice) {
                     Spacer(Modifier.width(10.dp))
@@ -989,7 +984,8 @@ private fun InstallerLog(lines: List<String>) {
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .setupGlass(24)
+                .heightIn(min = 48.dp)
                 .semantics { stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed }
                 .clickable(role = Role.Button) { expanded = !expanded }
                 .padding(horizontal = 8.dp, vertical = 6.dp),

@@ -107,8 +107,7 @@ fun AgentUninstallCard(
     uninstalling: Boolean,
     loadInfo: suspend () -> Result<AgentUninstallInfo>,
     onConfirmUninstall: (deleteData: Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    useSurfaceStyle: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     if (AuthPreferences.pcOverride != null) return
     var showDialog by remember { mutableStateOf(false) }
@@ -141,17 +140,7 @@ fun AgentUninstallCard(
         }
     }
 
-    if (useSurfaceStyle) {
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-            modifier = modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(14.dp)) { content() }
-        }
-    } else {
-        ClaudeCard(modifier) { content() }
-    }
+    ClaudeCard(modifier) { content() }
 
     if (showDialog) {
         AgentUninstallDialog(

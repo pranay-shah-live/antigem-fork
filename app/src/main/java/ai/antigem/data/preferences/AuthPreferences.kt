@@ -27,6 +27,35 @@ private val Context.dataStore by preferencesDataStore(
     corruptionHandler = ReplaceFileCorruptionHandler { e -> AuthPreferences.rebuildSettings(settingsContext, e) },
 )
 
+/** Read mode without constructing the rest of AuthPreferences during theme initialization. */
+internal fun readThemeModeSync(context: Context): String {
+    val syncPrefs = context.getSharedPreferences("anti_gem_sync_prefs", Context.MODE_PRIVATE)
+    val cached = syncPrefs.getString("app_theme_mode", null)
+    if (cached != null && (cached == "DARK" || cached == "LIGHT" || cached == "SYSTEM")) return cached
+
+    // Fast fallback: parse datastore pb file directly if syncPrefs not yet populated
+    try {
+        val pbFile = java.io.File(context.filesDir, "datastore/auth_prefs.preferences_pb")
+        if (pbFile.exists()) {
+            val content = pbFile.readBytes().toString(Charsets.ISO_8859_1)
+            val key = "app_theme_mode"
+            val idx = content.indexOf(key)
+            if (idx != -1) {
+                val sub = content.substring(idx + key.length, minOf(content.length, idx + key.length + 30))
+                val mode = when {
+                    sub.contains("LIGHT") -> "LIGHT"
+                    sub.contains("DARK") -> "DARK"
+                    else -> "SYSTEM"
+                }
+                syncPrefs.edit().putString("app_theme_mode", mode).apply()
+                return mode
+            }
+        }
+    } catch (_: Exception) {}
+
+    return "SYSTEM"
+}
+
 class AuthPreferences(private val context: Context) {
 
     data class PcOverride(
@@ -542,32 +571,7 @@ class AuthPreferences(private val context: Context) {
     val subscriptionTier: Flow<String?> = context.dataStore.data.map { it[SUBSCRIPTION_TIER] ?: "pro" }
     val userEmail: Flow<String?> = context.dataStore.data.map { it[USER_EMAIL] }
 
-    fun getThemeModeSync(): String {
-        val cached = syncPrefs.getString("app_theme_mode", null)
-        if (cached != null) return cached
-
-        // Fast fallback: parse datastore pb file directly if syncPrefs not yet populated
-        try {
-            val pbFile = java.io.File(context.filesDir, "datastore/auth_prefs.preferences_pb")
-            if (pbFile.exists()) {
-                val content = pbFile.readBytes().toString(Charsets.ISO_8859_1)
-                val key = "app_theme_mode"
-                val idx = content.indexOf(key)
-                if (idx != -1) {
-                    val sub = content.substring(idx + key.length, minOf(content.length, idx + key.length + 30))
-                    val mode = when {
-                        sub.contains("LIGHT") -> "LIGHT"
-                        sub.contains("DARK") -> "DARK"
-                        else -> "SYSTEM"
-                    }
-                    syncPrefs.edit().putString("app_theme_mode", mode).apply()
-                    return mode
-                }
-            }
-        } catch (_: Exception) {}
-
-        return "DARK"
-    }
+    fun getThemeModeSync(): String = readThemeModeSync(context)
 
     val enabledModelIds: Flow<Set<String>?> = context.dataStore.data.map { it[ENABLED_MODELS] }
     val isDevModeEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_DEV_MODE_ENABLED] ?: false }
@@ -579,7 +583,8 @@ class AuthPreferences(private val context: Context) {
     /** Wavy-line dividers in chats: a new day ("Sat, Oct 10") and model switches ("Switched to …"). */
     val chatDividersEnabled: Flow<Boolean> = context.dataStore.data.map { it[CHAT_DIVIDERS_ENABLED] ?: true }
     val themeMode: Flow<String> = context.dataStore.data.map { prefs ->
-        val mode = prefs[APP_THEME_MODE] ?: "DARK"
+        val saved = prefs[APP_THEME_MODE] ?: syncPrefs.getString("app_theme_mode", null)
+        val mode = saved?.takeIf { it == "DARK" || it == "LIGHT" } ?: "SYSTEM"
         if (syncPrefs.getString("app_theme_mode", null) != mode) {
             syncPrefs.edit().putString("app_theme_mode", mode).apply()
         }
@@ -664,20 +669,30 @@ class AuthPreferences(private val context: Context) {
 
     fun getTerminalExtraKeysSync(): String = syncPrefs.getString("terminal_extra_keys", "") ?: ""
 
-    suspend fun saveTerminalExtraKeys(json: String) {
-        syncPrefs.edit().putString("terminal_extra_keys", json).apply()
-        context.dataStore.edit { it[TERMINAL_EXTRA_KEYS] = json }
-    }
-
     /** The terminal's CTRL shortcuts (action → key, see TerminalExtraKeys.parseShortcuts); empty = the defaults. */
     val terminalSessionShortcuts: Flow<String> = context.dataStore.data
         .map { it[TERMINAL_SESSION_SHORTCUTS] ?: "" }
 
     fun getTerminalSessionShortcutsSync(): String = syncPrefs.getString("terminal_session_shortcuts", "") ?: ""
 
-    suspend fun saveTerminalSessionShortcuts(json: String) {
-        syncPrefs.edit().putString("terminal_session_shortcuts", json).apply()
-        context.dataStore.edit { it[TERMINAL_SESSION_SHORTCUTS] = json }
+    internal val terminalKeyboard = context.dataStore.data.map {
+        it[TERMINAL_EXTRA_KEYS].orEmpty() to it[TERMINAL_SESSION_SHORTCUTS].orEmpty()
+    }
+
+    /** Compare and replace both parts together. A stale picker must not edit another layout. */
+    internal suspend fun saveTerminalKeyboard(expected: Pair<String, String>, updated: Pair<String, String>): Boolean {
+        var accepted = false
+        context.dataStore.edit {
+            if (it[TERMINAL_EXTRA_KEYS].orEmpty() == expected.first &&
+                it[TERMINAL_SESSION_SHORTCUTS].orEmpty() == expected.second) {
+                it[TERMINAL_EXTRA_KEYS] = updated.first
+                it[TERMINAL_SESSION_SHORTCUTS] = updated.second
+                accepted = true
+            }
+        }
+        if (accepted) syncPrefs.edit().putString("terminal_extra_keys", updated.first)
+            .putString("terminal_session_shortcuts", updated.second).apply()
+        return accepted
     }
 
     /**
@@ -696,6 +711,13 @@ class AuthPreferences(private val context: Context) {
     }
 
     // a PC in use (Connect to PC) is the SSH server; its login is this phone's key, never a password
+    // Keep a single version of all four fields when seeding a direct-SSH edit.
+    internal class DirectLogin(val host: String, val port: Int, val user: String, val password: String)
+    internal val directLogin = context.dataStore.data.map {
+        DirectLogin(it[TERMUX_SSH_HOST] ?: "127.0.0.1", it[TERMUX_SSH_PORT]?.toIntOrNull() ?: 8022,
+            it[TERMUX_SSH_USER] ?: "root", it[TERMUX_SSH_PASS] ?: "root")
+    }
+
     val termuxSshHost: Flow<String> = context.dataStore.data.map { pcOverride?.host ?: it[TERMUX_SSH_HOST] ?: "127.0.0.1" }
     val termuxSshPort: Flow<Int> = context.dataStore.data.map { pcOverride?.sshPort ?: it[TERMUX_SSH_PORT]?.toIntOrNull() ?: 8022 }
     val termuxSshUser: Flow<String> = context.dataStore.data.map { pcOverride?.user ?: it[TERMUX_SSH_USER] ?: "root" }
@@ -1158,6 +1180,20 @@ class AuthPreferences(private val context: Context) {
             .apply()
     }
 
+    // Independent Settings pages must not overwrite another window’s font, cursor or history.
+    suspend fun changeTerminalDisplay(size: Int? = null, cursor: String? = null, buffer: Int? = null) {
+        context.dataStore.edit { prefs ->
+            size?.let { prefs[TERMINAL_FONT_SIZE] = it }
+            cursor?.let { prefs[TERMINAL_CURSOR_STYLE] = it }
+            buffer?.let { prefs[TERMINAL_BUFFER_SIZE] = it }
+        }
+        syncPrefs.edit().apply {
+            size?.let { putInt("terminal_font_size", it) }
+            cursor?.let { putString("terminal_cursor_style", it) }
+            buffer?.let { putInt("terminal_buffer_size", it) }
+        }.apply()
+    }
+
     suspend fun saveTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
         saveTerminalPreferencesSync(fontSize, cursorStyle, bufferSize, theme)
         context.dataStore.edit { prefs ->
@@ -1381,15 +1417,18 @@ class AuthPreferences(private val context: Context) {
         context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
     }
 
-    /** Shortcut icons in the chat's top bar, in order ("newchat", "ide", "terminal", "browser", "notes", "files"); may be empty. */
+    /** More is fixed in the header. Only configurable shortcuts belong in the ordered list. */
     val chatHeaderItems: Flow<List<String>> = context.dataStore.data
-        .map { parseChatHeaderItems(it[CHAT_HEADER_ITEMS] ?: syncPrefs.getString("chat_header_items", "newchat") ?: "newchat") }
+        .map { prefs -> prefs[CHAT_HEADER_ITEMS]?.let(::parseChatHeaderItems) ?: getChatHeaderItemsSync() }
 
     fun getChatHeaderItemsSync(): List<String> =
-        parseChatHeaderItems(syncPrefs.getString("chat_header_items", "newchat") ?: "newchat")
+        parseChatHeaderItems(syncPrefs.getString("chat_header_items", null) ?: "newchat")
 
-    private fun parseChatHeaderItems(raw: String): List<String> =
-        raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    private fun parseChatHeaderItems(raw: String): List<String> {
+        val items = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        // Migrate the old More-only default, but keep an explicitly empty selection empty.
+        return if (items == listOf("more")) listOf("newchat") else items - "more"
+    }
 
     suspend fun saveChatHeaderItems(items: List<String>) {
         val raw = items.joinToString(",")

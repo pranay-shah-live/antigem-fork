@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.i18n.L
@@ -14,17 +15,27 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -237,12 +248,53 @@ internal class FeedWindowState(val convKey: String, private var chosen: Boolean,
     }
 }
 
-/**
- * The loader row at the top of a chat whose older messages have no rows yet (seen only on a fast fling to the top).
- * [stopped]: no more are loaded, the chat holds too much already (it says so instead).
- */
+// DeepSeek exposes the actual older-page boundary. A change in the number of
+// rendered rows (e.g. expanding a tool) need not mean a page arrived.
 @Composable
-internal fun FeedOlderLoaderRow(stopped: Boolean = false) {
+internal fun rememberDshPaging(
+    page: DshChatBackend.OlderPage?,
+    listState: LazyListState,
+    window: FeedWindowState,
+    messages: List<ChatMessage>,
+    ready: Boolean,
+    request: () -> Unit
+): (() -> Unit)? {
+    if (!ready || page == null || page.loading) return null
+    val load by rememberUpdatedState<() -> Unit> {
+        if (!window.hasAbove) {
+            window.olderStopped = FeedWindow.tooMuchLoaded(messages)
+            if (!window.olderStopped) {
+                window.keepInPlace(listState)
+                request()
+            }
+        }
+    }
+    if (page.failures >= 2) return load
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(listState, window, page, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Let the new rows and the reading anchor settle before deciding
+            // whether the reader is still close to the top.
+            withFrameNanos { }
+            snapshotFlow {
+                listState.layoutInfo.totalItemsCount > 0 &&
+                    listState.firstVisibleItemIndex <= FeedWindow.PREFETCH_ROWS
+            }.collectLatest { nearTop ->
+                if (nearTop) {
+                    // A real timer also fires when the reader stays still at the top.
+                    // Leaving the prefetch region or switching chats cancels the wait.
+                    if (page.failures == 1) delay(FeedWindow.ASK_AGAIN_MS)
+                    load()
+                }
+            }
+        }
+    }
+    return null
+}
+
+/** Same boundary key for loading, a failed read, and the memory limit. */
+@Composable
+internal fun FeedOlderLoaderRow(stopped: Boolean = false, onRetry: (() -> Unit)? = null) {
     if (stopped) {
         Text(
             L.chat.feedWindow.tooMuchLoaded,
@@ -251,6 +303,12 @@ internal fun FeedOlderLoaderRow(stopped: Boolean = false) {
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
         )
+        return
+    }
+    if (onRetry != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            TextButton(onClick = onRetry) { Text(L.common.retry) }
+        }
         return
     }
     Row(

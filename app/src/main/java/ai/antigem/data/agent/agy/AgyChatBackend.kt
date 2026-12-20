@@ -108,6 +108,8 @@ class AgyChatBackend(
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
     val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
@@ -777,6 +779,7 @@ class AgyChatBackend(
     // (the hub web UI does the same), so the Send button turns into Stop at once.
     private data class OptimisticSend(val conversationId: String, val tag: String)
     private val _optimisticSend = MutableStateFlow<OptimisticSend?>(null)
+    internal val pendingSendChat = _optimisticSend.map { it?.conversationId }.distinctUntilChanged()
     internal fun hasPendingSend(id: String) = _optimisticSend.value?.conversationId == id
     private var optimisticTimeoutJob: Job? = null
 
@@ -1340,7 +1343,7 @@ class AgyChatBackend(
         // Official agy --hub manages models dynamically without prewarm
     }
 
-    override fun startNewChat() {
+    override fun startNewChat(draft: Conversation?) {
         attachGen++
         persistentStreamJob?.cancel()
         persistentStreamJob = null
@@ -1355,6 +1358,7 @@ class AgyChatBackend(
         _bridgeStatusMessage.value = null
         clearOptimisticSend()
         _streamRun.value = null
+        _queueTurn.value = null
         _queuedMessages.value = emptyList()
         // a new chat starts on the model the user last picked, not on the one an opened chat showed
         _availableModels.value.firstOrNull { it.id == pickedModelId || it.key == pickedModelId }
@@ -1369,7 +1373,7 @@ class AgyChatBackend(
         val defaultWorkspaceUri = ai.antigem.data.remote.HostFileUri.of(defaultProjPath)
         // a cloud project picked in the project chooser: the chat runs in Google's cloud (Remote Agents)
         val cloudProject = AgyCloud.selectedProjectId.value?.takeIf { AgyCloud.enabled.value }
-        val newConv = Conversation(
+        val newConv = draft ?: Conversation(
             id = UUID.randomUUID().toString(),
             title = "New Chat",
             modelId = modelToUse,
@@ -1377,7 +1381,7 @@ class AgyChatBackend(
             workspaceUri = if (cloudProject != null) "" else defaultWorkspaceUri,
             cloudProjectId = cloudProject
         )
-        store.newChatDraftId.value = newConv.id
+        if (draft == null) store.newChatDraftId.value = newConv.id
         _currentConversation.value = newConv
         resetEngineNow(newConv.id)
         ai.antigem.ui.components.ToolCallExpansionCache.setChat(newConv.id)
@@ -1416,6 +1420,7 @@ class AgyChatBackend(
         _isLoadingConversation.value = true
         clearOptimisticSend()
         _streamRun.value = null
+        _queueTurn.value = null
         _queuedMessages.value = emptyList()
 
         backendScope.launch {
@@ -1706,6 +1711,9 @@ class AgyChatBackend(
                                         _isStreaming.value = isRunning && !isWaiting
                                         val previous = _streamRun.value
                                         _streamRun.value = StreamRunState(conversationId, isRunning, trajectoryEngine.fullyIdle)
+                                        _queueTurn.value = if (isWaiting || (!isRunning && trajectoryEngine.fullyIdle)) null
+                                        else _queueTurn.value?.takeIf { it.chat == conversationId }
+                                            ?: QueueTurn(conversationId, UUID.randomUUID().toString())
                                         if (!isRunning && !isWaiting && trajectoryEngine.fullyIdle &&
                                             (previous?.let { it.conversationId == conversationId && (!it.fullyIdle || it.loopRunning) } == true ||
                                                 _optimisticSend.value?.let { it.conversationId == conversationId && trajectoryEngine.hasSeenClientTag(it.tag) } == true)
@@ -2165,7 +2173,7 @@ class AgyChatBackend(
                 }
             }
             // Most images have a local URI. A data-only image needs a cache file, off the UI thread.
-            updatedList = if (currentAtts.any { !it.base64.isNullOrBlank() && (it.localUri.isNullOrBlank() || it.localUri.startsWith("data:")) }) {
+            updatedList = if (currentAtts.any { !it.base64.isNullOrBlank() && it.localUri.let { uri -> uri.isNullOrBlank() || uri.startsWith("data:") } }) {
                 backendScope.async(Dispatchers.IO) { showPrompt().await() }
             } else showPrompt()
         }
@@ -2205,20 +2213,22 @@ class AgyChatBackend(
                     continue
                 }
                 var hostPath = if (!att.reference && att.path.isNotBlank() && !att.path.startsWith("/data/") && !att.path.startsWith("content://")) att.path else ""
+                val localUri = att.localUri
+                val mime = att.mimeType
                 val b64 = when {
                     !att.base64.isNullOrBlank() -> att.base64
                     att.path.isNotBlank() && java.io.File(att.path).exists() -> {
                         android.util.Base64.encodeToString(java.io.File(att.path).readBytes(), android.util.Base64.NO_WRAP)
                     }
-                    !att.localUri.isNullOrBlank() && java.io.File(android.net.Uri.parse(att.localUri).path ?: "").exists() -> {
-                        android.util.Base64.encodeToString(java.io.File(android.net.Uri.parse(att.localUri).path ?: "").readBytes(), android.util.Base64.NO_WRAP)
+                    !localUri.isNullOrBlank() && java.io.File(android.net.Uri.parse(localUri).path ?: "").exists() -> {
+                        android.util.Base64.encodeToString(java.io.File(android.net.Uri.parse(localUri).path ?: "").readBytes(), android.util.Base64.NO_WRAP)
                     }
                     else -> null
                 }
 
                 val ext = (att.name.ifBlank { hostPath }).substringAfterLast('.', "").lowercase()
                 val resolvedMime = when {
-                    !att.mimeType.isNullOrBlank() -> att.mimeType
+                    !mime.isNullOrBlank() -> mime
                     att.isAudio -> "audio/mp4"
                     att.isImage -> android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "image/jpeg"
                     else -> android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
@@ -2254,8 +2264,15 @@ class AgyChatBackend(
                 }
             }
 
+            val history = updatedList.await()
+            if (delivery?.immediate == true && (delivery.result.isCompleted || cloudFailed.isNotEmpty() ||
+                    _currentConversation.value?.id != conv.id || hubUrl != AuthPreferences.currentHubUrl)) {
+                if (_optimisticSend.value?.tag == clientTag) clearOptimisticSend()
+                delivery.rejected()
+                return@launch
+            }
             executeStream(
-                updatedConv, updatedList.await(),
+                updatedConv, history,
                 mediaItems = mediaList,
                 promptText = if (cloudFailed.isEmpty()) finalPrompt else finalPrompt + "\n\n" + cloudFilesMissingNote(cloudFailed),
                 queued = queued,
@@ -2715,7 +2732,7 @@ class AgyChatBackend(
                 if (clientMessageId != null && !conv.isCloud) {
                     val ws = _currentConversation.value?.takeIf { it.id == conv.id }?.workspaceUri?.takeIf { it.isNotBlank() } ?: conv.workspaceUri
                     val title = promptText ?: userPrompt
-                    if (queued) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title)
+                    if (queued || delivery?.immediate == true) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.AGY, conv.id, ws, clientMessageId, title)
                     else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.AGY, conv.id, ws, clientMessageId, title)
                 }
 
@@ -2738,7 +2755,7 @@ class AgyChatBackend(
                     Log.e("ChatViewModel", "sendUserPrompt error: $err")
                     // If trajectory was not found on daemon (e.g. daemon restarted or session expired),
                     // attempt to re-start cascade and retry sending the prompt once!
-                    if (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true)) {
+                    if (delivery?.immediate != true && (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true))) {
                         Log.i("ChatViewModel", "Trajectory not found on daemon. Attempting to restart cascade ${conv.id} and retry...")
                         val restartRes = agyHubClient.startCascade(
                             cascadeId = conv.id,
@@ -2912,7 +2929,17 @@ class AgyChatBackend(
         }
     }
 
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean {
+        if (_currentConversation.value?.id != turn.chat || _queueTurn.value != turn ||
+            !systemConnectionState.value.canSend || isReconnecting.value || hasPendingSend(turn.chat) ||
+            trajectoryEngine.isWaitingInteraction || pendingApprovals.value.isNotEmpty() ||
+            queuedMessages.value.isNotEmpty()) return false
+        // Keep the stream attached so it can report that cancellation has completed.
+        return agyHubClient.cancelCascadeInvocation(turn.chat).isSuccess
+    }
+
     override fun stopStreaming() {
+        _queueTurn.value = null
         val conv = _currentConversation.value
         streamingJob?.cancel()
         isPromptInFlight = false
@@ -3404,6 +3431,7 @@ class AgyChatBackend(
         _bridgeStatusMessage.value = null
         clearOptimisticSend()
         _streamRun.value = null
+        _queueTurn.value = null
         _queuedMessages.value = emptyList()
         // the chat left keeps nothing in memory (the engine held every step, the messages every tool output): opening it
         // again loads it. Skipped when a chat was opened or started since (it may use the engine already).

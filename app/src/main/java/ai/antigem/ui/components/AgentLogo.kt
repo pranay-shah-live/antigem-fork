@@ -10,6 +10,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 
@@ -27,7 +29,8 @@ internal fun AgentLogo(
     agent: AgentKind,
     modifier: Modifier = Modifier,
     background: Color = MaterialTheme.colorScheme.surface,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    monochrome: Boolean = false
 ) {
     val logo = when (agent) {
         AgentKind.AGY -> R.drawable.agent_logo_antigravity
@@ -42,8 +45,26 @@ internal fun AgentLogo(
         AgentKind.LOCAL -> null
     }
     if (logo == null) {
-        Icon(Icons.Outlined.Memory, contentDescription, tint = agent.accent(), modifier = modifier)
+        val tint = if (monochrome) {
+            (if (background.luminance() < .2f) Color.White else Color.Black).copy(alpha = .8f)
+        } else agent.accent()
+        Icon(Icons.Outlined.Memory, contentDescription, tint = tint, modifier = modifier)
     } else {
-        Image(painterResource(logo), contentDescription, modifier = modifier)
+        Image(
+            painterResource(logo), contentDescription, modifier = modifier,
+            colorFilter = if (!monochrome) null else if (background.luminance() < .2f) onDark else onLight
+        )
     }
 }
+
+
+// Soften repeated session marks in the color filter to avoid an extra alpha layer per row.
+private fun greyLogo(offset: Float) = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    .15f, .50f, .05f, 0f, offset,
+    .15f, .50f, .05f, 0f, offset,
+    .15f, .50f, .05f, 0f, offset,
+    0f, 0f, 0f, .72f, 0f
+)))
+
+private val onDark = greyLogo(68f)
+private val onLight = greyLogo(0f)

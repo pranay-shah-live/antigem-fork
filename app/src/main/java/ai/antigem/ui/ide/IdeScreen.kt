@@ -1,5 +1,6 @@
 package ai.antigem.ui.ide
 
+import ai.antigem.ui.components.AppDropdownMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -336,6 +337,12 @@ fun IdeScreen(
     // The tree's shown folders are checked every 3 s only while the sidebar is open (an unchanged folder costs the
     // bridge one stat), and right away when it opens.
     val sidebarOpen = drawerState.targetValue == DrawerValue.Open
+    LaunchedEffect(isVisible) {
+        if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
+    }
+    androidx.activity.compose.BackHandler(enabled = isVisible && (sidebarOpen || drawerState.isOpen)) {
+        coroutineScope.launch { drawerState.close() }
+    }
     LaunchedEffect(isVisible, sidebarOpen) {
         if (isVisible && sidebarOpen) {
             while (true) {
@@ -554,7 +561,7 @@ fun IdeScreen(
                                     )
                                 }
 
-                                DropdownMenu(
+                                AppDropdownMenu(
                                     expanded = showMoreOptionsMenu,
                                     onDismissRequest = { showMoreOptionsMenu = false }
                                 ) {
@@ -800,7 +807,7 @@ fun IdeScreen(
                                 }
                             }
 
-                            DropdownMenu(
+                            AppDropdownMenu(
                                 expanded = showRunMenu,
                                 onDismissRequest = { showRunMenu = false },
                                 modifier = Modifier.widthIn(max = 300.dp)
@@ -1531,7 +1538,7 @@ fun IdeScreen(
                             AndroidView<CodeEditorView>(
                                 factory = { ctx ->
                                     CodeEditorView(ctx).apply {
-                                        applyThemeColors(editorThemeColors)
+                                        applyAppearance(editorThemeColors)
                                         // the pinch-zoomed size carries over to the next tab
                                         rememberTextSize()
                                         isWordWrapEnabled = isWordWrap
@@ -1555,7 +1562,7 @@ fun IdeScreen(
                                 },
                                 update = { view ->
                                     currentEditorView = view
-                                    view.applyThemeColors(editorThemeColors)
+                                    view.applyAppearance(editorThemeColors)
                                     view.editor.isFocusable = isVisible
                                     view.editor.isFocusableInTouchMode = isVisible
                                     view.isFocusable = isVisible

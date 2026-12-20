@@ -58,6 +58,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (waitingForAlpha) return
         @Suppress("DEPRECATION")
         val keep = when {
             // in the background and Android wants memory back
@@ -77,10 +78,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             ai.antigem.ui.chat.ChatTails.trimMemory()
             ai.antigem.ui.components.CodeBlockCache.trim(keep)
             ai.antigem.ui.components.MarkdownTextCache.trim(keep)
-            // the theme cards' pictures: drawn again (off the main thread) when a theme picker is opened
-            ai.antigem.theme.trimThemeCardWallpapers()
-            // the pages' shared wallpaper (Notes, Files…): drawn again (off the main thread) when one shows
-            ai.antigem.theme.trimPageWallpaper()
         }
     }
 
@@ -125,22 +122,40 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.data.preferences.ReplyCostSetting.init(this)
         // jump-to-bottom button position, opacity, idle fade and gap above the input box
         ai.antigem.data.preferences.JumpButtonSetting.init(this)
+        // the saved appearance, before the first screen draws
+        ai.antigem.theme.ThemeManager.init(this)
+        ai.antigem.theme.ModernUi.init(this)
+        // the terminal: the app theme's colors or Termux's own black look (Settings → Terminal)
+        ai.antigem.theme.ThemeTerminal.init(this)
+        ai.antigem.theme.CustomFonts.init(this)
+        // The preview notice needs only local preferences, appearance and language.
+        ai.antigem.i18n.LanguageManager.init(this)
+        waitingForAlpha = BuildConfig.IS_ALPHA && !BuildConfig.DEBUG &&
+            !previewPrefs.getBoolean("accepted", false)
+        if (!waitingForAlpha) startBackgroundFeatures()
+    }
+
+    private val previewPrefs by lazy { getSharedPreferences("alpha_preview", Context.MODE_PRIVATE) }
+
+    internal var waitingForAlpha = false
+        private set
+
+    internal fun acceptAlpha() {
+        if (!waitingForAlpha) return
+        previewPrefs.edit().putBoolean("accepted", true).apply()
+        waitingForAlpha = false
+        startBackgroundFeatures()
+    }
+
+    private fun startBackgroundFeatures() {
         // how the app talks to the Antigravity hub: gRPC, or its WebSocket once gRPC is gone (saved mode, default AUTO)
         ai.antigem.data.remote.core.hubws.HubTransport.init(this)
         // where chat pictures that arrive as data are kept as files (its trim runs in the background)
         ai.antigem.data.media.InlineMediaStore.init(this)
-        // the chosen light / dark themes and the custom ones, before the first screen draws
-        ai.antigem.theme.ThemeManager.init(this)
-        // the chat wallpaper choice (the user's picture, if any, loads in the background)
-        ai.antigem.theme.ChatWallpaper.init(this)
-        // the terminal: the app theme's colors or Termux's own black look (Settings → Terminal)
-        ai.antigem.theme.ThemeTerminal.init(this)
         // picture pets (pet packs): the list loads in the background; power state for their still frames
         ai.antigem.ui.components.pet.pack.PetPacks.init(this)
         ai.antigem.ui.components.pet.pack.PetStore.init(this)
         ai.antigem.ui.components.pet.pack.PackPower.start(this)
-        // the app language (Settings → Language), from its cache, before the first screen draws
-        ai.antigem.i18n.LanguageManager.init(this)
         UpdateCheckWorker.schedule(this)
         PluginUpdateCheckWorker.schedule(this)
         // mini app reminders and exact-time tasks: alarms again (Android may have dropped them), off the main thread

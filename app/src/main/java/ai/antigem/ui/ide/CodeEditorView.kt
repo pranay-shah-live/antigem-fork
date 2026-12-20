@@ -34,7 +34,7 @@ class CodeEditorView @JvmOverloads constructor(
         typefaceText = Typeface.MONOSPACE
         typefaceLineNumber = Typeface.MONOSPACE
         setTextSize(14f)
-        // VS Code dark until the screen hands over the app theme's colors (applyThemeColors)
+        // VS Code dark until the screen hands over the app theme's colors (applyAppearance)
         colorScheme = buildColorScheme(EditorThemeColors.VS_DARK)
         isLineNumberEnabled = true
         setPinLineNumber(true)
@@ -59,8 +59,16 @@ class CodeEditorView @JvmOverloads constructor(
         }
     }
 
-    /** Colors the editor with the app theme's IDE colors; does nothing when they did not change. */
-    fun applyThemeColors(theme: EditorThemeColors) {
+    private var appliedFace = Typeface.MONOSPACE
+
+    /** AndroidView observes the font read on update. Keep the editor, undo stack and zoom intact. */
+    fun applyAppearance(theme: EditorThemeColors) {
+        val face = ai.antigem.theme.CustomFonts.editorFace
+        if (appliedFace !== face) {
+            editor.typefaceText = face
+            editor.typefaceLineNumber = face
+            appliedFace = face
+        }
         if (theme == appliedTheme) return
         appliedTheme = theme
         editor.colorScheme = buildColorScheme(theme)

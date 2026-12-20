@@ -183,7 +183,7 @@ object GitHubManager {
         onLine: ((String) -> Unit)?
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val session = RemoteServerManager.controlSession()
-            ?: return@withContext LocalCommandResult(255, "SSH to the server is not connected. Check Settings > Servers.", 0)
+            ?: return@withContext LocalCommandResult(255, L.settings.connections.sshMissing, 0)
         val started = System.currentTimeMillis()
         val env = ghEnv.entries.joinToString(" ") { "${it.key}=${RemoteServerManager.q(it.value)}" }
         // a non-login shell may not have gh's usual install folders on PATH
@@ -201,7 +201,7 @@ object GitHubManager {
             }
         }
         val channel = runCatching { session.openChannel("exec") as ChannelExec }
-            .getOrElse { return@withContext LocalCommandResult(255, it.message ?: "SSH error", 0) }
+            .getOrElse { return@withContext LocalCommandResult(255, it.message ?: L.settings.connections.sshFailure, 0) }
         try {
             channel.setCommand("sh -c ${RemoteServerManager.q(script)} 2>&1")
             val input = channel.inputStream
@@ -236,7 +236,7 @@ object GitHubManager {
             if (pending.isNotEmpty()) onLine?.invoke(pending.toString())
             LocalCommandResult(channel.exitStatus, output.toString().trim(), System.currentTimeMillis() - started)
         } catch (e: Exception) {
-            LocalCommandResult(255, e.message ?: "SSH error", System.currentTimeMillis() - started)
+            LocalCommandResult(255, e.message ?: L.settings.connections.sshFailure, System.currentTimeMillis() - started)
         } finally {
             channel.disconnect()
         }
@@ -300,7 +300,7 @@ object GitHubManager {
                 tokenSource = entry.optString("tokenSource").takeIf { it.isNotBlank() }
                 gitProtocol = entry.optString("gitProtocol").takeIf { it.isNotBlank() }
                 val st = entry.optString("state")
-                if (st.isNotBlank() && st != "success") authProblem = entry.optString("error").ifBlank { "The saved GitHub login no longer works ($st)." }
+                if (st.isNotBlank() && st != "success") authProblem = entry.optString("error").ifBlank { L.settings.connections.loginInvalid(st) }
             }
         }
         _state.update {
@@ -336,7 +336,7 @@ object GitHubManager {
         val done = mutableListOf<String>()
         if (!s.gitCredentialHelper && shell("gh auth setup-git -h $HOST", 30).exitCode == 0) {
             _state.update { it.copy(gitCredentialHelper = true) }
-            done += "git now uses your GitHub login"
+            done += L.github.manager.gitNowUsesYourGithubLogin
         }
         val account = s.account
         if (account != null && (s.gitUserName == null || s.gitUserEmail == null)) {
@@ -397,7 +397,7 @@ object GitHubManager {
             _state.update {
                 it.copy(installing = false, installError = if (ok) null else L.github.manager.installFailedExitExitcodeCheckThe(result.exitCode))
             }
-            if (ok) appendInstallLog("✓ ${_state.value.ghVersion ?: "gh installed"}")
+            if (ok) appendInstallLog("✓ ${_state.value.ghVersion ?: L.settings.connections.ghInstalled}")
         }
     }
 
@@ -435,7 +435,7 @@ object GitHubManager {
             if (_state.value.login is Login.Idle) return@launch // cancelled
             if (r.exitCode != 0) {
                 val reason = lines.lastOrNull { it.isNotBlank() && !it.contains("clipboard") && !it.contains("one-time code") }
-                    ?: "gh exited with code ${r.exitCode}"
+                    ?: L.settings.connections.ghFailed(r.exitCode)
                 _state.update { it.copy(login = Login.Failed(if (r.exitCode == 124) L.github.manager.theCodeExpiredTryAgain else reason)) }
                 return@launch
             }
@@ -459,7 +459,7 @@ object GitHubManager {
             if (r.exitCode != 0) {
                 // gh puts the reason first ("error validating token: HTTP 401: Bad credentials") and a hint after it
                 val lines = r.output.lineSequence().filter { it.isNotBlank() }.toList()
-                val reason = lines.firstOrNull { it.contains("error", true) } ?: lines.firstOrNull() ?: "gh exited with code ${r.exitCode}"
+                val reason = lines.firstOrNull { it.contains("error", true) } ?: lines.firstOrNull() ?: L.settings.connections.ghFailed(r.exitCode)
                 _state.update { it.copy(login = Login.Failed(reason)) }
                 return@launch
             }
@@ -471,7 +471,7 @@ object GitHubManager {
     private suspend fun finishLogin() {
         _state.update { it.copy(login = Login.Finishing) }
         val setup = shell("gh auth setup-git -h $HOST", 30)
-        val notes = refreshNow().filter { !it.startsWith("git now uses") }
+        val notes = refreshNow().filter { it != L.github.manager.gitNowUsesYourGithubLogin }
         val account = _state.value.account
         _state.update { it.copy(login = Login.Idle) }
         if (setup.exitCode != 0) report(L.github.manager.signedInButGitSetupFailed(setup.output.take(300)), true)
@@ -501,7 +501,7 @@ object GitHubManager {
         val r = shell("gh auth setup-git -h $HOST", 30)
         _state.update { it.copy(busy = null) }
         refreshNow()
-        if (r.exitCode == 0) report(L.github.manager.gitNowUsesYourGithubLogin) else report(r.output.take(300).ifBlank { "gh auth setup-git failed" }, true)
+        if (r.exitCode == 0) report(L.github.manager.gitNowUsesYourGithubLogin) else report(r.output.take(300).ifBlank { L.settings.connections.ghSetupFailed }, true)
     }
 
     fun setGitIdentity(name: String, email: String) = scope.launch {

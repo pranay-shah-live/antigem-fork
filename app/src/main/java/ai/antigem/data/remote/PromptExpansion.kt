@@ -14,6 +14,11 @@ object PromptExpansion {
     private val TOKEN = Regex("(?<=^|\\s)/(plu:[A-Za-z0-9_-]+(?::[A-Za-z0-9._-]*)?|[A-Za-z0-9][A-Za-z0-9_-]{0,47})(?=\\s|$)")
     private val BLOCK = Regex("<$TAG command=\"([^\"]*)\">[\\s\\S]*?</$TAG>")
 
+    /** Preview only the text portion of a draft. Plugin instructions are resolved only when sending. */
+    internal fun commandPreview(template: String, args: String): String =
+        if ("\$ARGUMENTS" in template) template.replace("\$ARGUMENTS", args)
+        else listOf(template, args).filter { it.isNotBlank() }.joinToString(" ")
+
     /** [jarvis]: the message goes to a Jarvis chat (the EGM commands then tell Jarvis to run the reviewers as task chats). */
     fun expand(text: String, jarvis: Boolean = false): String {
         if (!text.contains('/')) return text
@@ -45,7 +50,7 @@ object PromptExpansion {
             if (command.expansion.contains("\$ARGUMENTS")) {
                 // The command takes the rest of the message as its arguments
                 val args = text.substring(match.range.last + 1).trim()
-                val body = listOfNotNull(plugin, command.expansion.replace("\$ARGUMENTS", args)).joinToString("\n\n")
+                val body = listOfNotNull(plugin, commandPreview(command.expansion, args)).joinToString("\n\n")
                 out.append(block(if (args.isEmpty()) match.value else "${match.value} $args", body))
                 return out.toString()
             }

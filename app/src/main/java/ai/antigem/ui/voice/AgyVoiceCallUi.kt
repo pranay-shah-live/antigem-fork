@@ -1,5 +1,6 @@
 package ai.antigem.ui.voice
 
+import ai.antigem.ui.components.AppDropdownMenu
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -194,25 +195,41 @@ private fun statusLine(st: AgyVoiceCall.State, agentWorking: Boolean): String = 
 fun AgyVoiceCallScreen(agentWorking: Boolean, onOpenAgySettings: () -> Unit) {
     val st by AgyVoiceCall.state.collectAsState()
     if (!st.active || st.minimized) return
+    var panel by remember { mutableStateOf<CallPanel?>(null) }
+    fun dismiss() {
+        when {
+            panel != null -> panel = null
+            st.phase == Phase.FAILED -> AgyVoiceCall.end()
+            else -> AgyVoiceCall.setMinimized(true)
+        }
+    }
     Dialog(
-        onDismissRequest = { if (st.phase == Phase.FAILED) AgyVoiceCall.end() else AgyVoiceCall.setMinimized(true) },
+        onDismissRequest = ::dismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)
     ) {
-        CallContent(st, agentWorking, onOpenAgySettings)
+        CallContent(st, agentWorking, onOpenAgySettings, panel, { panel = it }, ::dismiss)
     }
 }
 
+private enum class CallPanel { VOICES, PICKER, LOG }
+
 @Composable
-private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgySettings: () -> Unit) {
+private fun CallContent(
+    st: AgyVoiceCall.State,
+    agentWorking: Boolean,
+    onOpenAgySettings: () -> Unit,
+    panel: CallPanel?,
+    show: (CallPanel?) -> Unit,
+    dismiss: () -> Unit
+) {
     val context = LocalContext.current
     val voice = AgyVoicePreferences.voiceOf(st.voice)
     val captionsOn by AgyVoicePreferences.captions.collectAsState()
     var showTypeInput by remember { mutableStateOf(false) }
     var typedCommand by remember { mutableStateOf("") }
     val clock = rememberCallClock(st.connectedAt)
-    var showVoices by remember { mutableStateOf(false) }
-    var showPicker by remember { mutableStateOf(false) }
-    var showLog by remember { mutableStateOf(false) }
+    val showVoices = panel == CallPanel.VOICES
+    val showLog = panel == CallPanel.LOG
 
     // a call keeps the screen on; a light tap when the agent picks up and when the call drops
     val view = LocalView.current
@@ -253,7 +270,7 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
         ) {
             // ---- top bar
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { if (st.phase == Phase.FAILED) AgyVoiceCall.end() else AgyVoiceCall.setMinimized(true) }) {
+                IconButton(onClick = dismiss) {
                     Icon(Icons.Rounded.KeyboardArrowDown, L.voice.agyVoiceCallUi.minimize, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(28.dp))
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
@@ -272,7 +289,7 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
                         }
                     }
                 }
-                IconButton(onClick = { showLog = true }) {
+                IconButton(onClick = { show(CallPanel.LOG) }) {
                     Icon(Icons.Rounded.Info, L.voice.agyVoiceCallUi.callLog, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
                 }
             }
@@ -305,7 +322,7 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
                     st,
                     onRetry = { AgyVoiceCall.retry(context) },
                     onUpdate = { AgyVoiceCall.end(); onOpenAgySettings() },
-                    onDetails = { showLog = true },
+                    onDetails = { show(CallPanel.LOG) },
                     onClose = { AgyVoiceCall.end() }
                 )
             } else if (captionsOn) {
@@ -392,7 +409,7 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
                     RoundControl(if (captionsOn) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionDisabled, L.voice.agyVoiceCallUi.captions, active = captionsOn, toggledOn = captionsOn) {
                         AgyVoicePreferences.setCaptions(!captionsOn)
                     }
-                    RoundControl(Icons.Rounded.Tune, L.common.voice, active = false) { showVoices = true }
+                    RoundControl(Icons.Rounded.Tune, L.common.voice, active = false) { show(CallPanel.VOICES) }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Surface(onClick = { AgyVoiceCall.end() }, shape = CircleShape, color = CallRed, modifier = Modifier.size(64.dp)) {
                             Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.CallEnd, L.voice.agyVoiceCallUi.endCall, tint = Color.White, modifier = Modifier.size(30.dp)) }
@@ -409,7 +426,7 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
         AnimatedVisibility(visible = showVoices, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clearAndSetSemantics { }.clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null
-            ) { showVoices = false })
+            ) { show(null) })
         }
         AnimatedVisibility(
             visible = showVoices,
@@ -421,15 +438,15 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
                 callVoice = st.voice,
                 callLanguage = st.language,
                 inCall = st.inCall,
-                onBrowse = { showVoices = false; showPicker = true }
-            ) { showVoices = false }
+                onBrowse = { show(CallPanel.PICKER) }
+            ) { show(null) }
         }
 
         // ---- call log
         AnimatedVisibility(visible = showLog, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clearAndSetSemantics { }.clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null
-            ) { showLog = false })
+            ) { show(null) })
         }
         AnimatedVisibility(
             visible = showLog,
@@ -437,20 +454,20 @@ private fun CallContent(st: AgyVoiceCall.State, agentWorking: Boolean, onOpenAgy
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            CallLogPanel(st.log) { showLog = false }
+            CallLogPanel(st.log) { show(null) }
         }
     }
 
-    if (showPicker) {
+    if (panel == CallPanel.PICKER) {
         AgyVoicePickerDialog(
             initialVoice = AgyVoicePreferences.voice.value,
             subtitle = L.voice.agyVoiceCallUi.swipeToHearEachVoiceThe,
             onChoose = {
                 AgyVoicePreferences.setVoice(it)
                 AgyVoiceCall.changeVoice(it)
-                showPicker = false
+                show(null)
             },
-            onDismiss = { showPicker = false }
+            onDismiss = { show(null) }
         )
     }
 }
@@ -531,7 +548,7 @@ private fun AudioOutputControl(st: AgyVoiceCall.State) {
             if (speakerToggle) selectOutput(if (speakerOn) AudioOutput.EARPIECE else AudioOutput.SPEAKER)
             else showOutputs = true
         }
-        DropdownMenu(
+        AppDropdownMenu(
             expanded = showOutputs && st.inCall,
             onDismissRequest = { showOutputs = false },
             containerColor = Color(0xFF1C1D24),

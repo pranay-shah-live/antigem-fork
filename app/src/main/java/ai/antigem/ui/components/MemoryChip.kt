@@ -160,7 +160,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         // TalkBack: "Expanded" / "Collapsed"
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
+        modifier = modifier.fillMaxWidth().blockMargin(4.dp)
             .semantics { stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed }
     ) {
         Column {

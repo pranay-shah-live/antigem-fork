@@ -582,8 +582,13 @@ object AgyVoiceCall {
     // ------------------------------------------------------------------------------------------------ messages
 
     private fun onServerMessage(s: Session, m: VoiceServerMessage) {
+        val audio = m.voice_audio
+        val speech = m.user_speech
+        val transcript = m.voice_transcript
+        val status = m.status
+        val event = m.event
         when {
-            m.voice_audio != null -> {
+            audio != null -> {
                 s.voiceStarted = true
                 val muted = s.bridgeMode && SystemClock.elapsedRealtime() > bridgeAudioOpenUntilMs
                 if (muted) {
@@ -597,25 +602,25 @@ object AgyVoiceCall {
                         cleoAudioMuted = false
                         note(s, "Cleo audio resumed (bridge mode, gate open)")
                     }
-                    s.player.enqueueVoice24k(m.voice_audio.toByteArray())
+                    s.player.enqueueVoice24k(audio.toByteArray())
                 }
             }
             m.clear_audio != null -> {
                 if (_state.value.agentSpeaking) note(s, L.voice.agyVoiceCall.theVoiceStoppedYouTalkedOver)
                 s.player.clear()
             }
-            m.user_speech != null -> {
-                if (!m.user_speech.interim && m.user_speech.text.isNotBlank()) note(s, L.voice.agyVoiceCall.heardYouTrim(m.user_speech.text.trim().take(80)))
-                onUserSpeech(m.user_speech)
+            speech != null -> {
+                if (!speech.interim && speech.text.isNotBlank()) note(s, L.voice.agyVoiceCall.heardYouTrim(speech.text.trim().take(80)))
+                onUserSpeech(speech)
             }
-            m.voice_transcript != null -> {
+            transcript != null -> {
                 if (SystemClock.elapsedRealtime() - s.lastAgentChunkAt > 1500) note(s, L.voice.agyVoiceCall.theVoiceAnswers)
-                onVoiceTranscript(s, m.voice_transcript)
+                onVoiceTranscript(s, transcript)
             }
-            m.status != null -> onStatus(s, m.status)
-            m.event != null -> {
-                val attrs = m.event.attributes.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" }
-                note(s, "Event ${m.event.event_name}${if (attrs.isNotEmpty()) " ($attrs)" else ""}")
+            status != null -> onStatus(s, status)
+            event != null -> {
+                val attrs = event.attributes.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" }
+                note(s, "Event ${event.event_name}${if (attrs.isNotEmpty()) " ($attrs)" else ""}")
             }
         }
     }
@@ -672,16 +677,20 @@ object AgyVoiceCall {
     }
 
     /** A short name of a hub message, for the failure details. */
-    private fun frameKind(m: VoiceServerMessage): String = when {
-        m.voice_audio != null -> "voice audio"
-        m.clear_audio != null -> "stop audio"
-        m.user_speech != null -> "your words"
-        m.voice_transcript != null -> "voice words"
-        m.status != null -> "status ${m.status.state.name.lowercase()}" +
-            (m.status.failure_reason.takeIf { it.value != 0 }?.let { " (${it.name.lowercase()})" } ?: "") +
-            (m.status.message.takeIf { it.isNotBlank() }?.let { ": ${it.take(120)}" } ?: "")
-        m.event != null -> "event ${m.event.event_name}"
-        else -> "other"
+    private fun frameKind(m: VoiceServerMessage): String {
+        val status = m.status
+        val event = m.event
+        return when {
+            m.voice_audio != null -> "voice audio"
+            m.clear_audio != null -> "stop audio"
+            m.user_speech != null -> "your words"
+            m.voice_transcript != null -> "voice words"
+            status != null -> "status ${status.state.name.lowercase()}" +
+                (status.failure_reason.takeIf { it.value != 0 }?.let { " (${it.name.lowercase()})" } ?: "") +
+                (status.message.takeIf { it.isNotBlank() }?.let { ": ${it.take(120)}" } ?: "")
+            event != null -> "event ${event.event_name}"
+            else -> "other"
+        }
     }
 
     private fun failureText(reason: FailureReason, message: String): String {

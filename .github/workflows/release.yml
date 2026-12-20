@@ -17,6 +17,10 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  ALPHA_APP_ID: antigem.ai
+  ALPHA_APP_NAME: Alpha
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
@@ -51,9 +55,8 @@ jobs:
         with:
           cache: true
 
-      # The release is the newer of version.json's stable release and its beta (scripts/release_version.py, the same
-      # rule as the Gradle build, which also checks the file). A beta is published as a pre-release that is not
-      # "Latest", so the repo's latest release (and the links to it) stay on the stable version.
+      # Gradle and release_version.py both select the highest version_code.
+      # Only stable releases can replace GitHub's Latest release.
       - name: Parse version.json
         id: version
         run: |
@@ -66,21 +69,33 @@ jobs:
           fi
           CHANNEL=$(python3 scripts/release_version.py channel)
           CHANGELOG=$(python3 scripts/release_version.py changelog)
-          if [ "$CHANNEL" = "beta" ]; then
+          if [ "$CHANNEL" = "alpha" ]; then
+            echo "app_id=$ALPHA_APP_ID" >> "$GITHUB_OUTPUT"
+            echo "app_name=$ALPHA_APP_NAME" >> "$GITHUB_OUTPUT"
+            CHANGELOG="> **Alpha is for testing only.** For everyday use, [download the latest stable AntiGem release](https://github.com/${GITHUB_REPOSITORY}/releases/latest).
+          >
+          > This preview can crash or lose data. It installs alongside AntiGem as **$ALPHA_APP_NAME** with a different package ID (\`$ALPHA_APP_ID\`). It keeps separate app data and receives only alpha updates.
+
+          $CHANGELOG"
+          elif [ "$CHANNEL" = "beta" ]; then
             CHANGELOG="Beta for testing: it installs over the stable app and keeps your data. Going back to the stable version means waiting for the next stable release (or uninstalling).
 
-          ${CHANGELOG}"
-            echo "prerelease=true" >> $GITHUB_OUTPUT
-            echo "make_latest=false" >> $GITHUB_OUTPUT
-          else
-            echo "prerelease=false" >> $GITHUB_OUTPUT
-            echo "make_latest=true" >> $GITHUB_OUTPUT
+          $CHANGELOG"
           fi
-          echo "tag=v${VERSION_NAME}" >> $GITHUB_OUTPUT
-          echo "name=v${VERSION_NAME}" >> $GITHUB_OUTPUT
-          echo "changelog<<EOF" >> $GITHUB_OUTPUT
-          echo "$CHANGELOG" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          {
+            if [ "$CHANNEL" = "stable" ]; then
+              echo "prerelease=false"
+              echo "make_latest=true"
+            else
+              echo "prerelease=true"
+              echo "make_latest=false"
+            fi
+            echo "tag=v$VERSION_NAME"
+            echo "name=v$VERSION_NAME"
+            echo "changelog<<EOF"
+            echo "$CHANGELOG"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Restore Keystore from Secret
         env:
@@ -95,14 +110,24 @@ jobs:
             exit 1
           fi
 
-      - name: Build Release APKs
+      - name: Build release APKs and save their R8 mappings
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          APP_ID: ${{ steps.version.outputs.app_id }}
+          APP_NAME: ${{ steps.version.outputs.app_name }}
         run: |
           chmod +x gradlew scripts/build_all_apks.sh
-          ./scripts/build_all_apks.sh --release
+          identity=()
+          if [[ -n "$APP_ID" ]]; then identity+=(--app-id "$APP_ID"); fi
+          if [[ -n "$APP_NAME" ]]; then identity+=(--app-name "$APP_NAME"); fi
 
       # R8 mapping of the arm64 APK, to decode its crash stack traces (retrace).
       - name: Save arm64 R8 mapping
         run: zip -j "output/AntiGem-Fork-${{ steps.version.outputs.tag }}-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+
+      - name: Remove Keystore
+        if: always()
+        run: rm -f app/release.jks
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2

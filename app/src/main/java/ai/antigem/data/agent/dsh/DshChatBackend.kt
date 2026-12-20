@@ -108,6 +108,8 @@ class DshChatBackend(
     override val conversationError: StateFlow<String?> = _conversationError.asStateFlow()
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     private val _isLoadingConversation = MutableStateFlow(false)
     override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
 
@@ -233,13 +235,27 @@ class DshChatBackend(
     private class Queued(val id: String, val text: String, val attachments: List<ChatAttachment>)
 
     /** Whether the chat [id] has older turns than the ones loaded. */
-    override fun hasOlderHistory(id: String): Boolean = id in olderNotLoaded
+    override fun hasOlderHistory(id: String): Boolean {
+        val open = _olderPage.value
+        return if (open.chatId == id) open.beforeSeq != null else id in olderNotLoaded
+    }
 
-    private val _hasOlder = MutableStateFlow(false)
-    /** The chat on screen has older turns than the ones loaded ([loadOlderHistory] reads them). */
-    val hasOlder: StateFlow<Boolean> = _hasOlder.asStateFlow()
-    private val _loadingOlder = MutableStateFlow(false)
-    val isLoadingOlder: StateFlow<Boolean> = _loadingOlder.asStateFlow()
+    /** One observable boundary per open transcript. A page can advance without
+     * adding any visible messages, or finish history without changing the list. */
+    internal data class OlderPage(
+        val chatId: String? = null,
+        val beforeSeq: Long? = null,
+        val loading: Boolean = false,
+        val failures: Int = 0
+    )
+    private val _olderPage = MutableStateFlow(OlderPage())
+    internal val olderPage: StateFlow<OlderPage> = _olderPage.asStateFlow()
+
+    private fun publishBoundary(id: String) {
+        val before = transcript.firstSeq.takeIf { transcript.hasOlder }
+        if (before != null) olderNotLoaded.add(id) else olderNotLoaded.remove(id)
+        _olderPage.value = OlderPage(id, before)
+    }
 
     init {
         settings.onProvidersChanged = { backendScope.launch { refreshModelsNow(start = false) } }
@@ -673,14 +689,14 @@ class DshChatBackend(
         if (current == null || current.observedAt <= observedAt) sessionModels[id] = SessionModel(selection, observedAt)
     }
 
-    override fun startNewChat() {
-        val id = "session-" + UUID.randomUUID()
-        _selectedModelId.value = defaultModelId()
+    override fun startNewChat(draft: Conversation?) {
+        val id = draft?.id ?: "session-" + UUID.randomUUID()
+        _selectedModelId.value = draft?.modelId?.takeIf { it.isNotBlank() } ?: defaultModelId()
         _effort.value = prefs.effort.value
         syncEfforts()
         // The worker resets the transcript later. Never publish the new id with the old messages.
         _messages.value = emptyList()
-        store.currentConversation.value = Conversation(
+        store.currentConversation.value = draft ?: Conversation(
             id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
             workspaceUri = defaultWorkspaceUri(), agent = AgentKind.DSH
         )
@@ -727,41 +743,45 @@ class DshChatBackend(
         backendScope.launch(worker) {
             if (wantedId != id) return@launch
             switchTo(id)
+            val opened = transcript
             sessionModels[id]?.selection?.let(::showModelSelection)
             if (synchronized(known) { id in known } || localConversations[id] == null) {
                 loadingHistory = true
                 try {
                     load(id)
                 } finally {
-                    loadingHistory = false
+                    if (transcript === opened) loadingHistory = false
                 }
             }
+            if (wantedId != id || transcript !== opened) return@launch
             emitNow()
-            if (wantedId == id) _isLoadingConversation.value = false
+            publishBoundary(id)
+            _isLoadingConversation.value = false
         }
         ensureStarted()
     }
 
     /** Reads the newest turns of the chat on screen (on [worker]). */
     private suspend fun load(id: String) {
+        val opened = transcript
         val requestedAt = System.nanoTime()
         val page = client.transcript(id, tail = TAIL_TURNS, maxBytes = PAGE_BYTES, previews = toolPreviews).getOrElse { e ->
             // a chat that was never written in (opened from a link right after it was made) has no log yet
-            if (attachedId == id && e.message?.contains("does not exist") != true) _conversationError.value = L.agent.dshChatBackend.couldNotLoadThisChatMessage(e.message)
+            if (transcript === opened && wantedId == id && e.message?.contains("does not exist") != true) {
+                _conversationError.value = L.agent.dshChatBackend.couldNotLoadThisChatMessage(e.message)
+            }
             return
         }
-        if (attachedId != id || wantedId != id) return
+        if (transcript !== opened || wantedId != id) return
         // A chat opened directly can reach its transcript before the sidebar has loaded its saved selection.
         if (id !in sessionModels && lastServerList.none { it.id == id }) {
             val saved = client.sessions().getOrNull()?.find { it.id == id }?.modelSelection()
-            if (attachedId != id || wantedId != id) return
+            if (transcript !== opened || wantedId != id) return
             if (saved != null) rememberSessionModel(id, saved, requestedAt)
         }
         synchronized(known) { known.add(id) }
         transcript.loadHistory(page, active = id in running)
         ai.antigem.ui.chat.ChatPerf.mark("history applied", "has_more=${page.has_more}", id)
-        if (page.has_more) olderNotLoaded.add(id) else olderNotLoaded.remove(id)
-        _hasOlder.value = page.has_more
         val cached = sessionModels[id]
         val selection = if (cached != null && cached.observedAt > requestedAt) cached.selection
             else transcript.modelSelection(cached?.selection)
@@ -771,6 +791,7 @@ class DshChatBackend(
         }
         refreshFacts()
         emitNow()
+        if (!loadingHistory) publishBoundary(id)
     }
 
     private fun showModelSelection(selection: DshTranscript.ModelSelection) {
@@ -800,58 +821,66 @@ class DshChatBackend(
     }
 
     override fun trimToNewest() {
-        val id = attachedId ?: return
-        if (_loadingOlder.value || transcript.isTurnActive || _messages.value.size <= TRIM_MESSAGES) return
-        _loadingOlder.value = true
+        val id = wantedId ?: return
         backendScope.launch(worker) {
+            val boundary = _olderPage.value
+            if (attachedId != id || wantedId != id || loadingHistory || boundary.loading ||
+                transcript.isTurnActive || _messages.value.size <= TRIM_MESSAGES) return@launch
+            val request = boundary.copy(loading = true)
+            _olderPage.value = request
             try {
                 val page = client.transcript(id, tail = TAIL_TURNS, maxBytes = PAGE_BYTES, previews = toolPreviews).getOrNull() ?: return@launch
-                if (attachedId != id || transcript.isTurnActive) return@launch
+                if (_olderPage.value !== request || wantedId != id || transcript.isTurnActive) return@launch
                 // a fresh transcript with the newest page only (made on this thread: no update sees it half made)
                 transcript = DshTranscript(id).also { it.loadHistory(page, active = id in running) }
-                if (page.has_more) olderNotLoaded.add(id) else olderNotLoaded.remove(id)
-                _hasOlder.value = page.has_more
                 emitNow()
+                publishBoundary(id)
             } finally {
-                _loadingOlder.value = false
+                if (_olderPage.value === request) _olderPage.value = boundary
             }
         }
     }
 
     /** Older turns of the chat on screen (one page before the oldest loaded); false when there are none. */
     fun loadOlderHistory(onDone: (Boolean) -> Unit = {}) {
-        if (_loadingOlder.value) return
-        _loadingOlder.value = true
+        val boundary = _olderPage.value
+        val id = boundary.chatId ?: return
+        val before = boundary.beforeSeq ?: return
+        if (boundary.loading || wantedId != id) return
         backendScope.launch(worker) {
+            // A fling, a retry and a trim may all be queued before the worker runs.
+            // Only one can claim this exact boundary, including across A -> B -> A.
+            if (_olderPage.value !== boundary || attachedId != id || wantedId != id || loadingHistory) return@launch
+            val request = boundary.copy(loading = true)
+            _olderPage.value = request
+            var loaded = false
             try {
-                val id = attachedId ?: return@launch
-                if (!transcript.hasOlder || transcript.firstSeq < 0) {
-                    withContext(Dispatchers.Main) { onDone(false) }
-                    return@launch
+                val page = client.transcript(id, tail = TAIL_TURNS, beforeSeq = before,
+                    maxBytes = PAGE_BYTES, previews = toolPreviews).getOrNull()
+                if (_olderPage.value !== request || wantedId != id) return@launch
+                if (page != null && transcript.prepend(page)) {
+                    emitNow()
+                    publishBoundary(id)
+                    loaded = true
                 }
-                val page = client.transcript(id, tail = TAIL_TURNS, beforeSeq = transcript.firstSeq, maxBytes = PAGE_BYTES, previews = toolPreviews).getOrNull()
-                if (page == null || attachedId != id) {
-                    withContext(Dispatchers.Main) { onDone(false) }
-                    return@launch
-                }
-                transcript.loadHistory(page, active = id in running, older = true)
-                if (page.has_more) olderNotLoaded.add(id) else olderNotLoaded.remove(id)
-                _hasOlder.value = page.has_more
-                emitNow()
-                withContext(Dispatchers.Main) { onDone(true) }
             } finally {
-                _loadingOlder.value = false
+                if (_olderPage.value === request) {
+                    _olderPage.value = boundary.copy(failures = boundary.failures + 1)
+                }
             }
+            withContext(Dispatchers.Main) { onDone(loaded) }
         }
     }
 
     /** Events the chat on screen may have missed (the stream was down, the app was in the background). On [worker]. */
     private suspend fun catchUp(id: String) {
-        val after = transcript.lastSeq
+        if (wantedId != id || loadingHistory) return
+        val current = transcript
+        val after = current.lastSeq
         if (after < 0) { load(id); return }
         val page = client.transcript(id, afterSeq = after).getOrNull() ?: return
-        if (attachedId != id) return
-        transcript.loadHistory(page, active = id in running)
+        if (attachedId != id || transcript !== current || wantedId != id) return
+        current.catchUp(page, active = id in running)
         refreshFacts()
         emitNow()
     }
@@ -860,8 +889,10 @@ class DshChatBackend(
     private fun switchTo(id: String?) {
         if (attachedId == id && id != null) return
         transcript = DshTranscript(id.orEmpty())
+        _queueTurn.value = null
         attachedId = id
-        _hasOlder.value = false
+        loadingHistory = false
+        _olderPage.value = OlderPage(id)
     }
 
     override fun sendMessage(content: String) {
@@ -887,6 +918,11 @@ class DshChatBackend(
         _conversationError.value = null
         if (command == null) _isStreaming.value = true
         backendScope.launch(worker) {
+            if (delivery?.immediate == true && (attachedId != conv.id ||
+                    store.currentConversation.value?.id != conv.id || delivery.result.isCompleted)) {
+                delivery.rejected()
+                return@launch
+            }
             if (attachedId != conv.id) switchTo(conv.id)
             // a message while the chat replies waits in dsh's own queue (a command goes at once: dsh runs it beside)
             if (command == null && transcript.isTurnActive) {
@@ -949,7 +985,18 @@ class DshChatBackend(
             publishConversations()
         }
         // project checkpoint (when on): the files right before dsh gets the message
-        val checkpoint = if (command == null) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.DSH, id, conv.workspaceUri, clientId, text) else null
+        val checkpoint = if (command == null) ai.antigem.data.checkpoint.ProjectCheckpoints.beforePrompt(
+            AgentKind.DSH, id, conv.workspaceUri, clientId, text, delivery?.immediate == true
+        ) else null
+        if (delivery?.immediate == true && (delivery.result.isCompleted || attachedId != id ||
+                store.currentConversation.value?.id != id || transcript.activeTurnSeq != null)) {
+            if (attachedId == id) {
+                transcript.removeLocalPrompt(clientId)
+                emitNow()
+            }
+            delivery.rejected()
+            return
+        }
         val compacting = isCompact(command) && attachedId == id
         if (compacting) {
             transcript.compactPending = true
@@ -988,7 +1035,7 @@ class DshChatBackend(
             else -> res.str("messageId")?.let { messageId ->
                 transcript.bindLocalPrompt(clientId, messageId)
                 if (checkpoint != null) backendScope.launch {
-                    ai.antigem.data.checkpoint.ProjectCheckpoints.bind(conv.workspaceUri, checkpoint, messageId)
+                    checkpoint.await()?.let { ai.antigem.data.checkpoint.ProjectCheckpoints.bind(conv.workspaceUri, it, messageId) }
                 }
             }
         }
@@ -1064,6 +1111,14 @@ class DshChatBackend(
 
     /** Stops a chat's turn and its shell commands, open or not. */
     suspend fun interrupt(sessionId: String): Result<Unit> = client.cancel(sessionId).map { }
+
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
+        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
+            pendingApprovals.value.isNotEmpty() || !queues[turn.chat].isNullOrEmpty()) return@withContext false
+        if (!transcript.isTurnActive) return@withContext true
+        if (transcript.activeTurnSeq?.toString() != turn.id) return@withContext false
+        client.cancelTurn(turn.chat).isSuccess
+    }
 
     override fun stopStreaming() {
         val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.DSH }?.id ?: return
@@ -1620,6 +1675,7 @@ class DshChatBackend(
         _messages.value = ai.antigem.ui.chat.ChatPerf.emit { transcript.toChatMessages(id, awaiting, question) }
         _pendingApprovals.value = approvals
         _isStreaming.value = transcript.isTurnActive
+        _queueTurn.value = transcript.activeTurnSeq?.takeIf { mine.isEmpty() }?.let { QueueTurn(id, it.toString()) }
         publishQueue()
     }
 

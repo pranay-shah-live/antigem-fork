@@ -3,6 +3,7 @@ package ai.antigem.data.local
 import android.content.Context
 import android.system.Os
 import android.util.Log
+import ai.antigem.BuildConfig
 import ai.antigem.data.preferences.AuthPreferences
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.Session
@@ -19,8 +20,10 @@ import java.io.OutputStream
 import ai.antigem.i18n.L
 
 /** PATH for SSH sessions; also finds the tools of AntiGem or Termux when the host is an Android phone. */
-const val UNIVERSAL_SSH_PATH =
-    "export PATH=\"\$HOME/.local/bin:\$HOME/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/data/data/ai.antigem/files/usr/bin:/data/data/com.termux/files/usr/bin:\$PATH\"; "
+val UNIVERSAL_SSH_PATH =
+    "export PATH=\"\$HOME/.local/bin:\$HOME/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" +
+        linkedSetOf(BuildConfig.APPLICATION_ID, "ai.antigem", "com.termux").joinToString(":") { "/data/data/$it/files/usr/bin" } +
+        ":\$PATH\"; "
 
 /**
  * `ls`'s colors in the terminal: its own defaults, except that folders writable by everyone (777, e.g. made over adb)

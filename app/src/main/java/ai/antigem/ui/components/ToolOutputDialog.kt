@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -39,20 +41,26 @@ import ai.antigem.i18n.L
 fun ToolOutputDialog(
     title: String,
     output: String,
+    sourceLanguage: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var wrapLines by remember { mutableStateOf(true) }
     val rows = remember(output) { toolOutputRows(output) }
     val lineCount = remember(output) { countLines(output) }
-    val textColor = ai.antigem.theme.AppColors.onTerminal(ai.antigem.theme.AppColors.editorText)
-    val style = remember(textColor) {
-        TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 16.sp, color = textColor)
+    val textColor = if (sourceLanguage != null) MaterialTheme.colorScheme.onSurface
+        else ai.antigem.theme.AppColors.onTerminal(ai.antigem.theme.AppColors.editorText)
+    val type = ai.antigem.theme.LocalChatType.current
+    val style = remember(textColor, type) {
+        type?.code?.copy(color = textColor) ?: TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 16.sp, color = textColor)
     }
     // without wrapping every row is as wide as the longest one (a monospace font: characters × one character's width)
     val measurer = rememberTextMeasurer()
-    val charWidthPx = remember(style) { measurer.measure("0", style).size.width }
+    val charWidthPx = remember(style, measurer) { measurer.measure("0", style).size.width }
     val longestRow = remember(rows) { rows.maxOfOrNull { it.length } ?: 0 }
+    val listState = rememberLazyListState()
+    val sourceRows = sourceLanguage?.let { rememberReadRows(rows, longestRow, it, listState) }
+    fun rowText(index: Int) = sourceRows?.value?.get(index) ?: AnnotatedString(rows[index])
     val noWrapWidth = with(LocalDensity.current) { (charWidthPx * longestRow).toDp() } + 8.dp
     val horizontalScroll = rememberScrollState()
 
@@ -118,7 +126,8 @@ fun ToolOutputDialog(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = ai.antigem.theme.AppColors.terminalBg,
+                    color = if (sourceLanguage != null) MaterialTheme.colorScheme.surfaceContainer
+                        else ai.antigem.theme.AppColors.terminalBg,
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -126,11 +135,12 @@ fun ToolOutputDialog(
                 ) {
                     if (wrapLines) {
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(12.dp)
                         ) {
-                            items(rows.size) { i -> Text(text = rows[i], style = style) }
+                            items(rows.size) { i -> Text(text = rowText(i), style = style) }
                         }
                     } else {
                         Box(
@@ -140,11 +150,12 @@ fun ToolOutputDialog(
                                 .horizontalScroll(horizontalScroll)
                         ) {
                             LazyColumn(
+                                state = listState,
                                 modifier = Modifier
                                     .width(noWrapWidth)
                                     .fillMaxHeight()
                             ) {
-                                items(rows.size) { i -> Text(text = rows[i], style = style, softWrap = false, maxLines = 1) }
+                                items(rows.size) { i -> Text(text = rowText(i), style = style, softWrap = false, maxLines = 1) }
                             }
                         }
                     }

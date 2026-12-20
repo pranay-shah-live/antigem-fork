@@ -23,6 +23,9 @@ object AppFontScale {
     private const val PREFS = "anti_gem_sync_prefs" // AuthPreferences' synchronous mirror
     const val KEY = "app_font_scale"
 
+    internal fun forMessages(activityScale: Float, appliedAppScale: Float, chatScale: Float): Float =
+        activityScale / appliedAppScale * chatScale
+
     /** The saved app text size (1 = Android's own size). Read before anything is drawn, so no preference flow. */
     fun read(context: Context): Float =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY, 1f).coerceIn(MIN, MAX)

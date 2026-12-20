@@ -90,6 +90,8 @@ object JarvisController {
         private set
     private var attached = false
     val isAttached get() = attached
+    private val _attachment = MutableStateFlow(false)
+    val attachment = _attachment.asStateFlow()
 
     // ---- observable state
     private val _phase = MutableStateFlow(Phase.OFF)
@@ -269,6 +271,7 @@ object JarvisController {
         scope.launch { questionLoop() }
         scope.launch { ChatCompletionMonitor.events.collect { c -> runCatching { onChatDone(c) } } }
         JarvisEvents.start(scope)
+        _attachment.value = true
     }
 
     /** Turns Jarvis on or off (Settings). */
@@ -348,11 +351,10 @@ object JarvisController {
     /** Shows a settings page (a SettingsSection name, e.g. "JARVIS"). */
     fun requestSettings(section: String) {
         panelOpen.value = false
-        if (attached) vm.requestViewMode("CHAT")
         _settingsRequest.value = section
     }
 
-    fun consumeSettingsRequest() { _settingsRequest.value = null }
+    fun consumeSettingsRequest(section: String): Boolean = _settingsRequest.compareAndSet(section, null)
 
     /** 0..1 live level of whatever is making sound right now (microphone while listening, voice while speaking). */
     fun level(): Float = when {

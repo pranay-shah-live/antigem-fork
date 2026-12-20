@@ -209,9 +209,10 @@ object ConversationExportHelper {
                     sb.append("### 🤖 Assistant\n\n")
 
                     // Thinking
-                    if (!msg.thoughtText.isNullOrBlank()) {
+                    val thought = msg.thoughtText
+                    if (!thought.isNullOrBlank()) {
                         sb.append("<details><summary>💭 <i>Thinking Process</i></summary>\n\n")
-                        sb.append(msg.thoughtText.trim()).append("\n\n")
+                        sb.append(thought.trim()).append("\n\n")
                         sb.append("</details>\n\n")
                     }
 
@@ -541,10 +542,11 @@ object ConversationExportHelper {
                     sb.append("        <div class=\"bubble-assistant\">\n")
 
                     // Thinking
-                    if (!msg.thoughtText.isNullOrBlank()) {
+                    val thought = msg.thoughtText
+                    if (!thought.isNullOrBlank()) {
                         sb.append("          <details class=\"thinking-box\">\n")
                         sb.append("            <summary>💭 Model Thinking</summary>\n")
-                        sb.append("            <div class=\"thinking-content\">").append(escapeHtml(msg.thoughtText.trim())).append("</div>\n")
+                        sb.append("            <div class=\"thinking-content\">").append(escapeHtml(thought.trim())).append("</div>\n")
                         sb.append("          </details>\n")
                     }
 

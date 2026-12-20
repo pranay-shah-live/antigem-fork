@@ -187,7 +187,11 @@ fun rememberTerminalDrawerState(): TerminalDrawerState {
  * [area]: "TOP" (just below the status bar, the default), "MIDDLE" or "BOTTOM"; [topInsetPx] = the status bar height.
  */
 private fun swipeBand(state: TerminalDrawerState, area: String, height: Float, topInsetPx: Float): Pair<Float, Float> {
-    val band = minOf(state.exclusionHeightPx, height)
+    return terminalSwipeBand(area, height, topInsetPx, state.exclusionHeightPx)
+}
+
+internal fun terminalSwipeBand(area: String, height: Float, topInsetPx: Float, exclusion: Float): Pair<Float, Float> {
+    val band = minOf(exclusion, height)
     val top = when (area.uppercase()) {
         "MIDDLE" -> (height - band) / 2f
         "BOTTOM" -> height - band

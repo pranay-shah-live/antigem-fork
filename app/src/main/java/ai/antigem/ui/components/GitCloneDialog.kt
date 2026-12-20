@@ -33,10 +33,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.theme.ClaudeTerracotta
-import ai.antigem.theme.GeminiBlue
-import ai.antigem.theme.QuotaGreen
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import ai.antigem.i18n.L
@@ -51,15 +48,45 @@ private fun repoNameOf(url: String): String =
  * Clones a public git repository into the home folder with the bundled `git_clone` script, showing its output
  * like the backup and restore dialogs. On success [onCloned] gets the new project, shortly after the log shows it.
  */
+internal class CloneEditor(initialUrl: String) {
+    var repoUrl by mutableStateOf(initialUrl)
+    var projectName by mutableStateOf("")
+    var started by mutableStateOf(false)
+    val logs = mutableStateListOf<String>()
+    var isRunning by mutableStateOf(false)
+    var exitCode by mutableStateOf<Int?>(null)
+    var durationMs by mutableStateOf(0L)
+    var executionJob by mutableStateOf<kotlinx.coroutines.Job?>(null)
+    var result by mutableStateOf<ProjectItem?>(null)
+}
+
+internal class SettingsClones : androidx.lifecycle.ViewModel() {
+    val editors = mutableStateMapOf<String, CloneEditor>()
+}
+
 @Composable
 fun GitCloneDialog(
     onCloned: (ProjectItem) -> Unit,
     onDismiss: () -> Unit,
     initialUrl: String = ""
 ) {
+    CloneEditorDialog(remember { CloneEditor(initialUrl) }, rememberCoroutineScope(), onCloned, onDismiss)
+}
+
+@Composable
+internal fun CloneEditorDialog(
+    editor: CloneEditor,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onCloned: (ProjectItem) -> Unit,
+    onDismiss: () -> Unit
+) = with(editor) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var repoUrl by remember { mutableStateOf(initialUrl) }
+    val app = context.applicationContext
+    val resultToOpen = result
+    if (resultToOpen != null) LaunchedEffect(resultToOpen) {
+        result = null
+        onCloned(resultToOpen)
+    }
     // Signed in to GitHub (Settings → GitHub): private repositories clone too, and can be picked from a list
     val github by ai.antigem.data.github.GitHubManager.state.collectAsState()
     val githubSignedIn = github.signedIn
@@ -68,13 +95,6 @@ fun GitCloneDialog(
         ai.antigem.data.github.GitHubManager.init(context)
         ai.antigem.data.github.GitHubManager.refreshIfStale()
     }
-    var projectName by remember { mutableStateOf("") }
-    var started by remember { mutableStateOf(false) }
-    val logs = remember { mutableStateListOf<String>() }
-    var isRunning by remember { mutableStateOf(false) }
-    var exitCode by remember { mutableStateOf<Int?>(null) }
-    var durationMs by remember { mutableStateOf(0L) }
-    var executionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val listState = rememberLazyListState()
 
     val trimmedUrl = repoUrl.trim()
@@ -95,6 +115,7 @@ fun GitCloneDialog(
     }
 
     fun startClone() {
+        if (isRunning) return
         executionJob?.cancel()
         started = true
         executionJob = scope.launch {
@@ -113,11 +134,11 @@ fun GitCloneDialog(
                         .cloneRepository(trimmedUrl, projectName.trim(), onLine = sink)
                     code to (System.currentTimeMillis() - startedAt)
                 } else {
-                    val r = LocalEnvironmentManager.executeScriptLive(context = context, scriptName = "git_clone", args = args) { sink(it) }
+                    val r = LocalEnvironmentManager.executeScriptLive(context = app, scriptName = "git_clone", args = args) { sink(it) }
                     r.exitCode to r.durationMs
                 }
             }
-            val (resultExit, resultDuration) = runClone { line ->
+            val (resultExit, resultDuration) = try { runClone { line ->
                 if (line.startsWith(CLONED_PATH_MARKER)) {
                     clonedPath = line.removePrefix(CLONED_PATH_MARKER).trim()
                     return@runClone
@@ -132,13 +153,20 @@ fun GitCloneDialog(
                     logs.add(line)
                 }
             }
-            exitCode = resultExit
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                logs.add(L.settings.connections.cloneFailed)
+                -1 to (System.currentTimeMillis() - startedAt)
+            }
+            if (!isActive) return@launch
+            if (resultExit == 0 && clonedPath.isNullOrBlank()) logs.add(L.settings.connections.cloneMissing)
+            exitCode = if (resultExit == 0 && clonedPath.isNullOrBlank()) -1 else resultExit
             durationMs = resultDuration
             isRunning = false
             val path = clonedPath
-            if (resultExit == 0 && path != null) {
-                delay(800) // let the success line be seen before the chat comes back
-                onCloned(ProjectItem(File(path).name, path))
+            if (exitCode == 0 && !path.isNullOrBlank()) {
+                if (isActive) result = ProjectItem(File(path).name, path)
             }
         }
     }
@@ -181,18 +209,10 @@ fun GitCloneDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         when {
-                            !started -> Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(ClaudeTerracotta.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = ClaudeTerracotta, modifier = Modifier.size(20.dp))
-                            }
-                            isRunning -> Icon(Icons.Default.Terminal, contentDescription = null, tint = GeminiBlue, modifier = Modifier.size(22.dp))
-                            exitCode == 0 -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = QuotaGreen, modifier = Modifier.size(22.dp))
-                            else -> Icon(Icons.Default.Error, contentDescription = null, tint = Color.Red, modifier = Modifier.size(22.dp))
+                            !started -> Icon(Icons.Outlined.CloudDownload, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                            isRunning -> Icon(Icons.Default.Terminal, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            exitCode == 0 -> Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            else -> Icon(Icons.Default.Error, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(22.dp))
                         }
                         Column {
                             Text(
@@ -212,9 +232,9 @@ fun GitCloneDialog(
                                 fontSize = 11.5.sp,
                                 color = when {
                                     !started -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                    isRunning -> GeminiBlue
-                                    exitCode == 0 -> QuotaGreen
-                                    else -> Color.Red
+                                    isRunning -> MaterialTheme.colorScheme.primary
+                                    exitCode == 0 -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.error
                                 }
                             )
                         }
@@ -237,7 +257,7 @@ fun GitCloneDialog(
                         singleLine = true,
                         isError = trimmedUrl.isNotEmpty() && !urlValid,
                         supportingText = if (trimmedUrl.isNotEmpty() && !urlValid) {
-                            { Text(if (githubSignedIn) "Paste an https:// repository URL" else "Paste a public https:// repository URL") }
+                            { Text(if (githubSignedIn) L.settings.connections.cloneHint else L.settings.connections.publicHint) }
                         } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                         shape = RoundedCornerShape(12.dp),
@@ -283,9 +303,9 @@ fun GitCloneDialog(
                             .fillMaxWidth()
                             .height(46.dp),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ClaudeTerracotta)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.CloudDownload, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(L.components.gitClone.clone, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                     }
@@ -308,7 +328,7 @@ fun GitCloneDialog(
                             items(logs) { line ->
                                 val cleanLine = line.replace(Regex("\u001B\\[[;\\d]*m"), "")
                                 val lineColor = when {
-                                    cleanLine.startsWith("❌") || cleanLine.startsWith("fatal:") || cleanLine.startsWith("error:") -> ai.antigem.theme.AppColors.danger
+                                    cleanLine.startsWith("❌") || cleanLine.startsWith("fatal:") || cleanLine.startsWith("error:") -> MaterialTheme.colorScheme.error
                                     cleanLine.startsWith("✅") -> ai.antigem.theme.AppColors.success
                                     cleanLine.startsWith("⚠️") || cleanLine.startsWith("warning:") -> ai.antigem.theme.AppColors.warning
                                     cleanLine.startsWith("=") || cleanLine.startsWith("[") -> ai.antigem.theme.AppColors.info
@@ -340,7 +360,7 @@ fun GitCloneDialog(
                                     logs.add(L.components.gitClone.cloneCancelledByUser)
                                 },
                                 shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ai.antigem.theme.AppColors.danger)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -390,7 +410,7 @@ private fun GitHubRepoPicker(github: ai.antigem.data.github.GitHubManager.State,
                 Text(L.components.gitClone.loadingYourRepositories, fontSize = 12.sp)
             }
             github.reposError != null && github.repos.isEmpty() ->
-                Text(github.reposError, fontSize = 12.sp, color = ai.antigem.theme.AppColors.danger)
+                Text(github.reposError, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             matches.isEmpty() -> Text(if (q.isEmpty()) L.components.gitClone.noRepositories else L.components.gitClone.noRepositoryMatchesQ(q), fontSize = 12.sp)
         }
         if (matches.isNotEmpty()) {

@@ -46,8 +46,8 @@ import kotlinx.coroutines.launch
  * Runs on [AttentionHub]'s thread and only when the feed changes.
  */
 object AgentNotifier {
-    private const val CH_NEEDS = "agent_needs_you"
-    private const val CH_DONE = "agent_finished"
+    internal const val CH_NEEDS = "agent_needs_you"
+    internal const val CH_DONE = "agent_finished"
     private const val NOTIF_ID = 7802
     private const val TAG_NEEDS = "needs:"
     private const val TAG_DONE = "done:"

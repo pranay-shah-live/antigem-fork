@@ -754,7 +754,12 @@ object LocalEnvironmentManager {
         return "${df.format(bytes / Math.pow(1024.0, digitGroups.toDouble()))} ${units[digitGroups]}"
     }
 
+    // A background job may outlive the dialog. Keep the source in process only for an explicit retry.
+    @Volatile internal var retrySource: BootstrapSource? = null
+        private set
+
     fun resetState() {
+        retrySource = null
         _installerState.value = LocalInstallerState.Idle
     }
 
@@ -866,6 +871,7 @@ object LocalEnvironmentManager {
         requestedSource: BootstrapSource = BootstrapSource.Auto
     ): Boolean = withContext(Dispatchers.IO) {
         val source = requestedSource
+        retrySource = source
         val appContext = context.applicationContext
         val prefixDir = getPrefixDir(appContext)
         val binDir = getBinDir(appContext)
@@ -1768,6 +1774,7 @@ object LocalEnvironmentManager {
             authPreferences.setLocalToolsEnabled(true)
             authPreferences.setTerminalToolEnabled(true)
 
+            retrySource = null
             _installerState.value = LocalInstallerState.Success(
                 message = L.local.environmentManager.termuxLinuxEnvironmentVerifiedAnd,
                 prefixPath = prefixDir.absolutePath,
@@ -2711,7 +2718,7 @@ All files created here persist inside the application.
 
         // without the environment there is no home folder to run in (starting the process would throw)
         if (!isTermuxInstalled(context)) {
-            val msg = "❌ Error: the local environment isn't installed. Install it first, then try again."
+            val msg = L.settings.dialog.installTheLocalEnvironmentFirst
             withContext(Dispatchers.Main) { onLogLine(msg) }
             return@withContext LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
         }
@@ -2805,7 +2812,7 @@ All files created here persist inside the application.
 
         // without the environment there is no home folder to run in (starting the process would throw)
         if (!isTermuxInstalled(context)) {
-            val msg = "❌ Error: the local environment isn't installed. Install it first, then try again."
+            val msg = L.settings.dialog.installTheLocalEnvironmentFirst
             withContext(Dispatchers.Main) { onLogLine(msg) }
             return@withContext LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
         }
@@ -2834,7 +2841,7 @@ All files created here persist inside the application.
         val process = try {
             pb.start()
         } catch (e: IOException) {
-            val msg = "❌ Error: could not start the command: ${e.message}"
+            val msg = L.settings.terminal.startFailed(e.message)
             withContext(Dispatchers.Main) { onLogLine(msg) }
             return@withContext LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
         }
@@ -2857,7 +2864,7 @@ All files created here persist inside the application.
                 durationMs = System.currentTimeMillis() - startTime
             )
         } catch (e: Exception) {
-            val msg = "❌ Error executing command: ${e.message}"
+            val msg = L.settings.terminal.executionFailed(e.message)
             withContext(Dispatchers.Main) { onLogLine(msg) }
             LocalCommandResult(1, msg, System.currentTimeMillis() - startTime)
         } finally {
