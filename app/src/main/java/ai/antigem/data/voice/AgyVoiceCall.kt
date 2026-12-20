@@ -145,7 +145,7 @@ object AgyVoiceCall {
     private val lineKeys = AtomicLong(0)
 
     @Volatile private var session: Session? = null
-    private var lastStart: Pair<String, suspend () -> Pair<String, Int>>? = null
+    private var lastStartTriple: Triple<String, Boolean, suspend () -> Pair<String, Int>>? = null
     /** "Try again" keeps the failed attempt's log (its details) above the new attempt's. */
     private var carryLog: List<String> = emptyList()
 
@@ -182,7 +182,7 @@ object AgyVoiceCall {
         val app = context.applicationContext
         AgyVoicePreferences.init(app)
         session?.let { teardown(it) }
-        lastStart = title to prepare
+        lastStartTriple = Triple(title, bridgeMode, prepare)
         val voice = AgyVoicePreferences.voice.value
         val language = AgyVoicePreferences.language.value
         val s = Session(app, voice, bridgeMode)
@@ -250,10 +250,10 @@ object AgyVoiceCall {
 
     /** Starts the last call again (after it failed). */
     fun retry(context: Context) {
-        val (title, prepare) = lastStart ?: return
+        val (title, bridgeMode, prepare) = lastStartTriple ?: return
         carryLog = (_state.value.log + L.voice.agyVoiceCall.tryAgain).takeLast(LOG_MAX)
         _state.value = State()
-        start(context, title, prepare)
+        start(context, title, bridgeMode, prepare)
     }
 
     /** Hangs up (or closes the screen of a failed call). */
@@ -585,19 +585,20 @@ object AgyVoiceCall {
         when {
             m.voice_audio != null -> {
                 s.voiceStarted = true
-                if (s.bridgeMode && SystemClock.elapsedRealtime() > bridgeAudioOpenUntilMs) {
+                val muted = s.bridgeMode && SystemClock.elapsedRealtime() > bridgeAudioOpenUntilMs
+                if (muted) {
                     // bridge mode: mute Cleo's audio unless the gate is open for a readback
                     if (!cleoAudioMuted) {
                         cleoAudioMuted = true
                         note(s, "Cleo audio muted (bridge mode, gate closed)")
                     }
-                    return@when
+                } else {
+                    if (cleoAudioMuted) {
+                        cleoAudioMuted = false
+                        note(s, "Cleo audio resumed (bridge mode, gate open)")
+                    }
+                    s.player.enqueueVoice24k(m.voice_audio.toByteArray())
                 }
-                if (cleoAudioMuted) {
-                    cleoAudioMuted = false
-                    note(s, "Cleo audio resumed (bridge mode, gate open)")
-                }
-                s.player.enqueueVoice24k(m.voice_audio.toByteArray())
             }
             m.clear_audio != null -> {
                 if (_state.value.agentSpeaking) note(s, L.voice.agyVoiceCall.theVoiceStoppedYouTalkedOver)

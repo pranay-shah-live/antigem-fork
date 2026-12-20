@@ -778,7 +778,9 @@ fun ChatScreen(
         val title = currentConv?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: L.chat.screen.voiceChat
         if (isAgyChat) {
             ai.antigem.data.voice.AgyVoiceCall.start(context, title) { viewModel.agyBackend.prepareVoiceCall() }
-        } else if (currentConv != null) {
+        } else {
+            val conv = currentConv
+            if (conv == null) return
             // Non-AGY chat: bridge to the harness backend. One reusable AGY cascade holds the voice WebSocket.
             val backend = when {
                 isCodexChat -> viewModel.codexBackend
@@ -791,7 +793,7 @@ fun ChatScreen(
                 viewModel.agyBackend.prepareShadowVoiceCall()
             }
             ai.antigem.data.voice.DirectTaskBridge.attach(
-                currentConv.agent, currentConv.id, currentConv.workspaceUri, backend
+                conv.agent, conv.id, conv.workspaceUri, backend
             )
         }
     }

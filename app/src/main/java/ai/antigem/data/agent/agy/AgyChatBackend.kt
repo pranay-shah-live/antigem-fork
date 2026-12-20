@@ -1501,12 +1501,13 @@ class AgyChatBackend(
 
         // Reuse an existing cascade if we have one stored.
         val existing = ai.antigem.data.voice.AgyVoicePreferences.voiceBridgeCascadeId()
-        if (existing.isNotBlank()) {
-            knownDaemonCascadeIds.add(existing)
+        if (!existing.isNullOrBlank()) {
+            val cascadeId = existing
+            knownDaemonCascadeIds.add(cascadeId)
             val ws = ai.antigem.data.remote.HostFileUri.of("")
-            agyHubClient.startCascade(cascadeId = existing, modelEnum = modelEnum, workspaceUri = ws, hubUrl = hub)
+            agyHubClient.startCascade(cascadeId = cascadeId, modelEnum = modelEnum, workspaceUri = ws, hubUrl = hub)
                 .exceptionOrNull()?.let { if (!isAlreadyOnHub(it.message)) throw it }
-            return existing to modelNumber
+            return cascadeId to modelNumber
         }
 
         // Create a new reusable cascade for voice calls.
