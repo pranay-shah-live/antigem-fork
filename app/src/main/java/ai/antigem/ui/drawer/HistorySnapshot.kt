@@ -71,7 +71,6 @@ internal class HistoryCatalog private constructor(
             val all = if (input.jarvis.isEmpty()) input.conversations else input.conversations + input.jarvis
             val byId = all.associateBy { it.id }
             val folders = HistoryFolders(all)
-            val crossHarnessParents = ai.antigem.data.agent.CrossHarnessLinks.parentByChild.value
             val archived = buildSet {
                 for (chat in byId.values) {
                     var current = chat
@@ -81,7 +80,7 @@ internal class HistoryCatalog private constructor(
                             add(chat.id)
                             break
                         }
-                        val parent = ai.antigem.data.agent.CrossHarnessLinks.effectiveParentId(current, crossHarnessParents) ?: break
+                        val parent = current.parentConversationId ?: break
                         if (parent == current.id) break
                         current = byId[parent] ?: break
                     }

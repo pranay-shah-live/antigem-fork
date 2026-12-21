@@ -48,6 +48,15 @@ MARKER_FILES = {
     "app/src/main/java/ai/antigem/ui/components/MessageBubble.kt": 1,
 }
 
+# Cross-harness chat nesting: fork-owned CrossHarnessLinks storage + 3 one-line hooks (single-point hydration in
+# ChatViewModel.allConversations, link persistence in JarvisMcp, refresh in AgyChatBackend).
+CROSS_HARNESS_LOCKS = [
+    ("app/src/main/java/ai/antigem/data/agent/CrossHarnessLinks.kt", ("fun hydrate(",)),
+    ("app/src/main/java/ai/antigem/ui/chat/ChatViewModel.kt", ("CrossHarnessLinks.hydrate(", "CrossHarnessLinks.parentByChild")),
+    ("app/src/main/java/ai/antigem/data/jarvis/JarvisMcp.kt", ("CrossHarnessLinks.addLink(",)),
+    ("app/src/main/java/ai/antigem/data/agent/agy/AgyChatBackend.kt", ("CrossHarnessLinks.refresh(",)),
+]
+
 
 def read(root, rel):
     path = os.path.join(root, *rel.split("/"))
@@ -87,6 +96,15 @@ def main():
         have = text.count(MARKER)
         if have < need:
             failures.append(f"{rel}: {have} of {need} '{MARKER}' markers (an upstream import overwrote our unshackle edits)")
+
+    for rel, needles in CROSS_HARNESS_LOCKS:
+        text = read(root, rel)
+        if text is None:
+            failures.append(f"{rel}: file missing (cross-harness nesting lock broken)")
+            continue
+        for needle in needles:
+            if needle not in text:
+                failures.append(f"{rel}: missing '{needle}' (cross-harness nesting lock broken)")
 
     if failures:
         print("Fork locks FAILED:")

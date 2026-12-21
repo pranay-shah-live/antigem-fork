@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.jarvis.JarvisManagers
+import ai.antigem.data.agent.CrossHarnessLinks
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.AgentKind
@@ -1279,12 +1280,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // checks off Main when a provider republishes a large history.
     private val historyScope = viewModelScope + Dispatchers.Default
     /** Every conversation of the enabled agents, Jarvis' own chats included. */
-    val allConversations: StateFlow<List<Conversation>> = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, combine(codexBackend.conversations, localBackend.conversations, dshBackend.conversations, JarvisManagers.managers) { x, l, d, managers -> AgentChats(x, l, d, managers) }, enabledAgents) { agy, claude, openCode, others, enabled ->
+    val allConversations: StateFlow<List<Conversation>> = combine(_conversations, claudeBackend.conversations, openCodeBackend.conversations, combine(codexBackend.conversations, localBackend.conversations, dshBackend.conversations, JarvisManagers.managers) { x, l, d, managers -> AgentChats(x, l, d, managers) }, combine(enabledAgents, CrossHarnessLinks.parentByChild) { e, links -> e to links }) { agy, claude, openCode, others, (enabled, links) ->
         val (codex, local, dsh, managers) = others
         // [FORK-UNSHACKLE] a guest's hidden chat is an implementation detail: it answers in the user's chat and is never listed
         val hiddenGuests = managers.values.mapNotNull { m -> m.guestChatId.takeIf { id -> id.isNotBlank() } }.toSet()
         // a disabled agent's chats stay on disk but are not listed
-        mergeAgentConversations(buildList {
+        val merged = mergeAgentConversations(buildList {
             if (AgentKind.AGY in enabled) add(agy)
             if (AgentKind.CLAUDE in enabled) add(claude)
             if (AgentKind.OPENCODE in enabled) add(openCode)
@@ -1292,6 +1293,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             if (AgentKind.LOCAL in enabled) add(local)
             if (AgentKind.DSH in enabled) add(dsh)
         }).filter { it.id !in hiddenGuests }
+        // Single-point hydration: cross-harness parent links (child -> parent) are projected onto
+        // Conversation.parentConversationId here, once, so every UI consumer (HistoryTree,
+        // ChatHistoryDrawer, ConversationOrder, ClaudeChatControls) sees nested chats without
+        // any drawer-specific fork plumbing.
+        CrossHarnessLinks.hydrate(merged, links)
     }.stateIn(historyScope, SharingStarted.Eagerly, emptyList())
 
     /**

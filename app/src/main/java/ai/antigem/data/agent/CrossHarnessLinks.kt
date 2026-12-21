@@ -40,6 +40,29 @@ object CrossHarnessLinks {
         conv.parentConversationId?.takeIf { it.isNotBlank() && it != conv.id }
             ?: links[conv.id]?.takeIf { it.isNotBlank() && it != conv.id }
 
+
+    /**
+     * Hydrates [Conversation.parentConversationId] from [links] for chats that lack a native parent.
+     * Returns the same list instance when nothing changes to avoid unnecessary recompositions.
+     */
+    fun hydrate(
+        conversations: List<Conversation>,
+        links: Map<String, String> = parentByChild.value
+    ): List<Conversation> {
+        if (links.isEmpty() || conversations.isEmpty()) return conversations
+        var changed = false
+        val out = conversations.map { conv ->
+            val effective = effectiveParentId(conv, links)
+            if (effective != null && effective != conv.parentConversationId) {
+                changed = true
+                conv.copy(parentConversationId = effective)
+            } else {
+                conv
+            }
+        }
+        return if (changed) out else conversations
+    }
+
     /**
      * Refreshes the in-memory link map from `$HOME/.antigem/chat-links.json` over the existing hub connection.
      * Silently keeps the previous map (or empty) if the file does not exist or the hub is unreachable.
