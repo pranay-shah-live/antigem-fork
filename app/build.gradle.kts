@@ -342,6 +342,8 @@ val buildAgyIdeBridge = tasks.register<Exec>("buildAgyIdeBridge") {
   dependsOn(syncBridgeVersion) // the bridge embeds the app's version
   val bridgeSourceDir = layout.projectDirectory.dir("../agy_ide_bridge")
   val rawFile = agyIdeBridgeRaw.get().asFile
+  inputs.file(versionFile) // version.json changes → bridge must rebuild
+  outputs.file(rawFile)
 
   doFirst {
     rawFile.parentFile.mkdirs()
