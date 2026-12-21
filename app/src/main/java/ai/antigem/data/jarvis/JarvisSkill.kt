@@ -256,6 +256,7 @@ You direct only your own tasks: other Jarvis chats' tasks (and those chats thems
         append("No jarvis_mcp tools at all → reply exactly $MCP_MISSING.\n")
         append(NO_WAIT_RULE).append('\n')
         personaLine()?.let { append(it).append('\n') }
+        aboutLine()?.let { append(it).append('\n') }
         ai.antigem.data.context.GlobalContext.jarvisEveryMessage()?.let { append(it).append('\n') }
         append(context)
         val m = JarvisManagers.of(JarvisManagers.VOICE)
@@ -285,6 +286,7 @@ You direct only your own tasks: other Jarvis chats' tasks (and those chats thems
             append(NO_WAIT_RULE).append(" Verify results before you accept them. Keep the mission current. Full guide: this chat's first message, or jarvis_help.\n")
         }
         personaLine()?.let { append(it).append('\n') }
+        aboutLine()?.let { append(it).append('\n') }
         ai.antigem.data.context.GlobalContext.jarvisEveryMessage()?.let { append(it).append('\n') }
         if (context.isNotBlank()) append("<live_context>\n").append(context).append("\n</live_context>\n")
         append(JarvisManagers.brief(key))
@@ -293,21 +295,23 @@ You direct only your own tasks: other Jarvis chats' tasks (and those chats thems
     // ------------------------------------------------------------------ persona and the user's own notes
 
     private fun personaText(): String? = when (JarvisPreferences.persona.value) {
-        "female" -> "You speak as a woman. Use feminine grammatical forms whenever you refer to yourself, in every language that has them " +
-            "(Hindi: \"main kar rahi hoon\", \"main dekh rahi hoon\", \"main samajh gayi\"; Spanish: \"estoy lista\"; French: \"je suis prête\")."
-        "male" -> "You speak as a man. Use masculine grammatical forms whenever you refer to yourself, in every language that has them " +
-            "(Hindi: \"main kar raha hoon\", \"main dekh raha hoon\", \"main samajh gaya\"; Spanish: \"estoy listo\"; French: \"je suis prêt\")."
-        "neutral" -> "Refer to yourself in gender-neutral phrasing wherever the language allows it."
+        "female" -> "You speak as a woman. Match the user's language and use feminine grammatical forms when referring to yourself."
+        "male" -> "You speak as a man. Match the user's language and use masculine grammatical forms when referring to yourself."
+        "neutral" -> "Match the user's language and refer to yourself in gender-neutral phrasing wherever the language allows it."
         else -> null
     }
 
     /** One line for every message, so the persona survives compaction. */
     private fun personaLine(): String? = when (JarvisPreferences.persona.value) {
-        "female" -> "persona: you speak as a woman (feminine forms for yourself, e.g. Hindi \"kar rahi hoon\")"
-        "male" -> "persona: you speak as a man (masculine forms for yourself, e.g. Hindi \"kar raha hoon\")"
-        "neutral" -> "persona: gender-neutral phrasing for yourself"
+        "female" -> "persona: match the user's language; use feminine grammatical forms for yourself"
+        "male" -> "persona: match the user's language; use masculine grammatical forms for yourself"
+        "neutral" -> "persona: match the user's language; use gender-neutral phrasing for yourself"
         else -> null
     }
+
+    private fun aboutLine(): String? = JarvisPreferences.aboutUser.value
+        .trim().replace(Regex("\\s+"), " ").take(300)
+        .takeIf { it.isNotBlank() }?.let { "style: $it" }
 
     /** The persona and the user's notes, as written in Settings → Jarvis. Null when neither is set. */
     fun profileSection(): String? {

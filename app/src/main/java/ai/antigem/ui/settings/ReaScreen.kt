@@ -631,7 +631,8 @@ private fun ManualSetupCard(state: ReaManager.State, cardBg: Color, cardBorder: 
 
 @Composable
 private fun RemoveCard(state: ReaManager.State, busy: Boolean, cardBg: Color, cardBorder: BorderStroke, onConfirm: (String) -> Unit) {
-    val requested = ai.antigem.ui.settings.search.LocalSettingsSearchNav.current?.target?.row == "settings.rea.removeRea2"
+    val targetRow = ai.antigem.ui.settings.search.LocalSettingsSearchNav.current?.target?.row
+    val requested = targetRow == "settings.rea.removeRea2" || targetRow == "settings.rea.deleteContainer"
     if (state.installed.isEmpty()) {
         ai.antigem.ui.settings.search.missingSearchItem(requested && state.ready)
         return
@@ -652,6 +653,7 @@ private fun RemoveCard(state: ReaManager.State, busy: Boolean, cardBg: Color, ca
                 OutlinedButton(enabled = !busy && state.filesReady && (Component.REA in state.installed || Component.LAUNCHER in state.installed), onClick = { onConfirm("uninstall") }) { Text(L.settings.rea.removeRea2) }
                 // the chroot is the phone's runtime, not REA's container: never deleted from here
                 if (!state.chroot) OutlinedButton(
+                    modifier = Modifier.searchableSetting(SettingsSection.REA, L.settings.rea.deleteContainer, keywords = "delete container"),
                     enabled = !busy && state.filesReady && Component.CONTAINER in state.installed,
                     onClick = { onConfirm("remove-container") },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)

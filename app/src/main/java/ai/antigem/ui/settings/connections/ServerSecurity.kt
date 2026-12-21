@@ -224,8 +224,8 @@ internal fun ServerDraft.Security() {
                 ai.antigem.data.security.SecretClipboard.copy(context, L.settings.serversSettings.phoneToolsKey, ai.antigem.data.remote.LocalServerAuth.key(context))
                 Toast.makeText(context, L.settings.connections.copied, Toast.LENGTH_SHORT).show()
             }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_SECURITY, L.common.copy)) { Text(L.common.copy) }
-            OutlinedButton(onClick = { confirmNewPhoneKey = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp)) {
-                Icon(Icons.Outlined.Shuffle, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text(L.settings.serversSettings.newKey, Modifier.searchableSetting(SettingsSection.SERVER_SECURITY, L.settings.serversSettings.newKey), fontSize = 14.sp)
+            OutlinedButton(onClick = { confirmNewPhoneKey = true }, modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.SERVER_SECURITY, L.settings.serversSettings.newKey), shape = RoundedCornerShape(8.dp)) {
+                Icon(Icons.Outlined.Shuffle, null, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text(L.settings.serversSettings.newKey, fontSize = 14.sp)
             }
         }
     }

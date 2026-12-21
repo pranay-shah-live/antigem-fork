@@ -23,10 +23,13 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.clipboard.SafeClipboard
 import ai.antigem.data.websync.WebSyncManager
 import ai.antigem.data.websync.server.WebSyncServer
+import ai.antigem.i18n.L
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.search.searchableSetting
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -73,7 +76,7 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                 val onToggle: (Boolean) -> Unit = { on -> WebSyncManager.setEnabled(context, on) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.toggleRowSemantics(enabled, onToggle)
+                    modifier = Modifier.toggleRowSemantics(enabled, onToggle).searchableSetting(SettingsSection.WEB_SYNC, L.webSync.title)
                 ) {
                     Box(
                         Modifier
@@ -112,7 +115,7 @@ fun WebSyncScreen(cardBg: Color, cardBorder: BorderStroke) {
                             WebSyncManager.setEnabled(context, true)
                             Toast.makeText(context, "Restarting Web Sync server…", Toast.LENGTH_SHORT).show()
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.WEB_SYNC, L.common.restartServer),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp))
