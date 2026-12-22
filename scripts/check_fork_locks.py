@@ -58,6 +58,40 @@ CROSS_HARNESS_LOCKS = [
 ]
 
 
+# Protected fork features beyond package ID, updater, unshackle markers, and cross-harness nesting.
+# Each entry is (feature_name, relative_path, tuple_of_required_substrings).
+FEATURE_LOCKS = [
+    ("web-sync", "app/src/main/java/ai/antigem/data/websync/WebSyncManager.kt", ("fun startIfEnabled",)),
+    ("web-sync", "app/src/main/java/ai/antigem/data/service/AntiGemService.kt", ("WebSyncManager.startIfEnabled", "WebSyncManager.stop()")),
+    ("jev", "app/src/main/java/ai/antigem/data/jev/JevMcp.kt", ("fun call(",)),
+    ("jev", "app/src/main/java/ai/antigem/data/agent/jev/JevOrchestrator.kt", ("class JevOrchestrator",)),
+    ("jev", "app/src/main/java/ai/antigem/data/remote/AndroidLocalBridgeServer.kt", ('path == "/jev"', "JevMcp.call(")),
+    ("jev", "app/src/main/java/ai/antigem/data/agent/agy/AgyChatBackend.kt", ("JevOrchestrator",)),
+    ("jarvis-locked", "app/src/main/java/ai/antigem/data/jarvis/JarvisPreferences.kt", ("val allowAgentWhenLocked",)),
+    ("jarvis-locked", "app/src/main/java/ai/antigem/data/jarvis/JarvisController.kt", ("allowAgentWhenLocked",)),
+    ("jarvis-locked", "app/src/main/java/ai/antigem/data/jarvis/JarvisMcp.kt", ("allowAgentWhenLocked",)),
+    ("jarvis-locked", "app/src/main/java/ai/antigem/ui/jarvis/JarvisDisplaySettings.kt", ("allowAgentWhenLocked",)),
+    ("jarvis-floating", "app/src/main/java/ai/antigem/ui/jarvis/JarvisFloating.kt", ("SOFT_INPUT_ADJUST_RESIZE",)),
+    ("voice-sendtext", "app/src/main/java/ai/antigem/data/voice/AgyVoiceCall.kt", ("fun sendText(", "UserTranscript(")),
+    ("voice-sendtext", "app/src/main/java/ai/antigem/ui/voice/AgyVoiceCallUi.kt", ("AgyVoiceCall.sendText(",)),
+    ("android-auto", "app/src/main/java/ai/antigem/data/automation/AndroidAutomation.kt", ("android_run_steps", "fun maybeWithTree(", "AutomationNotificationListenerService")),
+    ("shizuku-forks", "app/src/main/java/ai/antigem/data/adb/ShizukuShell.kt", ("com.krishna.omnishizuku.permission.API_V23",)),
+    ("ux-restart", "app/src/main/java/ai/antigem/ui/settings/connections/ServerControl.kt", ("LocalServerManager.restartServer(",)),
+    ("ux-markdown-paths", "app/src/main/java/ai/antigem/ui/components/MarkdownContent.kt", ('"file://"',)),
+    ("ux-prompt-search", "app/src/main/java/ai/antigem/data/search/ChatSearchCache.kt", ("fun promptsOf(",)),
+    ("web-sync", "app/src/main/java/ai/antigem/ui/websync/WebSyncScreen.kt", ("fun WebSyncScreen()",)),
+    ("jev", "app/src/main/java/ai/antigem/data/agent/jev/JevEngine.kt", ("object JevEngine {",)),
+    ("jev", "app/src/main/java/ai/antigem/data/agent/jev/JevMcpSeeder.kt", ("object JevMcpSeeder {",)),
+    ("jev", "app/src/main/java/ai/antigem/data/agent/jev/JevResult.kt", ("object JevResult {",)),
+    ("jev", "app/src/main/java/ai/antigem/data/agent/jev/JevToolSchema.kt", ("object JevToolSchema {",)),
+    ("voice-bubble", "app/src/main/java/ai/antigem/ui/voice/AgyVoiceBubble.kt", ("object AgyVoiceBubble",)),
+    ("voice-directtask", "app/src/main/java/ai/antigem/data/voice/DirectTaskBridge.kt", ("object DirectTaskBridge",)),
+    ("voice-prefs", "app/src/main/java/ai/antigem/data/voice/AgyVoicePreferences.kt", ("object AgyVoicePreferences {",)),
+    ("android-auto-listener", "app/src/main/java/ai/antigem/data/automation/AutomationNotificationListenerService.kt", ("class AutomationNotificationListenerService",)),
+    ("ux-sidebar-search", "app/src/main/java/ai/antigem/ui/drawer/ChatHistoryDrawer.kt", ("fun startSearch()",)),
+]
+
+
 def read(root, rel):
     path = os.path.join(root, *rel.split("/"))
     if not os.path.isfile(path):
@@ -106,12 +140,21 @@ def main():
             if needle not in text:
                 failures.append(f"{rel}: missing '{needle}' (cross-harness nesting lock broken)")
 
+    for feature, rel, needles in FEATURE_LOCKS:
+        text = read(root, rel)
+        if text is None:
+            failures.append(f"[{feature}] {rel}: file missing (fork feature lock broken)")
+            continue
+        for needle in needles:
+            if needle not in text:
+                failures.append(f"[{feature}] {rel}: missing '{needle}' (fork feature lock broken)")
+
     if failures:
         print("Fork locks FAILED:")
         for failure in failures:
             print(f"  - {failure}")
         return 1
-    print("Fork locks OK: antigem.ai package ID and fork updater URLs intact.")
+    print("Fork locks OK: package ID, updater URLs, unshackle markers, cross-harness hooks, and fork feature locks intact.")
     return 0
 
 
