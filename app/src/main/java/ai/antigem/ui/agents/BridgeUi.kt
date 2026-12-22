@@ -89,8 +89,8 @@ fun BridgeVersionDialog() {
                 Button(onClick = {
                     BridgeInfo.snooze(b)
                     BridgeInfo.reset()
-                    LocalServerManager.restartServer(context)
-                }) { Text(L.common.restartServer) }
+                    if (remote) RemoteServerManager.updateBridge(context) else LocalServerManager.restartServer(context)
+                }) { Text(if (remote) L.common.updateBridgeOnServer else L.common.restartServer) }
             }
         },
         dismissButton = { TextButton(onClick = { BridgeInfo.snooze(b) }) { Text(L.common.later) } }

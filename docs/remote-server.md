@@ -177,8 +177,8 @@ Everything below is done **as that user** (`su - antigem` or SSH in as `antigem`
 
 ## 3. Get the bridge binary on the server
 
-The bridge (`agy_ide_bridge`) is a single static Go program. The app does **not** contain it and does **not** upload
-it: you build it once and copy it to the server.
+The bridge (`agy_ide_bridge`) is a single static Go program. The app contains linux/amd64 and linux/arm64 builds and can
+upload the matching one when you tap **Update bridge on server**. You can also build it once and copy it to the server.
 
 ### 3.1 Build it (on your PC)
 
@@ -196,15 +196,17 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o agy
 ```
 
 `CGO_ENABLED=0` makes a fully static binary: it runs on any Linux of that CPU, no libraries needed. You can also build
-directly on the server (`go build -o agy_ide_bridge .`) if Go is installed there.
+directly on the server (`go build -o agy_ide_bridge .`) if Go is installed there. The app's Gradle build produces the
+same two assets (`agy_ide_bridge_linux_amd64.xz` and `agy_ide_bridge_linux_arm64.xz`), so an update does not require a
+manual build.
 
 > Do not use the Android/Termux build of the bridge on a server. It is a different binary.
 
 **Version.** The bridge reports the **same version as the app**: it is built from the `version.json` of the source tree
 (the app's Gradle build copies it into `agy_ide_bridge/pkg/buildinfo/` on every build, so nobody has to set it). Build
 the bridge from the **same source version as your app**. On every launch the app reads the bridge's version; if it
-differs, a dialog asks you to update the bridge, and **Settings > Servers** always shows the version of the connected
-bridge ("matches the app" in green).
+differs, the update dialog can replace it with this app's build and restart the server. Otherwise copy the new bridge
+yourself (step 3.2). **Settings > Servers** always shows the version of the connected bridge ("matches the app" in green).
 
 ### 3.2 Copy it to the default location
 
@@ -714,10 +716,13 @@ trust. The tunnel exists only on the server's loopback, never on its public addr
 
 ## 13. Updating
 
-The app never updates anything on the server. You update these yourself:
+When the app is newer than the bridge, the update dialog (or **Settings > Servers > Update bridge on server**) can
+replace the bridge and restart it. It uploads the matching linux/amd64 or linux/arm64 build, verifies its SHA-256,
+backs up the old binary, replaces it atomically, restarts, and restores the backup if the new bridge does not come up.
+The SSH user must be able to write the bridge directory; if not, use the manual copy below.
 
-* **The bridge** (after you update the app or the source): build the new binary (step 3.1), then in the app tap
-  **Stop**, copy it over, **Start**:
+* **The bridge** (manual fallback, or after the app cannot write the path): build the new binary (step 3.1), then in
+  the app tap **Stop**, copy it over, **Start**:
   ```bash
   scp agy_ide_bridge_linux_amd64 antigem@your.server:~/.antigem/agy_ide_bridge.new
   ssh antigem@your.server 'chmod +x ~/.antigem/agy_ide_bridge.new && mv -f ~/.antigem/agy_ide_bridge.new ~/.antigem/agy_ide_bridge'
@@ -761,12 +766,12 @@ If step 4 works but 6 does not, the problem is DNS, the firewall, TLS or the pro
 
 | What the app says | Cause and fix |
 |---|---|
-| *The bridge is not on the server. Copy agy_ide_bridge_linux_… there yourself* | The file is missing at the configured path. Do step 3 (or fix the path in Advanced). |
+| *The bridge is not on the server. Tap Update bridge on server, or copy...* | The file is missing at the configured path. Tap **Update bridge on server**, or do step 3 (or fix the path in Advanced). |
 | *The bridge on the server is not executable* | `chmod +x ~/.antigem/agy_ide_bridge` |
 | *The bridge path on the server is a folder* | The path points to a directory; point it at the file. |
 | Settings > Agents: *agy was not found on the server* | Tap **Install agy**, or run the installer from step 4 on the server. If it is installed elsewhere, set *agy binary on the server*. |
 | Settings > Agents: *The bridge is older than the app (no agy support)* | Update the bridge (step 13). |
-| *Update the IDE bridge* dialog / red version line in Settings > Servers | The bridge version differs from the app's. Rebuild the bridge from this app's source and replace it (step 13). |
+| *Update the IDE bridge* dialog / red version line in Settings > Servers | The bridge version differs from the app's. Tap **Update bridge on server** (it uploads, verifies, backs up, restarts and rolls back if needed), or update manually (step 13). |
 | *The bridge stopped right after it was started* + last log lines | It crashed. Read the lines. Common: port already in use, cannot write the `agy` file, wrong CPU. |
 | *The bridge did not come up on the server in time* | Slow server or hung start; read the log, then Restart. |
 | *The bridge is running on the server but the app cannot reach https://…* | The bridge is fine; the path from the phone is not. Check DNS, firewall, certificate and the proxy (`curl` from your PC). Start does not kill it; Restart does. |

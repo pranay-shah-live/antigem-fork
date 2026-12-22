@@ -255,6 +255,7 @@ internal fun RemoteServerCard(subtle: Color, onShowLog: () -> Unit) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { LocalServerManager.startServer(context, forceRestart = false) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_CONTROL, L.common.start).fillMaxWidth(), shape = RoundedCornerShape(8.dp)) { Text(L.common.start, fontSize = 14.sp) }
                 OutlinedButton(onClick = { LocalServerManager.restartServer(context) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_CONTROL, L.common.restart).fillMaxWidth(), shape = RoundedCornerShape(8.dp)) { Text(L.common.restart, fontSize = 14.sp) }
+                OutlinedButton(onClick = { RemoteServerManager.updateBridge(context) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_CONTROL, L.common.updateBridgeOnServer).fillMaxWidth(), shape = RoundedCornerShape(8.dp)) { Text(L.common.updateBridgeOnServer, fontSize = 14.sp) }
                 OutlinedButton(onClick = { LocalServerManager.stopServer() }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_CONTROL, L.common.stop).fillMaxWidth(), shape = RoundedCornerShape(8.dp)) { Text(L.common.stop, fontSize = 14.sp) }
             }
             Spacer(Modifier.height(8.dp))
