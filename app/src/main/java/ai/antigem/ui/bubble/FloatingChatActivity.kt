@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.provider.Settings
 import ai.antigem.SafeComponentActivity
 import ai.antigem.ui.navigation.*
-import ai.antigem.ui.settings.SettingsSection
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -66,6 +65,7 @@ class FloatingChatActivity : SafeComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ai.antigem.data.local.LocalServerManager.onChatVisible(applicationContext)
         AntiGemService.startForChatScreen(this)
     }
 
@@ -266,7 +266,6 @@ internal fun FloatingChatWindow(
                             IdeScreen(
                                 viewModel = viewModel,
                                 isVisible = visibleMode == AppViewMode.IDE,
-                                onNavigateToChat = { nav.open(AppViewMode.CHAT) },
                                 onExecuteRunCommand = { cmd ->
                                     // Connect with terminal / chat execution
                                 },
@@ -287,8 +286,7 @@ internal fun FloatingChatWindow(
                             if (currentViewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
                                 LocalTerminalContent(
                                     onClose = { if (history.activeMode == AppViewMode.TERMINAL) nav.back(visitId) },
-                                    isVisible = visibleMode == AppViewMode.TERMINAL,
-                                    onOpenSettings = { nav.settings(SettingsSection.TERMINAL) }
+                                    isVisible = visibleMode == AppViewMode.TERMINAL
                                 )
                             }
                         }

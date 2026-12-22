@@ -14,6 +14,13 @@ object PromptExpansion {
     private val TOKEN = Regex("(?<=^|\\s)/(plu:[A-Za-z0-9_-]+(?::[A-Za-z0-9._-]*)?|[A-Za-z0-9][A-Za-z0-9_-]{0,47})(?=\\s|$)")
     private val BLOCK = Regex("<$TAG command=\"([^\"]*)\">[\\s\\S]*?</$TAG>")
 
+    /** The rest is the user's question, including any examples of other slash commands. */
+    internal fun withGuide(text: String, guide: String): String {
+        val start = text.indexOf('/')
+        val end = start + 1 + AntiGemGuide.COMMAND.length
+        return text.substring(0, start) + labeled(text.substring(start, end), guide) + text.substring(end)
+    }
+
     /** Preview only the text portion of a draft. Plugin instructions are resolved only when sending. */
     internal fun commandPreview(template: String, args: String): String =
         if ("\$ARGUMENTS" in template) template.replace("\$ARGUMENTS", args)
@@ -64,6 +71,10 @@ object PromptExpansion {
     /** Where [text] (as the user typed it) has a command that expands: an enabled plugin's `/plu:` or a custom command. For highlighting. */
     fun commandRanges(text: String): List<IntRange> {
         if (!text.contains('/')) return emptyList()
+        if (AntiGemGuide.question(text) != null) {
+            val start = text.indexOf('/')
+            return listOf(start..start + AntiGemGuide.COMMAND.length)
+        }
         return TOKEN.findAll(text).filter { match ->
             val token = match.groupValues[1]
             if (token.startsWith("plu:")) enabledPlugin(token.removePrefix("plu:").substringBefore(':')) != null
@@ -71,23 +82,13 @@ object PromptExpansion {
         }.map { it.range }.toList()
     }
 
-    fun collapse(text: String): String =
-        if (!text.contains("<$TAG ")) text else BLOCK.replace(text) { unescape(it.groupValues[1]) }
-
-    private val ATTACHED_FILES = Regex("<attached-files>[\\s\\S]*?</attached-files>")
+    fun collapse(text: String): String = ai.antigem.data.agent.PromptText.collapse(text)
 
     /**
      * A chat title (or history preview) without the app's hidden blocks. A title made from a prompt (the bridge's
      * first-prompt title, an agent's own title, a cut-off preview) can still carry one, even cut off half-way.
      */
-    fun cleanTitle(title: String): String {
-        if (!title.contains("<$TAG") && !title.contains("<attached-files>")) return title
-        return collapse(title)
-            .replace(ATTACHED_FILES, "")
-            .substringBefore("<$TAG")
-            .substringBefore("<attached-files>")
-            .trim()
-    }
+    fun cleanTitle(title: String): String = ai.antigem.data.agent.PromptText.cleanTitle(title)
 
     private fun block(command: String, body: String) = "<$TAG command=\"${escape(command)}\">\n$body\n</$TAG>"
 
@@ -156,10 +157,15 @@ object PromptExpansion {
     }
 
     /** The `/plu` entry point, the EGM commands (when installed) and the user's custom commands, shown in the normal `/` list. */
-    fun baseSlashItems(): List<SlashCommandItem> =
-        listOf(SlashCommandItem("plu", "/plu:", "Use a custom AntiGem plugin and its skills", "plugin")) +
-            ai.antigem.data.egm.EgmManager.slashItems() + CustomSlashCommands.slashItems()
+    fun baseSlashItems(atStart: Boolean = true): List<SlashCommandItem> = buildList {
+        if (atStart && CustomSlashCommands.find(AntiGemGuide.COMMAND) == null) {
+            add(SlashCommandItem(AntiGemGuide.COMMAND, "/antigem", ai.antigem.i18n.L.chat.appGuide.description,
+                "skill", argumentHint = ai.antigem.i18n.L.chat.appGuide.question, pinned = true))
+        }
+        add(SlashCommandItem("plu", "/plu:", "Use a custom AntiGem plugin and its skills", "plugin"))
+        addAll(ai.antigem.data.egm.EgmManager.slashItems())
+        addAll(CustomSlashCommands.slashItems())
+    }
 
-    private fun escape(value: String) = value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
-    private fun unescape(value: String) = value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+    private fun escape(value: String) = ai.antigem.data.agent.PromptText.escape(value)
 }

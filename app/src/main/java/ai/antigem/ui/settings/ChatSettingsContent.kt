@@ -115,6 +115,7 @@ internal fun ChatSettingsContent(
                         { nav.missingEntity(visit.id) })
                 THEMES -> ThemesPage(vm.themeMode.homeValue(), vm::setThemeMode)
                 APPEARANCE -> AppearancePage(nav::open)
+                CHAT_WALLPAPER -> ChatWallpaperPage()
                 GLASS_MOTION -> GlassMotionPage()
                 CUSTOM_FONTS -> CustomFontsPage(chatFontScale, nav.caller(visit.id) in setOf(TERMINAL, TERMINAL_TEXT))
                 TEXT_SIZE -> TextSizePage(
@@ -123,6 +124,7 @@ internal fun ChatSettingsContent(
                     vm.setAppFontScale(scale)
                     AppFontScale.restart(context)
                 }
+                READ_ALOUD -> ai.antigem.ui.settings.speech.ReadAloudSettings()
                 CHAT_JUMP -> ai.antigem.ui.settings.chat.JumpButtonPage { nav.back() }
                 MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR -> ai.antigem.ui.settings.chat.ChatNavigationPage(
                     section = section,
@@ -136,6 +138,7 @@ internal fun ChatSettingsContent(
                     showMessageStats = vm.showMessageStats.homeValue(),
                     onToggleShowMessageStats = vm::setShowMessageStats
                 )
+                BOTTOM_NAVIGATION -> ai.antigem.ui.settings.chat.BottomNavigationPage(vm.authPreferences)
                 PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION -> ai.antigem.ui.settings.chat.FloatingPillsSubScreen(
                     section = section, open = nav::open,
                     floatingSwitcherOrientation = vm.floatingSwitcherOrientation.homeValue(),
@@ -189,7 +192,7 @@ internal fun ChatSettingsContent(
                 )
                 AGENT_SELECTION, GLOBAL_CONTEXT, AGENT_MEMORY, MEMORY_LIST, AGENT_HISTORY,
                 EGM, EGM_SETUP, EGM_REVIEW, EGM_REPORTS, EGM_INSTRUCTIONS,
-                ANTIGRAVITY, AGY_CLI, AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PRIVACY, AGY_VOICE, AGY_CLOUD,
+                ANTIGRAVITY, AGY_CLI, AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PROVIDER, AGY_PRIVACY, AGY_VOICE, AGY_CLOUD,
                 COMMANDS, AGY_RULES, AGY_PROJECTS, AGY_APPROVAL, LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS,
                 CLAUDE, OPENCODE, CODEX, DSH, CLAUDE_PAGE, OPENCODE_PAGE, CODEX_PAGE, DSH_PAGE ->
                     AgentDestination(vm, visit, nav, agentStatuses)
@@ -212,6 +215,12 @@ internal fun ChatSettingsContent(
                 UTILITIES -> Unit // Empty compatibility ID, excluded by SettingsAvailability.
                 GITHUB, GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS -> GitHubScreen(section, nav::open) { project ->
                     if (nav.visit.id != visit.id || nav.searchOpen) return@GitHubScreen
+                    IdeDaemonManager.setActiveProject(project)
+                    vm.onProjectChanged(project.path)
+                    nav.done()
+                }
+                GITLAB, GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS -> GitLabScreen(section, nav::open) { project ->
+                    if (nav.visit.id != visit.id || nav.searchOpen) return@GitLabScreen
                     IdeDaemonManager.setActiveProject(project)
                     vm.onProjectChanged(project.path)
                     nav.done()
@@ -282,13 +291,13 @@ private fun SettingsDestination(
         LocalToolSetup provides openSetup
     ) {
         when (target) {
-            SERVER_ADDRESSES, SERVER_SSH, SERVER_CONTROL, SERVER_FORWARDS, SERVER_SECURITY, SERVER_PATHS, UBUNTU_SESSION, UBUNTU_STORAGE, UBUNTU_NETWORK, UBUNTU_PACKAGES, UBUNTU_BACKUP, UBUNTU_MAINTENANCE, GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS, APP_RESET, CONNECT_PC, UBUNTU_CHROOT, GITHUB,
+            SERVER_ADDRESSES, SERVER_SSH, SERVER_CONTROL, SERVER_FORWARDS, SERVER_SECURITY, SERVER_PATHS, UBUNTU_SESSION, UBUNTU_STORAGE, UBUNTU_NETWORK, UBUNTU_PACKAGES, UBUNTU_BACKUP, UBUNTU_MAINTENANCE, GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS, GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS, APP_RESET, CONNECT_PC, UBUNTU_CHROOT, GITHUB, GITLAB,
             TERMUX_ONLY, MAIN, AGENTS, CONNECTIONS, DEVICE_TOOLS, EXTENSIONS, AGENT_TOOLS, DATA_RECOVERY, ABOUT_HELP, NOTIFICATIONS,
-            MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR, CHAT_JUMP,
-            PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION,
+            READ_ALOUD, MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR, CHAT_JUMP,
+            BOTTOM_NAVIGATION, PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION,
             LANGUAGE_STORE, LANGUAGE_CREATE,
             HOME_WIDGETS, HOME_LOOK, HOME_CHATS, HOME_MENU, HOME_SCRIPTS, HOME_TERMINAL, HOME_SECURITY,
-            STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS, CHAT_NAVIGATION, THEMES, TEXT_SIZE, GLASS_MOTION, CUSTOM_FONTS, APPEARANCE, FLOATING_PILLS, TERMUX_SUPPORT, TERMUX_API, TERMINAL,
+            STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS, CHAT_NAVIGATION, THEMES, TEXT_SIZE, GLASS_MOTION, CHAT_WALLPAPER, CUSTOM_FONTS, APPEARANCE, FLOATING_PILLS, TERMUX_SUPPORT, TERMUX_API, TERMINAL,
             TERMINAL_TEXT, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
             TERMINAL_CONNECTION, TERMINAL_GESTURES, TERMINAL_LINUX, X11_DESKTOP,
             LANGUAGE, LANGUAGE_TEXTS, PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_EDIT, PET_STORE, REA, REA_GROUPS, ANDROID_DEV, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, ADB_CONNECT, SERVERS, OPENCODE_PAGE,
@@ -303,7 +312,7 @@ private fun SettingsDestination(
             TEAMS_KNOWLEDGE, TEAMS_RULE, TEAMS_CARRY,
             AGENT_SELECTION, GLOBAL_CONTEXT, AGENT_MEMORY, MEMORY_LIST, AGENT_HISTORY,
             EGM, EGM_SETUP, EGM_REVIEW, EGM_REPORTS, EGM_INSTRUCTIONS,
-            LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS, AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PRIVACY,
+            LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS, AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PROVIDER, AGY_PRIVACY,
             AGY_RULES, AGY_PROJECTS, AGY_APPROVAL,
             ANTIGRAVITY, CLAUDE, CODEX, DSH, OPENCODE, AGY_CLI, AGY_VOICE, AGY_CLOUD, HOME_SCREEN,
             WEBVIEW_EXTENSIONS, PLUGIN_REPOSITORIES, PLUGIN_AUTHORS, MCP, AGY_MCP_CATALOG, SKILLS_PLUGINS, AGY_PLUGINS,

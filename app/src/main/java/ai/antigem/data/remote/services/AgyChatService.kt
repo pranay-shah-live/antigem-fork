@@ -1,6 +1,8 @@
 package ai.antigem.data.remote.services
 
 import android.util.Log
+import ai.antigem.data.agent.agy.AgyProvider
+import ai.antigem.i18n.L
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.AgyHubClient.Companion.resolveModelEnum
@@ -79,6 +81,17 @@ class AgyChatService {
         }
     }
 
+    // Also covers direct callers outside the visible chat (e.g. a queued turn or Jarvis).
+    private suspend fun providerError(cloud: Boolean): Exception? {
+        if (AgyProvider.blocked()) return IllegalStateException(L.agyProvider.failed)
+        if (!AgyProvider.enabled()) return null
+        if (cloud) return IllegalStateException(L.agyProvider.cloud)
+        if (!AgyAuthService.instance.matchesProvider(true) || AgyProvider.blocked() || !AgyProvider.enabled()) {
+            return IllegalStateException(L.agyProvider.failed)
+        }
+        return null
+    }
+
     private fun toModelProto(name: String?): Model? {
         if (name.isNullOrBlank()) return null
         return try {
@@ -99,6 +112,7 @@ class AgyChatService {
         /** Start it as an Antigravity cloud chat (Remote Agents) in this cloud project; null = on the hub's machine. */
         cloudProjectId: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
+        providerError(cloudProjectId != null)?.let { return@withContext Result.failure(it) }
         val cid = cascadeId
         val resolvedModelStr = resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
@@ -148,6 +162,7 @@ class AgyChatService {
         // comes first, before any text (plain "/compact" text is just a prompt)
         leadingItems: List<TextOrScopeItem> = emptyList()
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        providerError(cloud)?.let { return@withContext Result.failure(it) }
         val resolvedModelStr = resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
         val promptText = if (text.isNotBlank()) text else if (media.isNotEmpty()) (media.firstOrNull()?.description ?: "Voice note") else ""
@@ -248,6 +263,7 @@ class AgyChatService {
         request: SendUserCascadeMessageRequest,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        providerError(false)?.let { return@withContext Result.failure(it) }
         AgyLanguageService.SendUserCascadeMessage().executeSafely(request).map { }
     }
 
@@ -259,11 +275,12 @@ class AgyChatService {
         hubUrl: String = AuthPreferences.currentHubUrl,
         stepsPage: exa.language_server_pb.Slice? = null,
         disableRehydration: Boolean = false,
-        executorPage: exa.language_server_pb.Slice? = null
+        executorPage: exa.language_server_pb.Slice? = null,
+        subscriberId: String = UUID.randomUUID().toString()
     ): Flow<exa.language_server_pb.StreamAgentStateUpdatesResponse> {
         val req = exa.language_server_pb.StreamAgentStateUpdatesRequest(
             conversation_id = cascadeId,
-            subscriber_id = UUID.randomUUID().toString(),
+            subscriber_id = subscriberId,
             trajectory_verbosity = exa.language_server_pb.ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI,
             initial_steps_page_bounds = stepsPage,
             // The engine reads only the last executor, never historical generator records.
@@ -273,6 +290,9 @@ class AgyChatService {
         )
         return AgyLanguageService.StreamAgentStateUpdates().asFlowSafely(req)
     }
+
+    suspend fun updateAgentStatePage(request: exa.language_server_pb.AgentStatePageUpdateRequest) =
+        AgyLanguageService.RequestAgentStatePageUpdate().executeSafely(request)
 
 
     /**
@@ -287,6 +307,14 @@ class AgyChatService {
             DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId)
         ).map { }
     }
+
+    /** The hub lists tasks for every chat. Keep other chats out of the selected chat's state. */
+    suspend fun listBackgroundTasks(id: String): Result<List<exa.language_server_pb.TaskSnapshot>> =
+        withContext(Dispatchers.IO) {
+            providerError(false)?.let { return@withContext Result.failure(it) }
+            AgyLanguageService.ListBackgroundTasks().executeSafely(exa.language_server_pb.ListBackgroundTasksRequest())
+                .map { response -> response.tasks.mapNotNull { if (it.conversation_id == id) it.task else null } }
+        }
 
     suspend fun cancelCascadeInvocation(
         cascadeId: String,

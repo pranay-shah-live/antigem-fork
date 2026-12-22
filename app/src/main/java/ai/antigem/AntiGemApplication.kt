@@ -6,6 +6,8 @@ import android.content.Context
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.updater.PluginUpdateCheckWorker
 import ai.antigem.data.updater.UpdateCheckWorker
+import androidx.compose.ui.ComposeUiFlags
+import androidx.compose.ui.ExperimentalComposeUiApi
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work.Configuration.Provider {
@@ -74,6 +76,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         @Suppress("DEPRECATION")
         if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) ai.antigem.ui.chat.ChatTails.onAppHidden()
         if (keep < 1f) {
+            ai.antigem.theme.trimThemeCardWallpapers()
             // other chats' newest parts kept in memory (their copies on disk stay)
             ai.antigem.ui.chat.ChatTails.trimMemory()
             ai.antigem.ui.components.CodeBlockCache.trim(keep)
@@ -88,8 +91,11 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         ai.antigem.ui.browser.WebViewDataDir.choose(this)
     }
 
-    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
     override fun onCreate() {
+        // Removing a focused AndroidView can trigger a focus search that recomposes a lazy list
+        // while Compose is still applying changes. https://issuetracker.google.com/issues/469958424
+        ComposeUiFlags.isBypassUnfocusableComposeViewEnabled = false
         // Compose 1.13 smart selection (long-press grows to the whole phone number / address / link) writes the
         // phone's suggested range into the selection unchecked: a reversed range crashed drawing the highlight
         // ("Start(69) or End(34) is out of range"). Off before any Compose code loads; plain select / copy stay.
@@ -115,7 +121,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
-        ai.antigem.data.preferences.AuthPreferences(this)
+        ai.antigem.data.agent.agy.AgyProvider.init(this, ai.antigem.data.preferences.AuthPreferences(this))
         // Load the shared Compose state for Developer options before any screen takes a snapshot.
         ai.antigem.data.debug.DeveloperOptions.init(this)
         // whether replies show their cost (Settings → Appearance), from the prefs file just read
@@ -125,6 +131,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         // the saved appearance, before the first screen draws
         ai.antigem.theme.ThemeManager.init(this)
         ai.antigem.theme.ModernUi.init(this)
+        ai.antigem.theme.ChatWallpaper.init(this)
         // the terminal: the app theme's colors or Termux's own black look (Settings → Terminal)
         ai.antigem.theme.ThemeTerminal.init(this)
         ai.antigem.theme.CustomFonts.init(this)

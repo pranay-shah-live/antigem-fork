@@ -173,8 +173,8 @@ object JarvisController {
 
     /** Backend of the Jarvis chat (Codex). It never changes the user's Codex defaults; Codex's questions are answered empty. */
     val jarvisCodex: ai.antigem.data.agent.codex.CodexChatBackend by lazy {
-        ai.antigem.data.agent.codex.CodexChatBackend(
-            app, scope, ChatSessionStore(), vm.codexPrefs, ai.antigem.data.agent.codex.CodexBridgeClient(),
+        ai.antigem.data.agent.codex.androidCodexBackend(
+            app, scope, ChatSessionStore(), vm.codexPrefs, ai.antigem.data.agent.codex.androidCodexBridgeClient(),
             rememberChoices = false,
             // Jarvis asks through jarvis_ask: Codex's own question would wait in a chat nobody looks at
             skipQuestions = true
@@ -2625,7 +2625,7 @@ object JarvisController {
                 android.content.Intent(app, ai.antigem.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
             val n = androidx.core.app.NotificationCompat.Builder(app, APPROVALS_CHANNEL)
-                .setSmallIcon(ai.antigem.R.drawable.ic_jarvis_mic)
+                .setSmallIcon(ai.antigem.R.drawable.ic_notif_jarvis)
                 .setContentTitle(L.jarvis.controller.jarvisApprovals)
                 .setContentText(text)
                 .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(lines))

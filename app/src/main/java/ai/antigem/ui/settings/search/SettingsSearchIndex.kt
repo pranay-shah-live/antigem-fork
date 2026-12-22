@@ -51,7 +51,7 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
         SettingsSection.TEAMS_FRESH, SettingsSection.TEAMS_NOTIFICATIONS, SettingsSection.TEAMS_KNOWLEDGE,
         SettingsSection.AGY_ACCOUNTS, SettingsSection.AGY_CLOUD,
         SettingsSection.LOCAL_RUNTIME, SettingsSection.LOCAL_MODELS, SettingsSection.EGM_INSTRUCTIONS,
-        SettingsSection.SERVER_ADDRESSES, SettingsSection.SERVER_SSH, SettingsSection.SERVER_CONTROL, SettingsSection.SERVER_FORWARDS, SettingsSection.SERVER_SECURITY, SettingsSection.SERVER_PATHS, SettingsSection.UBUNTU_SESSION, SettingsSection.UBUNTU_STORAGE, SettingsSection.UBUNTU_NETWORK, SettingsSection.UBUNTU_PACKAGES, SettingsSection.UBUNTU_BACKUP, SettingsSection.UBUNTU_MAINTENANCE, SettingsSection.GITHUB_ACCOUNT, SettingsSection.GITHUB_IDENTITY, SettingsSection.GITHUB_REPOS, SettingsSection.STEM_BUNDLE, SettingsSection.AGENT_PICKER, SettingsSection.PILL_OVERVIEW, SettingsSection.LANGUAGE_STORE, SettingsSection.HOME_WIDGETS,
+        SettingsSection.SERVER_ADDRESSES, SettingsSection.SERVER_SSH, SettingsSection.SERVER_CONTROL, SettingsSection.SERVER_FORWARDS, SettingsSection.SERVER_SECURITY, SettingsSection.SERVER_PATHS, SettingsSection.UBUNTU_SESSION, SettingsSection.UBUNTU_STORAGE, SettingsSection.UBUNTU_NETWORK, SettingsSection.UBUNTU_PACKAGES, SettingsSection.UBUNTU_BACKUP, SettingsSection.UBUNTU_MAINTENANCE, SettingsSection.GITHUB_ACCOUNT, SettingsSection.GITHUB_IDENTITY, SettingsSection.GITHUB_REPOS, SettingsSection.GITLAB_ACCOUNT, SettingsSection.GITLAB_IDENTITY, SettingsSection.GITLAB_REPOS, SettingsSection.STEM_BUNDLE, SettingsSection.AGENT_PICKER, SettingsSection.PILL_OVERVIEW, SettingsSection.LANGUAGE_STORE, SettingsSection.HOME_WIDGETS,
         SettingsSection.HOME_LOOK, SettingsSection.HOME_MENU)
     private val pageTitles = entries.filter { it.kind == SettingsIndexEntry.Kind.PAGE && it.page == null }
         .associate { it.section to it.title }
@@ -59,6 +59,18 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
 
     fun byId(id: String): SettingsIndexEntry? {
         items.firstOrNull { it.e.id == id }?.let { return it.e }
+        if (id.startsWith("JARVIS_ENGINE/jarvis.settings.")) {
+            val row = when (id.substringAfter('/')) {
+                "jarvis.settings.languageOptionalEGEnUs", "jarvis.settings.languageCodeEGEnUs" -> "common.language"
+                "jarvis.settings.voiceNameEGEnUs", "jarvis.settings.voiceDefaultAlloy" -> "common.voice"
+                "jarvis.settings.modelDefaultTts1" -> "speech.model"
+                else -> null
+            }
+            if (row != null) return byId("JARVIS_ENGINE/$row")
+        }
+        if (id == "PILL_OVERVIEW/settings.switcherOverviewSettings.openItWith" ||
+            id == "FLOATING_PILLS/settings.switcherOverviewSettings.openItWith")
+            return byId("PILL_OVERVIEW/settings.switcherOverviewSettings.pageOverview")
         if (id == "STEM_RENDERING/settings.stemRendering.guideSyntaxAndLiveExamples") return byId("page:STEM_RENDERING")
         if (id == "APPEARANCE/settings.dialog.livePreview" || id == "APPEARANCE/settings.modern.art")
             return byId("page:APPEARANCE")
@@ -99,6 +111,7 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
             "SERVERS" -> listOf("SERVER_ADDRESSES", "SERVER_SSH", "SERVER_CONTROL", "SERVER_FORWARDS", "SERVER_SECURITY", "SERVER_PATHS", "APP_RESET")
             "UBUNTU_CHROOT" -> listOf("UBUNTU_SESSION", "UBUNTU_STORAGE", "UBUNTU_NETWORK", "UBUNTU_PACKAGES", "UBUNTU_BACKUP", "UBUNTU_MAINTENANCE")
             "GITHUB" -> listOf("GITHUB_ACCOUNT", "GITHUB_IDENTITY", "GITHUB_REPOS")
+            "GITLAB" -> listOf("GITLAB_ACCOUNT", "GITLAB_IDENTITY", "GITLAB_REPOS")
             "CHAT_HEADER" -> listOf("AGENT_PICKER")
             "CHAT_NAVIGATION" -> listOf("MESSAGE_DETAILS", "AGENT_STEPS", "CHAT_LINKS", "CHAT_HEADER", "AGENT_PICKER", "CHAT_SIDEBAR", "CHAT_JUMP")
             "FLOATING_PILLS" -> listOf("PILL_HANDLE", "PILL_PAGES", "PILL_OVERVIEW", "PILL_POSITION")

@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.data.clipboard.SafeClipboard
 import ai.antigem.theme.ChatType
 import ai.antigem.ui.components.feedselect.isInFeedSelection
 import ai.antigem.ui.components.feedselect.rememberFeedText
@@ -61,7 +62,10 @@ import android.net.Uri
 import android.content.Intent
 import java.io.File
 import ai.antigem.data.remote.HubMediaResolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.ClaudeTerracotta
@@ -302,6 +306,7 @@ fun MessageBubble(
 
                 // Token Telemetry and Action Icons (Copy, Retry, Raw Payload, Artifacts)
                 if (!message.isStreaming && message.content.isNotEmpty()) {
+                    val copyReply = rememberAssistantReplyCopy(message.content)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -326,9 +331,7 @@ fun MessageBubble(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
-                                onClick = {
-                                    if (copyText("Copied Response", MemoryBlocks.strip(message.content))) Toast.makeText(context, L.components.messageBubble.copiedResponse, Toast.LENGTH_SHORT).show()
-                                },
+                                onClick = copyReply,
                                 modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
                             ) {
                                 Icon(
@@ -814,6 +817,32 @@ fun UserMessageBubble(
 private val ActionEnter = fadeIn(tween(160)) + expandVertically(tween(160), expandFrom = Alignment.Top)
 private val ActionExit = fadeOut(tween(120)) + shrinkVertically(tween(120), shrinkTowards = Alignment.Top)
 
+// Copy clicks start on the UI thread. The latest reply copy owns the clipboard write.
+private var pendingAssistantCopy: Job? = null
+
+@Composable
+private fun rememberAssistantReplyCopy(content: String, onCopied: () -> Unit = {}): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val copyText = rememberChatCopy()
+    return {
+        pendingAssistantCopy?.cancel()
+        pendingAssistantCopy = scope.launch {
+            val reply = withContext(Dispatchers.Default) {
+                assistantReplyMarkdown(content, SafeClipboard.MAX_CHARS)
+            }
+            val text = reply.text
+            if (text == null) {
+                SafeClipboard.checkSize(context, reply.length)
+                return@launch
+            }
+            if (text.isBlank() || !copyText("Copied Response", text)) return@launch
+            onCopied()
+            Toast.makeText(context, L.components.messageBubble.copiedResponse, Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
 @Composable
 fun AssistantMessageFooter(
     message: ChatMessage,
@@ -830,9 +859,8 @@ fun AssistantMessageFooter(
     modifier: Modifier = Modifier,
     visible: Boolean = true
 ) {
-    val copyText = ai.antigem.ui.components.rememberChatCopy()
-    val context = LocalContext.current
     var copied by remember(message.id) { mutableStateOf(false) }
+    val copyReply = rememberAssistantReplyCopy(message.content) { copied = true }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1_400)
@@ -861,12 +889,7 @@ fun AssistantMessageFooter(
                 )
             }
             IconButton(
-                onClick = {
-                    if (copyText("Copied Response", MemoryBlocks.strip(message.content))) {
-                        copied = true
-                        Toast.makeText(context, L.components.messageBubble.copiedResponse, Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onClick = copyReply,
                 modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
             ) {
                 Icon(
@@ -1147,7 +1170,17 @@ internal fun UserMessageImageItem(
                             }
                         },
                         onError = { _, res ->
-                            android.util.Log.e("ANTI_MEDIA", "AsyncImage: Failed for ${attachment.name}: ${res.throwable.message}")
+                            val sourceKind = when {
+                                coilData.startsWith("data:") -> "data-uri(${coilData.length} chars)"
+                                coilData.startsWith("file://") -> "file(exists=${java.io.File(coilData.removePrefix("file://")).isFile})"
+                                coilData.startsWith("http://") || coilData.startsWith("https://") -> "http"
+                                coilData.startsWith("content://") -> "content"
+                                else -> "other"
+                            }
+                            android.util.Log.e(
+                                "ANTI_MEDIA",
+                                "AsyncImage: Failed for ${attachment.name} [$sourceKind]: ${res.throwable::class.java.simpleName}: ${res.throwable.message}"
+                            )
                             load?.failedOn?.value = coilData
                         }
                     )
@@ -1172,7 +1205,7 @@ private class ImageLoadState {
 @Composable
 private fun ImageFailureWatch(load: ImageLoadState, data: Any?, onFailed: () -> Unit) {
     if (data == null || load.failedOn.value == data) {
-        LaunchedEffect(Unit) { onFailed() }
+        LaunchedEffect(data, load.failedOn.value) { onFailed() }
     }
 }
 
@@ -1386,25 +1419,4 @@ internal fun countContextBlocks(sent: String): Int {
         at = sent.indexOf(tag, at + tag.length)
     }
     return n
-}
-
-internal fun formatCost(cost: Double): String {
-    val decimals = when {
-        !(cost > 0) || cost >= 0.01 -> 2
-        cost >= 0.0001 -> 4
-        else -> (kotlin.math.ceil(-kotlin.math.log10(cost)).toInt() + 1).coerceIn(6, 12)
-    }
-    return "$" + String.format(java.util.Locale.US, "%.${decimals}f", cost)
-}
-
-/**
- * A cost with all its digits, for the reply dropdown: "$0.010135" where the footer says "$0.01". Six decimals (more for
- * a tiny one), the zeros at the end taken off down to two.
- */
-internal fun formatCostFull(cost: Double): String {
-    if (!(cost > 0)) return "$0.00"
-    val decimals = (kotlin.math.ceil(-kotlin.math.log10(cost)).toInt() + 1).coerceIn(6, 12)
-    val text = String.format(java.util.Locale.US, "%.${decimals}f", cost).trimEnd('0')
-    val shown = text.length - text.indexOf('.') - 1
-    return "$" + text + "0".repeat((2 - shown).coerceAtLeast(0))
 }

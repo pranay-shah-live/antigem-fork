@@ -1,8 +1,14 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.AppViewMode
+import ai.antigem.data.agent.agy.AgyProvider
 import ai.antigem.theme.ChatType
 import ai.antigem.theme.EtaSurface
 import ai.antigem.theme.LocalChatScheme
+import ai.antigem.ui.components.BottomBarSidePadding
+import ai.antigem.ui.components.BottomBarVerticalPadding
+import ai.antigem.ui.components.pageImeTarget
+import ai.antigem.ui.components.EmbeddedTabs
 import ai.antigem.ui.components.ChatWindow
 import ai.antigem.ui.components.ChatHeaderBand
 import ai.antigem.ui.components.ChatToast
@@ -42,7 +48,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import ai.antigem.ui.components.LocalRevealBlock
 import ai.antigem.ui.components.RevealBlock
 import ai.antigem.ui.components.LocalWorkContext
@@ -165,11 +170,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import ai.antigem.ui.cloud.cloudProjectsSection
 import ai.antigem.ui.components.hiddenWhileOffscreen
 import ai.antigem.i18n.L
@@ -223,13 +226,13 @@ private const val MESSAGE_PACE_MS = 250L
  * arrives, at most [MESSAGE_PACE_MS] late.
  */
 private fun pacedMessages(
-    source: kotlinx.coroutines.flow.StateFlow<ChatViewModel.ScreenFeed>,
+    source: kotlinx.coroutines.flow.StateFlow<ScreenFeed>,
     slow: () -> Boolean
-): kotlinx.coroutines.flow.Flow<ChatViewModel.ScreenFeed> = kotlinx.coroutines.flow.channelFlow {
-    var sent: ChatViewModel.ScreenFeed? = null
+): kotlinx.coroutines.flow.Flow<ScreenFeed> = kotlinx.coroutines.flow.channelFlow {
+    var sent: ScreenFeed? = null
     var sentAt = 0L
     var timer: kotlinx.coroutines.Job? = null
-    suspend fun pass(list: ChatViewModel.ScreenFeed) {
+    suspend fun pass(list: ScreenFeed) {
         sent = list
         sentAt = android.os.SystemClock.uptimeMillis()
         send(list)
@@ -250,7 +253,7 @@ private fun pacedMessages(
         val list = feed.messages
         val lastList = last?.messages
         // (the loading flag changing passes at once too: it goes with its messages)
-        val urgent = last == null || lastList == null || !slow() || feed.loading != last.loading || list.isEmpty() ||
+        val urgent = last == null || lastList == null || !slow() || feed.chatId != last.chatId || feed.loading != last.loading || list.isEmpty() ||
             lastList.isEmpty() || list.size < lastList.size || list.first().conversationId != lastList.first().conversationId
         val wait = MESSAGE_PACE_MS - (android.os.SystemClock.uptimeMillis() - sentAt)
         if (urgent || wait <= 0) {
@@ -353,10 +356,16 @@ fun ChatScreen(
     var showArtifactsDrawer by rememberSaveable { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(Unit) {
+        val detach = ai.antigem.data.audio.ChatReadAloud.attachHost()
+        onDispose(detach)
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onAppForegrounded()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.agyBackend.onChatHidden()
+                Lifecycle.Event.ON_RESUME -> viewModel.onAppForegrounded()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -452,9 +461,11 @@ fun ChatScreen(
     // cached by the background row builder under the id of the chat we just switched to.
     val handoff by viewModel.dmHandoff.collectAsState()
     val teamDm = handoff?.takeIf { it.owns(currentConv) }
+    val contextSend by viewModel.contextSend.collectAsState()
+    val returnedContextDrafts by viewModel.returnedContextDrafts.collectAsState()
     val messages by remember(screenFeedState) { derivedStateOf(referentialEqualityPolicy()) {
         val chat = currentConv
-        val rows = screenFeedState.value.messages.forConversation(chat?.id)
+        val rows = viewModel.messagesForChat(chat, screenFeedState.value.messages)
         val pending = handoff
         if (chat != null && pending != null && pending.owns(chat)) pending.display(chat.id, rows) else rows
     } }
@@ -479,6 +490,7 @@ fun ChatScreen(
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
     val isServerOnline by viewModel.isServerOnline.collectAsState()
     val isReconnecting by viewModel.isReconnecting.collectAsState()
+    val agyReadFailed by viewModel.agyBackend.readFailed.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
     val conversationError by viewModel.conversationError.collectAsState()
     val activeInstances by viewModel.activeInstances.collectAsState()
@@ -600,20 +612,15 @@ fun ChatScreen(
     val voiceCall by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
     val agyPickedModel by viewModel.agyBackend.selectedModelId.collectAsState()
     val beginVoiceCall: () -> Unit = {
-        val title = currentConv?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: L.chat.screen.voiceChat
+        val title = currentConv?.title?.takeIf { it.isNotBlank() && it != "New Chat" } ?: if (isCodexChat) "Codex voice" else L.chat.screen.voiceChat
         if (isAgyChat) {
             ai.antigem.data.voice.AgyVoiceCall.start(context, title) { viewModel.agyBackend.prepareVoiceCall() }
+        } else if (isCodexChat) {
+            ai.antigem.data.voice.AgyVoiceCall.startCodex(context, title) { codexBackend.prepareVoiceCall() }
         } else {
             val conv = currentConv
             if (conv != null) {
                 // Non-AGY chat: bridge to the harness backend. One reusable AGY cascade holds the voice WebSocket.
-                val backend = when {
-                    isCodexChat -> viewModel.codexBackend
-                    isOpenCodeChat -> viewModel.openCodeBackend
-                    isClaudeChat -> viewModel.claudeBackend
-                    isDshChat -> viewModel.dshBackend
-                    else -> viewModel.localBackend
-                }
                 ai.antigem.data.voice.AgyVoiceCall.start(context, title, bridgeMode = false) {
                     val prepared = viewModel.agyBackend.prepareShadowVoiceCall()
                     viewModel.agyBackend.primeVoiceRelay(prepared.first, conv.agent, conv.id)
@@ -640,6 +647,15 @@ fun ChatScreen(
         ai.antigem.data.voice.AgyVoicePreferences.init(context)
         when {
             voiceCall.active -> ai.antigem.data.voice.AgyVoiceCall.setMinimized(false)
+            isCodexChat -> {
+                if (codexState != ai.antigem.data.agent.codex.CodexState.READY) {
+                    ai.antigem.ui.components.AppToastHelper.showToast(
+                        "Connect Codex to start a voice call (Settings → Codex).", ai.antigem.ui.components.ChatToastType.ERROR
+                    )
+                } else {
+                    callWithMicPermission()
+                }
+            }
             !systemConnectionState.canSend -> ai.antigem.ui.components.AppToastHelper.showToast(
                 L.chat.screen.startTheServerToCallAntigravity, ai.antigem.ui.components.ChatToastType.ERROR
             )
@@ -727,6 +743,9 @@ fun ChatScreen(
     }
 
     val agyAuthInfo by viewModel.agyAuthInfo.collectAsState()
+    val agyProvider by AgyProvider.state.collectAsState()
+    val customAgy = (agyProvider.enabled || agyProvider.pending) && AgyProvider.local()
+    val openAgyProvider: () -> Unit = { navigation.settings(SettingsLaunch(SettingsSection.AGY_PROVIDER)) }
     val isAuthBusy by viewModel.isAuthBusy.collectAsState()
 
     // Per-agent health for the status dot, accounts, new-chat picker and empty chat (only enabled agents)
@@ -783,9 +802,20 @@ fun ChatScreen(
         ai.antigem.data.remote.BridgeInfo.installAgy()
         navigation.settings(SettingsLaunch(SettingsSection.AGY_CLI))
     }
+    val remoteDisconnected = AuthPreferences.isRemoteEndpoint() &&
+        systemConnectionState is ai.antigem.data.remote.SystemConnectionState.Offline && hubStatus.status != "stopped"
+    var reconnectGrace by remember(remoteDisconnected) { mutableStateOf(remoteDisconnected) }
+    LaunchedEffect(remoteDisconnected) {
+        if (remoteDisconnected) {
+            kotlinx.coroutines.delay(15_000)
+            reconnectGrace = false
+        }
+    }
     val agyEntry = if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
         ai.antigem.ui.agents.agyStatusEntry(
             state = systemConnectionState,
+            remoteDisconnected = remoteDisconnected,
+            reconnectGrace = reconnectGrace,
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
             inStartupGrace = isInitialGracePeriod,
@@ -798,7 +828,9 @@ fun ChatScreen(
             },
             onRestartServer = restartLocalServer,
             notInstalled = agyNotInstalled,
-            onInstall = installAgy
+            onInstall = installAgy,
+            customProvider = customAgy,
+            onProvider = openAgyProvider
         )
     } else null
     val claudeEntry = if (ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
@@ -993,6 +1025,7 @@ fun ChatScreen(
             // The first send can keep the conversation ID. Any text already typed for the next turn stays in the box.
             val carry = if (chatChanged) {
                 (carryDraftToNewChat[0] && currentConv?.title == "New Chat") ||
+                    (isCodexChat && codexBackend.otherIdForDraft(conversationKey) == activeConversationKey) ||
                     (teamDm?.nativeId == conversationKey && teamDm.fromComposer && teamDm.originId == activeConversationKey)
             } else {
                 activeDraftKey == "new"
@@ -1029,6 +1062,14 @@ fun ChatScreen(
             }
         }
     }
+    LaunchedEffect(conversationKey, draftKey, activeDraftKey, returnedContextDrafts) {
+        if (draftKey == activeDraftKey && conversationKey == activeConversationKey) {
+            viewModel.takeContextDraft()?.let { unsent ->
+                val draft = inputState.text.toString()
+                inputState.setTextAndPlaceCursorAtEnd(listOf(unsent, draft).filter { it.isNotBlank() }.joinToString("\n"))
+            }
+        }
+    }
     // Keep the open chat's draft in step with the input, after each frame rather than inside the key press
     LaunchedEffect(inputState) {
         snapshotFlow { activeDraftKey to TextFieldValue(inputState.text.toString(), inputState.selection) }
@@ -1049,31 +1090,10 @@ fun ChatScreen(
     }
     // The `/` and `@` popups depend only on the command / mention being typed, so ordinary typing doesn't redraw this screen
     val slashTrigger by remember {
-        derivedStateOf {
-            val text = inputState.text
-            val index = text.lastIndexOf('/')
-            val isCommand = index == 0 || (index > 0 && text[index - 1].isWhitespace())
-            if (isCommand && inputState.selection.collapsed && inputState.selection.end == text.length &&
-                text.subSequence(index, text.length).none { it.isWhitespace() }
-            ) {
-                SlashTrigger(index, text.subSequence(index + 1, text.length).toString(), text.subSequence(0, index).isBlank())
-            } else null
-        }
+        derivedStateOf { slashTrigger(inputState.text, inputState.selection) }
     }
     val mentionTrigger by remember {
-        derivedStateOf {
-            val text = inputState.text
-            // The word being typed at the cursor (not just the end of the text), with nothing selected. Its @ must start
-            // the text or follow a space, so an email address (user@example.com) is no mention.
-            val selection = inputState.selection
-            val cursor = selection.end
-            val index = if (selection.collapsed) text.subSequence(0, cursor).lastIndexOf('@') else -1
-            if (index >= 0 && (index == 0 || text[index - 1].isWhitespace()) &&
-                text.subSequence(index + 1, cursor).none { it.isWhitespace() }
-            ) {
-                MentionTrigger(index, cursor, text.subSequence(index + 1, cursor).toString())
-            } else null
-        }
+        derivedStateOf { mentionTrigger(inputState.text, inputState.selection) }
     }
     var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
@@ -1100,7 +1120,7 @@ fun ChatScreen(
     val terminatedToolDialogState by viewModel.terminatedToolDialog.collectAsState()
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsState()
     val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsState()
-    val isLoadingConversation by remember(screenFeedState) { derivedStateOf { screenFeedState.value.loading } }
+    val isLoadingConversation by remember(screenFeedState) { derivedStateOf { screenFeedState.value.loadingFor(currentConv?.id) } }
     val cachedCommands by ai.antigem.data.remote.SlashCommandsCache.commands.collectAsState()
     val allSlashCommands = if (isAgyChat) ai.antigem.data.remote.SlashCommandsCache.forCurrentWorkspace(cachedCommands)
         else emptyList()
@@ -1186,8 +1206,11 @@ fun ChatScreen(
     // built are merged: only the newest is built. The rows arrive with the messages they were made from (FeedSnapshot),
     // and everything below that compares messages with rows reads that snapshot, so the two never disagree.
     // rows are made only for the newest part of a chat; older ones as the list comes near its top (FeedWindow)
-    val feedWindow = remember(convKey) { FeedWindow.stateFor(convKey) }
-    SideEffect { FeedWindow.current = feedWindow }
+    val feedWindow = remember(viewModel, convKey) { FeedWindow.stateFor(convKey) }
+    DisposableEffect(feedWindow) {
+        FeedWindow.current = feedWindow
+        onDispose { if (FeedWindow.current === feedWindow) FeedWindow.current = null }
+    }
     val rowTopId = feedWindow.topFor(messages)
     // the agent loaded only the newest part of a long chat (its older messages come as the list nears the top)
     val dshPage = if (isDshChat) viewModel.dshBackend.olderPage.collectAsState().value
@@ -1198,41 +1221,34 @@ fun ChatScreen(
     val feedInput = remember(convKey, messages, selectedModelId, modelNameOf, voiceCallItems, rowTopId, olderOnServer) {
         FeedInput(convKey, messages, selectedModelId, modelNameOf, voiceCallItems, rowTopId, olderOnServer)
     }
-    val latestFeedInput by rememberUpdatedState(feedInput)
-    var builtFeed by remember { mutableStateOf<FeedSnapshot?>(null) }
-    LaunchedEffect(Unit) {
-        snapshotFlow { latestFeedInput }
-            .conflate()
-            .collect { input ->
-                val built = withContext(Dispatchers.Default) {
-                    try {
-                        FeedSnapshot.build(input)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.e("ChatScreen", "Could not build the chat's rows", e)
-                        null
-                    }
-                }
-                if (built != null) builtFeed = built
-            }
+    val builtFeed = rememberFeedSnapshot<FeedInput, FeedSnapshot>(feedWindow, messages.isEmpty(), feedInput) { input, _ ->
+        try {
+            FeedSnapshot.build(input)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("ChatScreen", "Could not build the chat's rows", e)
+            null
+        }
     }
     // rows built while this chat had no messages yet (the moment it opened) don't count once its messages are here:
     // the loading view stays until the real rows exist, never an empty list in between
     val builtForThisChat = builtFeed?.takeIf { it.convKey == convKey && (it.messages.isNotEmpty() || messages.isEmpty()) }
     // no rows for this chat yet (it was just opened): when every message is parsed already (coming back to it) they
     // are built right here, so there is never a frame without them; otherwise the loading view shows until they come
-    val instantFeed = remember(feedInput, builtForThisChat == null) {
+    val firstCodexPrompt = isCodexChat && codexBackend.otherIdForDraft(convKey) != null &&
+        messages.singleOrNull()?.let { it.role == MessageRole.USER && it.id.startsWith("local_") } == true
+    val instantFeed = remember(feedInput, builtForThisChat == null, firstCodexPrompt) {
         // (only from this chat's own messages: right after a switch the list can still be the chat left, whose rows
         // would show for a moment under this chat's header)
         if (builtForThisChat == null && (messages.isEmpty() || messages.last().conversationId == convKey) &&
-            ChatFeedCache.allParsed(messages, rowTopId)) FeedSnapshot.build(feedInput) else null
+            (firstCodexPrompt || ChatFeedCache.allParsed(messages, rowTopId))) FeedSnapshot.build(feedInput) else null
     }
     // the rows this chat showed last: kept on screen while newer ones are built (the chat opened with its rows built here,
     // then its agent's messages came as new objects before the first rows built in the background: with nothing to show
     // the chat went blank for a few frames and every row came back, its footers fading in again). Only while it has
     // messages: a chat emptied (rewound, cleared) shows no old rows.
-    val lastFeed = remember(convKey) { arrayOfNulls<FeedSnapshot>(1) }
+    val lastFeed = remember(feedWindow) { arrayOfNulls<FeedSnapshot>(1) }
     val freshFeed = builtForThisChat ?: instantFeed
     // (never an empty set: rows made while the list was briefly empty would be "kept" as a blank chat)
     if (messages.isEmpty()) lastFeed[0] = null
@@ -1253,22 +1269,12 @@ fun ChatScreen(
     // debug timing (CHAT_PERF): the first frame with rows of a chat just opened
     if (ChatPerf.on && feedItems.isNotEmpty()) SideEffect { ChatPerf.frame(convKey, feedItems.size) }
 
-    // Fresh LazyListState per conversation, always at the end of the chat (no scroll position is remembered: a chat
-    // opened again holds only its newest part, so the newest message is the one place that is always there)
-    val hasFeedItems = feedItems.isNotEmpty()
-    val listState = remember(convKey, hasFeedItems) {
-        LazyListState(firstVisibleItemIndex = if (feedItems.isNotEmpty()) feedItems.size else 0)
-    }
-
-    // rows came above while the loader row was on screen (a fling to the top): the row under it goes back where it was,
-    // in the same layout pass as the new rows
-    feedWindow.anchorFor(feedItems)?.let { (index, offset) -> SideEffect { listState.requestScrollToItem(index, offset) } }
-    // older rows are built before the user reaches them: when the list is within PREFETCH_ROWS of its top
-    val windowMessages by rememberUpdatedState(messages)
+    val listState = rememberFeedListState(feedWindow, feedItems)
     val retryEarlier = if (isDshChat) {
-        rememberDshPaging(
-            page = dshPage, listState = listState, window = feedWindow, messages = messages,
-            ready = windowVisible && olderOnServer && rowTopId == null && feedSnapshot?.rowTopId == null &&
+        rememberCursorPaging(
+            before = dshPage?.beforeSeq, failures = dshPage?.failures ?: 0,
+            listState = listState, window = feedWindow, messages = messages,
+            ready = windowVisible && dshPage?.loading == false && olderOnServer && rowTopId == null && feedSnapshot?.rowTopId == null &&
                 feedItems.firstOrNull() === ChatFeedItem.OlderLoader &&
                 rowMessages.firstOrNull()?.id == viewModel.dshBackend.messages.value.firstOrNull()?.id,
             request = {
@@ -1276,42 +1282,11 @@ fun ChatScreen(
             }
         )
     } else null
-    LaunchedEffect(listState, feedWindow, isDshChat) {
-        val chatId = convKey
-        // older rows were asked for at this row count: none more is asked for until they came (the count changed), the
-        // list left the top part, or [FeedWindow.ASK_AGAIN_MS] passed. A fling to the top scrolls through many positions
-        // while one page loads; each asking again stacked page on page (Antigravity restarted its stream each time)
-        var askedAtTotal = -1
-        var askedAt = 0L
-        snapshotFlow { listState.firstVisibleItemIndex to listState.layoutInfo.totalItemsCount }.collect { (first, total) ->
-            if (total == 0 || first > FeedWindow.PREFETCH_ROWS) {
-                askedAtTotal = -1
-                // (left the top part before the older rows came: nothing to put back later)
-                if (first > FeedWindow.PREFETCH_ROWS * 3) feedWindow.dropAnchor()
-                return@collect
-            }
-            val now = android.os.SystemClock.uptimeMillis()
-            if (total == askedAtTotal && now - askedAt < FeedWindow.ASK_AGAIN_MS) {
-                // still waiting: if the list reached its top meanwhile, the row under the loader goes back in place
-                feedWindow.keepInPlace(listState)
-                return@collect
-            }
-            askedAtTotal = total
-            askedAt = now
-            if (feedWindow.hasAbove) {
-                feedWindow.olderStopped = false
-                feedWindow.loadEarlier(windowMessages, listState)
-            } else if (!isDshChat && viewModel.hasOlderToLoad(chatId)) {
-                // every loaded message has rows: the agent loads the next older part, unless the chat holds too much
-                // already (its loader row then says so)
-                feedWindow.olderStopped = FeedWindow.tooMuchLoaded(windowMessages)
-                if (!feedWindow.olderStopped) {
-                    feedWindow.keepInPlace(listState)
-                    viewModel.loadOlderMessages(chatId)
-                }
-            }
-        }
-    }
+    FeedPrefetch(
+        listState, feedWindow, messages, enabled = windowVisible,
+        hasOlder = { !isDshChat && viewModel.hasOlderToLoad(convKey) },
+        loadOlder = { viewModel.loadOlderMessages(convKey) },
+    )
 
     // The last row may be visible behind the composer. Only resume at the
     // actual scroll limit, which includes the list's measured bottom padding.
@@ -1465,19 +1440,6 @@ fun ChatScreen(
     val isRunningOrStreaming = isActivelyRunning || (lastMsg?.isStreaming == true) ||
         (teamDm?.finished == false && (teamDm.nativeId == null || lastMsg?.role == MessageRole.USER))
 
-    // memory stays bounded: a while after the end of an idle chat is on screen, the rows and the agent's messages go
-    // back to the chat's newest part (what was dropped is far above the screen; it loads again when scrolled to)
-    val trimIdle by rememberUpdatedState(!isRunningOrStreaming)
-    LaunchedEffect(listState, feedWindow) {
-        val chatId = convKey
-        snapshotFlow { isAtBottomState.value && trimIdle }.collectLatest { idleAtEnd ->
-            if (!idleAtEnd) return@collectLatest
-            delay(FeedWindow.TRIM_AFTER_MS)
-            feedWindow.shrink(windowMessages)
-            viewModel.trimOpenChat(chatId)
-        }
-    }
-
     // The end of a turn is one step: the working row stays until the reply's footer (tokens, actions) exists, then
     // the two cross-fade in place while the end of the chat stays pinned (no animated scroll afterwards)
     val lastIsAssistantWithText = lastMsg?.role == ai.antigem.domain.model.MessageRole.ASSISTANT && lastMsg.content.isNotEmpty()
@@ -1528,6 +1490,15 @@ fun ChatScreen(
     val waitingForUser = (isClaudeChat && claudePending.isNotEmpty()) || (isOpenCodeChat && openCodePending.isNotEmpty()) || (isCodexChat && codexPending.isNotEmpty()) ||
         (isDshChat && dshPending.isNotEmpty()) ||
         lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
+    FeedTrim(
+        listState, feedWindow, messages,
+        idle = {
+            !isRunningOrStreaming && !waitingForUser && !selectingText && !isLoadingConversation &&
+                !ChatTails.isShowing(convKey) && !expandedStepGroups.containsValue(true) &&
+                !ToolCallExpansionCache.expansionMap.containsValue(true)
+        },
+        trim = { viewModel.trimOpenChat(convKey) },
+    )
     val showWorkingRow = (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown
 
     // Applied in the same layout pass as the new content (not a frame later), so the end of the chat (the working
@@ -1583,6 +1554,8 @@ fun ChatScreen(
             },
             family = ai.antigem.domain.model.ModelFamily.OTHER
         )
+    } else if (customAgy && enabledModels.isEmpty()) {
+        AiModel("", if (isRefreshingModels || agyProvider.busy) L.chat.screen.loadingModels else L.chat.screen.modelsUnavailable)
     } else AiModel.findInList(enabledModels, selectedModelId, preferredModelName)
     // The picker and its animated anchor both name the model without the effort tier.
     val composerModel = remember(isAgyChat, currentModel, enabledModels) {
@@ -1598,13 +1571,7 @@ fun ChatScreen(
     var showProjectDropdown by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        IdeDaemonManager.loadProjects(conversations)
-    }
-
-    LaunchedEffect(Unit) {
-        IdeDaemonManager.serverReconnectedEvent.collect {
-            IdeDaemonManager.loadProjects(conversations)
-        }
+        IdeDaemonManager.loadProjects()
     }
 
     var activeMarkdownDoc by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -1987,7 +1954,7 @@ fun ChatScreen(
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
             onLogin = {
-                viewModel.loginToAgyHub(force = true)
+                if (customAgy) openAgyProvider() else viewModel.loginToAgyHub(force = true)
             },
             onLogout = {
                 viewModel.logoutFromAgyHub()
@@ -2048,17 +2015,14 @@ fun ChatScreen(
             // `/plu:` browses custom AntiGem plugins and their skills; custom commands join the normal list
             val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
             val installedPlugins = ai.antigem.ui.browser.BrowserExtensionManager.instance.extensions.toList()
-            val slashSuggestions = remember(scopeKey, slashQuery, effectiveSlashCommands, isSlashActive, customCommands, installedPlugins) {
-                if (!isSlashActive) emptyList()
-                else if (slashQuery.startsWith("plu:", ignoreCase = true)) ai.antigem.data.remote.PromptExpansion.pluginSuggestions(slashQuery.substring(4))
-                else {
-                    (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
-                        slashQuery.isBlank() ||
-                        item.name.contains(slashQuery, ignoreCase = true) ||
-                        item.command.removePrefix("/").contains(slashQuery, ignoreCase = true) ||
-                        item.description.contains(slashQuery, ignoreCase = true)
-                    }
+            val slashSuggestions = remember(scopeKey, slashQuery, effectiveSlashCommands, isSlashActive, slash?.nothingBefore, customCommands, installedPlugins) {
+                if (!isSlashActive) return@remember emptyList()
+                val candidates = if (slashQuery.startsWith("plu:", ignoreCase = true)) {
+                    ai.antigem.data.remote.PromptExpansion.pluginSuggestions(slashQuery.substring(4))
+                } else {
+                    ai.antigem.data.remote.PromptExpansion.baseSlashItems(slash?.nothingBefore == true) + effectiveSlashCommands
                 }
+                slashMatches(candidates, slashQuery)
             }
 
             // a Claude command that needs no argument runs on tap (when nothing else is typed and no turn runs);
@@ -2202,9 +2166,7 @@ fun ChatScreen(
                                         // replaces only the "@query" at the cursor: text after it stays. The path
                                         // is relative to the chat's project (the agent runs in it), not the whole
                                         // absolute one; one outside it (shouldn't happen) stays absolute.
-                                        val root = mentionProjectPath?.trimEnd('/').orEmpty()
-                                        val shown = if (root.isNotEmpty() && file.path.startsWith("$root/")) file.path.removePrefix("$root/") else file.path
-                                        val inserted = "@$shown "
+                                        val inserted = mentionText(file.path, mentionProjectPath)
                                         inputState.edit {
                                             if (atIndex in 0..atEnd && atEnd <= length) {
                                                 replace(atIndex, atEnd, inserted)
@@ -2248,6 +2210,31 @@ fun ChatScreen(
         // Active Read Aloud Mini-Bar (Pause / Stop / Speed for both full replies and selected text)
         ai.antigem.ui.components.ChatReadAloudBar(visible = !inputExpanded)
 
+        contextSend?.takeIf(viewModel::ownsContextSend)?.let { pending ->
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(
+                    Modifier.padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text(L.chat.screen.preparingContext, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.labelMedium)
+                        if (pending.text.isNotBlank()) Text(
+                            pending.text.take(240), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = viewModel::cancelContextSend) { Text(L.common.cancel) }
+                }
+            }
+        }
+
         // Dynamic Bridge / Project / Model Initialization Banner
         AnimatedVisibility(
             visible = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !inputExpanded,
@@ -2286,7 +2273,7 @@ fun ChatScreen(
 
         // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)
         AnimatedVisibility(
-            visible = isAgyChat && (isServerOnline == false || isReconnecting) && messages.isNotEmpty() && !inputExpanded,
+            visible = isAgyChat && (isServerOnline == false || agyReadFailed || isReconnecting) && messages.isNotEmpty() && !inputExpanded,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
@@ -2324,7 +2311,7 @@ fun ChatScreen(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isReconnecting) L.chat.screen.connectingToAntigravity else L.chat.screen.antigravityDisconnected,
+                            text = if (isReconnecting) L.chat.screen.reconnectingToAntigravity else L.chat.screen.antigravityDisconnected,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = if (isReconnecting) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onErrorContainer,
@@ -2413,11 +2400,12 @@ fun ChatScreen(
             )
         }
 
-        val pendingQuestion = remember(messages, isClaudeChat, isOpenCodeChat, isCodexChat) {
-            ai.antigem.ui.agents.findPendingQuestion(
-                currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
-                messages
-            )
+        val asyncQuestion = if (isCodexChat && !isReadOnlyChat) {
+            viewModel.codexBackend.asyncQuestion.collectAsState().value?.takeIf { it.threadId == currentConv?.id }
+        } else null
+        val pendingQuestion = remember(messages, currentConv?.agent, asyncQuestion) {
+            ai.antigem.ui.agents.findPendingQuestion(currentConv?.agent ?: AgentKind.AGY, messages)
+                ?: asyncQuestion?.let { ai.antigem.ui.agents.PendingQuestion(AgentKind.CODEX, it.call, it.turnId) }
         }
         if (talkBackOn) {
             ChatTalkBackAnnouncer(
@@ -2555,13 +2543,18 @@ fun ChatScreen(
 
     val chatFooter: @Composable ColumnScope.() -> Unit = {
         if (isReadOnlyChat) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = chatAccessories)
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = chatAccessories)
+            EmbeddedTabs(AppViewMode.CHAT, Modifier.padding(
+                horizontal = BottomBarSidePadding, vertical = BottomBarVerticalPadding
+            ))
         } else ChatInputBar(
             accessories = chatAccessories,
             pickerVisible = showModelSelector || showAttachmentSelector,
             restoreEditor = windowVisible && !showSettingsDialog && !showAttachFromFiles,
             agent = currentConv?.agent ?: newChatAgent,
-            isOnline = if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.local.localStateOnScreen() == ai.antigem.data.agent.local.LocalState.READY
+            isOnline = if (isAgyChat && (isReconnecting || agyReadFailed)) false
+                else if (isAgyChat && customAgy) systemConnectionState.isReady && enabledModels.isNotEmpty() && currentConv?.isCloud != true
+                else if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.local.localStateOnScreen() == ai.antigem.data.agent.local.LocalState.READY
                 else if (ai.antigem.ui.dsh.isDshChatOnScreen()) !ai.antigem.ui.dsh.dshStateOnScreen().isBlocking
                 else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
                 else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
@@ -2569,10 +2562,12 @@ fun ChatScreen(
                 needsApiModel || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen() || isOpenCodeChat -> true
                 isCodexChat -> codexState != CodexState.SIGNED_OUT
                 isClaudeChat -> !claudeChatState.needsSignIn
-                else -> systemConnectionState.isAuth
+                else -> customAgy || systemConnectionState.isAuth
             },
             needsApiModel = needsApiModel,
-            offlineMessage = if (ai.antigem.ui.local.isLocalChatOnScreen()) L.chat.screen.downloadTheRuntimeAndAModel2
+            offlineMessage = if (isAgyChat && isReconnecting) L.chat.screen.reconnectingToAntigravity
+            else if (isAgyChat && agyReadFailed) L.chat.screen.antigravityDisconnected
+            else if (ai.antigem.ui.local.isLocalChatOnScreen()) L.chat.screen.downloadTheRuntimeAndAModel2
             else if (ai.antigem.ui.dsh.isDshChatOnScreen()) when (ai.antigem.ui.dsh.dshStateOnScreen()) {
                 ai.antigem.data.agent.dsh.DshState.NOT_INSTALLED -> L.chat.screen.dshIsNotInstalledOnThe
                 ai.antigem.data.agent.dsh.DshState.DISABLED, ai.antigem.data.agent.dsh.DshState.OUTDATED -> L.chat.screen.restartTheServerToUseDsh
@@ -2591,6 +2586,10 @@ fun ChatScreen(
                 ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OUTDATED -> L.chat.screen.restartTheLocalServerToUse
                 else -> L.chat.screen.theLocalServerIsOfflineStart
             } else if (agyNotInstalled) L.chat.screen.antigravityAgyIsNotInstalledInstall
+            else if (customAgy && agyProvider.busy) L.common.restarting
+            else if (customAgy && currentConv?.isCloud == true) L.agyProvider.cloud
+            else if (customAgy && systemConnectionState.isReady && enabledModels.isEmpty()) L.agyProvider.empty
+            else if (customAgy && (agyProvider.pending || systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ERROR)) L.agyProvider.failed
             else L.chat.screen.serverIsOfflineStartTheServer,
             selectedModel = composerModel,
             quota = currentQuota,
@@ -2686,7 +2685,7 @@ fun ChatScreen(
     var groupExpanded by remember(teamPane) { mutableStateOf(false) }
     val chatContent: @Composable (String?) -> Unit = { activeTeamChatId ->
         ai.antigem.ui.agents.BridgeVersionDialog()
-        if (pendingLoginUrl != null) {
+        if (!customAgy && pendingLoginUrl != null) {
             val targetUrl = pendingLoginUrl!!
             val remoteSignIn = AuthPreferences.currentRemoteMode
             var pastedCallback by remember(targetUrl) { mutableStateOf("") }
@@ -2792,7 +2791,7 @@ fun ChatScreen(
                 }
             )
         }
-        agyLoginIssue?.let { issue ->
+        agyLoginIssue?.takeUnless { customAgy }?.let { issue ->
             val verifyUrl = issue.verificationUrl
             AlertDialog(
                 onDismissRequest = { viewModel.clearAgyLoginIssue() },
@@ -2872,7 +2871,8 @@ fun ChatScreen(
         ) { edges ->
             val sysStatus = systemConnectionState.status
             val isServerInitializing = sysStatus == ai.antigem.data.remote.SystemStatus.STARTING || sysStatus == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF || (sysStatus == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)
-            val isServerStopped = sysStatus == ai.antigem.data.remote.SystemStatus.OFFLINE && !isInitialGracePeriod
+            val isServerStopped = sysStatus == ai.antigem.data.remote.SystemStatus.OFFLINE &&
+                !remoteDisconnected && !isInitialGracePeriod
             val needsSkippedBootstrap = sysStatus == ai.antigem.data.remote.SystemStatus.OFFLINE &&
                 FirstSetup.linux == FirstSetup.Linux.SKIPPED && !AuthPreferences.isRemoteEndpoint() &&
                 remember(context, isLocalToolsInstalled, showLocalToolsInstallDialog) {
@@ -2889,7 +2889,19 @@ fun ChatScreen(
                 feedNotReady
             Log.d("CHAT_OPEN_DEBUG", "🖥️ [ChatScreen Render] convId=${currentConv?.id}, title='${currentConv?.title}', isLoading=$isLoadingConversation, isExisting=$isExistingChat, msgCount=${messages.size}, error=$conversationError, isServerStopped=$isServerStopped")
 
-            if (isAgyChat && (needsSkippedBootstrap || isServerStopped) && messages.isEmpty()) {
+            if (isAgyChat && remoteDisconnected && messages.isEmpty()) {
+                Column(
+                    modifier = edges.emptyPageModifier().verticalScroll(emptyScrollState),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        if (reconnectGrace) L.chat.screen.reconnectingToAntigravity else L.chat.screen.antigravityDisconnected,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TextButton(onClick = { viewModel.retryConnections() }) { Text(L.common.retry) }
+                }
+            } else if (isAgyChat && (needsSkippedBootstrap || isServerStopped) && messages.isEmpty()) {
                 BoxWithConstraints(
                     modifier = edges.emptyPageModifier()
                 ) {
@@ -3100,6 +3112,19 @@ fun ChatScreen(
                                 secondaryLabel = L.common.serverLogs,
                                 onSecondary = { showLocalServerOutputDialog = true }
                             )
+                        } else if (isAgyChat && customAgy && !systemConnectionState.isReady) {
+                            if (agyProvider.busy || agyEntry?.pending == true) {
+                                Text(agyEntry?.label ?: L.common.restarting)
+                            } else {
+                                ai.antigem.ui.agents.AgentSetupPrompt(
+                                    agent = ai.antigem.domain.model.AgentKind.AGY,
+                                    title = L.agyProvider.title,
+                                    message = agyEntry?.detail ?: L.agyProvider.failed,
+                                    statusColor = agyEntry?.color,
+                                    actionLabel = agyEntry?.action?.label ?: L.agyProvider.title,
+                                    onAction = agyEntry?.action?.onClick ?: openAgyProvider
+                                )
+                            }
                         } else when (if (isClaudeChat || isOpenCodeChat || isCodexChat || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen()) null else systemConnectionState.status) {
                             ai.antigem.data.remote.SystemStatus.CHECKING_AUTH -> {
                                 ai.antigem.ui.components.NewChatCheckingAuthPromptCard()
@@ -3189,18 +3214,28 @@ fun ChatScreen(
                             listState = listState,
                             modifier = Modifier.fillMaxSize()
                         ) {
-                        LazyColumn(
+                        WindowedChatFeed(
+                            rows = feedItems,
                             state = listState,
                             modifier = Modifier.fillMaxSize().then(edges.listModifier()).then(chatBounce.modifier),
                             contentPadding = edges.contentPadding,
                             userScrollEnabled = chatBounce.userScrollEnabled,
-                            overscrollEffect = chatBounce.overscrollEffect
-                        ) {
-                            itemsIndexed(
-                                items = feedItems,
-                                key = { _, row -> row.key },
-                                contentType = { _, row -> row.contentType }
-                            ) { index, feedItem ->
+                            overscrollEffect = chatBounce.overscrollEffect,
+                            afterRows = {
+                                if (showWorkingRow) {
+                                    item(key = "working_spinner", contentType = "working_spinner") {
+                                        ai.antigem.ui.components.AgentWorkingSpinner(
+                                            color = if (isClaudeChat) ai.antigem.ui.components.ClaudeAccent else if (isOpenCodeChat) ai.antigem.ui.components.OpenCodeAccent else if (isCodexChat) ai.antigem.ui.components.CodexAccent else if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.components.LocalAccent else if (ai.antigem.ui.dsh.isDshChatOnScreen()) ai.antigem.ui.components.DshAccent else ai.antigem.ui.components.AgyAccent,
+                                            compacting = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting),
+                                            // "Clauding" only in Claude chats
+                                            claude = isClaudeChat,
+                                            // leaves in the frame the reply's footer arrives, which fades in in its place
+                                            modifier = Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = null)
+                                        )
+                                    }
+                                }
+                            }
+                        ) { index, feedItem ->
                                 val previous = feedItems.getOrNull(index - 1)
                                 val next = feedItems.getOrNull(index + 1)
                                 val arrival = when (feedItem) {
@@ -3419,25 +3454,6 @@ fun ChatScreen(
                                     }
                                 }
                                 }
-                            }
-
-                            if (showWorkingRow) {
-                                item(key = "working_spinner", contentType = "working_spinner") {
-                                    ai.antigem.ui.components.AgentWorkingSpinner(
-                                        color = if (isClaudeChat) ai.antigem.ui.components.ClaudeAccent else if (isOpenCodeChat) ai.antigem.ui.components.OpenCodeAccent else if (isCodexChat) ai.antigem.ui.components.CodexAccent else if (ai.antigem.ui.local.isLocalChatOnScreen()) ai.antigem.ui.components.LocalAccent else if (ai.antigem.ui.dsh.isDshChatOnScreen()) ai.antigem.ui.components.DshAccent else ai.antigem.ui.components.AgyAccent,
-                                        compacting = (isClaudeChat && claudeCompacting) || (isAgyChat && agyCompacting),
-                                        // "Clauding" only in Claude chats
-                                        claude = isClaudeChat,
-                                        // leaves in the frame the reply's footer arrives, which fades in in its place
-                                        modifier = Modifier.animateItem(fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = null)
-                                    )
-                                }
-                            }
-
-                            // Stable scroll target. The viewport padding provides the clearance.
-                            item(key = "bottom_anchor") {
-                                Spacer(modifier = Modifier.height(1.dp))
-                            }
                         }
                         }
                 }
@@ -3446,6 +3462,11 @@ fun ChatScreen(
             ChatJumpButton(listState, inputExpanded, onBottomAreaTopChanged,
                 promptNavigation = { placement ->
                     PromptNavigator(listState, feedItems, arrowsModifier = placement)
+                },
+                commands = { config ->
+                    if (windowVisible && !isReadOnlyChat && !drawerState.revealed) {
+                        RunningCommandButton(viewModel, convKey, config)
+                    }
                 }
             ) {
                 PromptJumpHold.release(listState)
@@ -3646,7 +3667,7 @@ fun ChatScreen(
             onAgyCancelSignIn = { viewModel.cancelAgyLogin() },
             onAgySettings = {
                 drawerState.close()
-                navigation.settings(SettingsLaunch(SettingsSection.ANTIGRAVITY))
+                if (customAgy) openAgyProvider() else navigation.settings(SettingsLaunch(SettingsSection.ANTIGRAVITY))
             },
             onClaudeSignOut = { viewModel.claudeAccount.logout() },
             onClaudeSettings = {
@@ -3937,11 +3958,6 @@ fun ChatScreen(
 
 
     // Fully Working Local Terminal (Termux Shell with close button above)
-    // the terminal drawer's gear: close the terminal, show Settings → Terminal
-    val openTerminalSettingsFromTerminal: () -> Unit = {
-        showLocalTerminalDialog = false
-        navigation.settings(SettingsLaunch(SettingsSection.TERMINAL))
-    }
     if (windowVisible && showLocalTerminalDialog) {
         if (isInFloatingWindow) {
             Surface(
@@ -3950,16 +3966,10 @@ fun ChatScreen(
                     .zIndex(100f),
                 color = MaterialTheme.colorScheme.background
             ) {
-                LocalTerminalContent(
-                    onClose = { showLocalTerminalDialog = false },
-                    onOpenSettings = openTerminalSettingsFromTerminal
-                )
+                LocalTerminalContent(onClose = { showLocalTerminalDialog = false })
             }
         } else {
-            LocalTerminalDialog(
-                onDismiss = { showLocalTerminalDialog = false },
-                onOpenSettings = openTerminalSettingsFromTerminal
-            )
+            LocalTerminalDialog(onDismiss = { showLocalTerminalDialog = false })
         }
     }
 
@@ -4073,6 +4083,7 @@ fun ChatScreen(
 
     if (isSharedConversationLoading) {
         SharedChatLoadingDialog(
+            bytes = viewModel.sharedBytes.collectAsState().value,
             onCancel = { viewModel.cancelSharedConversationLoading() }
         )
     }
@@ -4175,7 +4186,7 @@ fun ChatScreen(
             },
             onRefresh = {
                 scope.launch {
-                    IdeDaemonManager.loadProjects(conversations)
+                    IdeDaemonManager.loadProjects()
                 }
             },
             onDismiss = { showProjectPickerDialog = false }
@@ -4284,7 +4295,8 @@ fun ChatScreen(
                 onDismiss = { currentToast = null },
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .windowInsetsPadding(WindowInsets.imeAnimationTarget)
+                    .windowInsetsPadding(pageImeTarget())
+                    .padding(bottom = ai.antigem.ui.components.LocalBottomSpace.current)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
@@ -4296,7 +4308,8 @@ fun ChatScreen(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .windowInsetsPadding(WindowInsets.imeAnimationTarget)
+            .windowInsetsPadding(pageImeTarget())
+            .padding(bottom = ai.antigem.ui.components.LocalBottomSpace.current)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .zIndex(99999f)
     ) { data ->
@@ -4335,7 +4348,7 @@ fun ChatScreen(
             themeMode = themeMode,
             onSetThemeMode = { viewModel.setThemeMode(it) },
             onClose = { showThemePanel = false },
-            modifier = Modifier.align(Alignment.BottomCenter).zIndex(9999f)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = ai.antigem.ui.components.LocalBottomSpace.current).zIndex(9999f)
         )
     }
             } // Chat, drawer and their popups
@@ -4457,34 +4470,13 @@ fun ChatToastBanner(
 enum class MessageActionType { EDIT, RETRY }
 data class PendingMessageAction(val type: MessageActionType, val message: ChatMessage)
 
-/** A `/command` being typed (no space after it yet): where its `/` is, the text after it, and whether only blanks precede it. */
-private data class SlashTrigger(val index: Int, val query: String, val nothingBefore: Boolean)
-
-/** An `@file` mention being typed at the cursor (no space in it yet): where its `@` is, where it ends (the cursor) and
- * the text between. */
-private data class MentionTrigger(val index: Int, val end: Int, val query: String)
-
 /**
  * A file link from a chat as a full path: a relative one ([Foo.kt](src/Foo.kt), as VS Code chats write them) is a file
  * in the chat's project folder (on the phone, or on the PC / server the bridge runs on). A Windows one (`/c:/x` once
  * `file://` is cut off, or `c:\x`) becomes `c:/x`, which the bridge on Windows reads (`/c:/x` it takes as relative).
  */
-internal fun resolveChatFileLink(path: String, workspaceUri: String?): String {
-    if (ai.antigem.data.remote.HostFileUri.isWindowsPath(path)) return ai.antigem.data.remote.HostFileUri.toPath(path)
-    if (path.startsWith("/") || path.isBlank()) return path
-    val base = workspaceUri?.let { ai.antigem.data.remote.HostFileUri.toPath(it) }?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return path
-    // a Windows project: its drive (`c:`) stays in front, and a `\` in the link is a separator too
-    val drive = base.takeIf { ai.antigem.data.remote.HostFileUri.isWindowsPath(it) }?.substringBefore('/')
-    val parts = ArrayDeque((if (drive != null) base.removePrefix(drive) else base).split('/').filter { it.isNotEmpty() })
-    for (seg in if (drive != null) path.split('/', '\\') else path.split('/')) {
-        when (seg) {
-            "", "." -> {}
-            ".." -> if (parts.isNotEmpty()) parts.removeLast()
-            else -> parts.addLast(seg)
-        }
-    }
-    return (drive ?: "") + "/" + parts.joinToString("/")
-}
+internal fun resolveChatFileLink(path: String, workspaceUri: String?): String =
+    ai.antigem.ui.components.resolveWorkspaceFileLink(path, workspaceUri)
 
 /**
  * The chat's item keys → places, for its text selection: built on the first lookup after the feed changed (so only while

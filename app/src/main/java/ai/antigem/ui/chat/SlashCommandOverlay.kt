@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.glass.glassPanel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +69,7 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.AgyAccent
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.i18n.L
-import ai.antigem.ui.components.adjustBlur
+import ai.antigem.ui.components.appGlassPanel
 
 private data class SlashGroup(val title: String, val icon: ImageVector, val color: Color)
 
@@ -83,7 +82,7 @@ private fun groupOf(type: String): SlashGroup = when (type) {
 }
 
 /**
- * The `/` command picker above the input: commands grouped by kind, each with its argument hint and description.
+ * The `/` picker groups commands while browsing and shows typed matches in relevance order.
  * [runsOnTap] tells whether a tap runs the command right away (shown as "runs") or puts it in the input.
  */
 @Composable
@@ -106,15 +105,24 @@ fun SlashCommandOverlay(
     val retained = remember { arrayOf(items to query) }
     if (items.isNotEmpty()) SideEffect { retained[0] = items to query }
     val (visibleItems, filter) = if (items.isEmpty()) retained[0] else items to query
-    val groups = remember(visibleItems) {
-        val order = listOf("plugin", "custom", "app", "command")
-        visibleItems.distinctBy { it.type to it.command }
-            .groupBy { if (it.type in order) it.type else "skill" }
-            .toList()
-            .sortedBy { (type, _) -> order.indexOf(type).let { if (it < 0) order.size else it } }
+    val browsing = slashSearchTerm(filter).isEmpty()
+    val groups: List<Pair<String?, List<SlashCommandItem>>> = remember(visibleItems, filter) {
+        val rows = visibleItems.distinctBy { it.type to it.command }
+        // A single untitled list preserves the ranking across skills, commands and plugins.
+        if (!browsing) return@remember listOf(null to rows)
+        val order = listOf(null, "plugin", "custom", "app", "command", "skill")
+        val sections = rows.groupBy {
+            when {
+                filter.isEmpty() && it.pinned -> null
+                it.type in order -> it.type
+                else -> "skill"
+            }
+        }
+        order.mapNotNull { type -> sections[type]?.let { type to it } }
     }
     val state = rememberLazyListState()
-    LaunchedEffect(filter) { state.scrollToItem(0) }
+    // The agent can supply a better match after the user has finished typing.
+    LaunchedEffect(filter, if (browsing) null else visibleItems.firstOrNull()?.command) { state.scrollToItem(0) }
     val confirm = rememberChatConfirmation()
     val title = L.chat.slashCommandOverlay.commands
     val panelTitle = "$title · ${groups.sumOf { it.second.size }}"
@@ -125,9 +133,9 @@ fun SlashCommandOverlay(
     val shape = GlassPopupDefaults.shape()
     val panel = if (page != null) {
         val visuals = GlassPopupDefaults.visuals()
-        Modifier.glassPanel(
-            backdrop = page, shape = shape, style = visuals.style, material = visuals.material?.adjustBlur(),
-            stroke = visuals.stroke, shadow = visuals.shadow, alpha = visuals.alpha, shading = false
+        Modifier.appGlassPanel(
+            backdrop = page, shape = shape, style = visuals.style, material = visuals.material,
+            stroke = visuals.stroke, shadow = visuals.shadow, alpha = visuals.alpha
         )
     } else {
         Modifier.shadow(8.dp, shape).clip(shape).background(colors.surfaceContainer)
@@ -149,8 +157,8 @@ fun SlashCommandOverlay(
             ) {
                 if (short) item { PickerHeading(panelTitle, Icons.Outlined.Terminal, onDismiss) }
                 groups.forEach { (type, list) ->
-                    val group = groupOf(type)
-                    item(key = "header:$type") {
+                    if (type != null) item(key = "header:$type") {
+                        val group = groupOf(type)
                         Row(
                             Modifier.fillMaxWidth().clearAndSetSemantics {
                                 heading()
@@ -164,7 +172,7 @@ fun SlashCommandOverlay(
                         }
                     }
                     items(list, key = { "${it.type}:${it.command}" }) { item ->
-                        SlashRow(item, group, filter, runsOnTap(item)) {
+                        SlashRow(item, groupOf(item.type), filter, runsOnTap(item)) {
                             if (items.isNotEmpty()) {
                                 confirm()
                                 onPick(item)

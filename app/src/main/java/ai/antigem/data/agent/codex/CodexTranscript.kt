@@ -1,5 +1,9 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.agent.AttachedFileBlocks
+import ai.antigem.data.agent.RunningCommand
+import ai.antigem.data.agent.RunningCommandKillScope
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.long
 import ai.antigem.data.agent.opencode.o
@@ -21,6 +25,15 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import ai.antigem.i18n.L
 
+/** Platform-owned media cache, file URL and MIME hooks for [CodexTranscript]. */
+interface CodexTranscriptHost {
+    fun storeDataUri(dataUri: String): String = dataUri
+    fun rawFileUrl(path: String): String = ""
+    fun mimeOf(path: String): String = AttachedFileBlocks.fallbackMimeOf(path)
+
+    object Default : CodexTranscriptHost
+}
+
 /**
  * One Codex chat (thread) as the app shows it. Codex describes a chat as turns, each a list of items (the user's
  * message, the agent's messages and reasoning, commands, file changes, tool calls…). History (`thread/turns/list`)
@@ -30,7 +43,10 @@ import ai.antigem.i18n.L
  *
  * Not thread safe: the backend only touches it on its single worker.
  */
-class CodexTranscript(var threadId: String = "") {
+class CodexTranscript(
+    var threadId: String = "",
+    private val host: CodexTranscriptHost = CodexTranscriptHost.Default
+) {
 
     class Item(val id: String, var type: String, var json: JsonObject) {
         /** agentMessage / plan text (deltas while it streams). */
@@ -42,6 +58,8 @@ class CodexTranscript(var threadId: String = "") {
         /** command output while it runs. */
         val output = StringBuilder()
         var streaming = false
+        /** The item has a final snapshot. Replayed deltas must leave it intact. */
+        var completed = false
         var startedAt: Long? = null
         var completedAt: Long? = null
         /** Its big outputs came cut (a history page's preview): opening its card reads it whole ([applyFullItem]). */
@@ -55,6 +73,8 @@ class CodexTranscript(var threadId: String = "") {
         /** The model that ran this turn (live: the chat's model when it started; history: Codex's record). */
         var model: String? = null
         var status = "inProgress"
+        /** The item list came from history after the turn ended. */
+        var hasCompleteHistory = false
         var error: JsonObject? = null
         var startedAt: Long? = null
         var completedAt: Long? = null
@@ -77,7 +97,80 @@ class CodexTranscript(var threadId: String = "") {
     /** A question Codex asked (`item/tool/requestUserInput`), answered in the chat's question card. */
     class Question(val key: String, val turnId: String?, val questions: List<JsonObject>)
 
+    /** Async questions are messages. Keep their text in history and let the turn continue while the panel is open. */
+    data class AsyncQuestion(val threadId: String, val turnId: String, val itemIds: List<String>, val call: ToolCall)
+
+    /** Only offer questions since the last user input. A later assistant message can be more work on the same task. */
+    internal fun asyncQuestion(dismissed: Set<String>): AsyncQuestion? {
+        val turn = turns.values.lastOrNull() ?: return null
+        if (turn.status != "inProgress" && turn.status != "completed") return null
+        val questions = mutableListOf<ChoiceQuestion>()
+        val ids = mutableListOf<String>()
+        for (item in turn.items.values) {
+            if (item.type == "userMessage") {
+                questions.clear()
+                ids.clear()
+                continue
+            }
+            if (item.type != "agentMessage" || item.json.str("delivery") != "async") continue
+            val entries = item.json.a("questions") ?: continue
+            val key = "${threadId}:${turn.id}:${item.id}"
+            if (key in dismissed) continue
+            val before = questions.size
+            entries.forEachIndexed { index, entry ->
+                val q = entry.obj() ?: return@forEachIndexed
+                val title = q.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEachIndexed
+                val options = q.a("options").orEmpty().mapNotNull {
+                    (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+                }.distinct().map { ChoiceOption(id = it, label = it) }
+                questions.add(ChoiceQuestion(id = "${item.id}:$index", prompt = title, options = options))
+            }
+            if (questions.size > before) ids.add(key)
+        }
+        if (questions.isEmpty()) return null
+        val title = L.agent.codexTranscript.codexHasAQuestion
+        val call = ToolCall(
+            id = "codex_async_${ids.first()}", name = "question", toolType = ToolType.ASK_CHOICE,
+            command = title, status = "AWAITING_CHOICE", interactionType = ASYNC_QUESTION,
+            questionnaire = ChoiceQuestionnaire(title = title, questions = questions, allowCustomNote = false)
+        )
+        return AsyncQuestion(threadId, turn.id, ids, call)
+    }
+
     private val turns = LinkedHashMap<String, Turn>()
+    private val activeCommands = mutableMapOf<Pair<String, String>, RunningCommand>()
+
+    /** No output deltas, previews or completed turns enter the active set. */
+    private fun updateCommand(turn: Turn, item: Item) {
+        if (item.type != "commandExecution" || item.id.isBlank()) return
+        val key = turn.id to item.id
+        val json = item.json
+        if (turn.status != "inProgress" || item.completed || json.str("status") != "inProgress") {
+            activeCommands.remove(key)
+            return
+        }
+        val start = item.startedAt?.takeIf { it > 0 }
+        val label = json.a("commandActions").orEmpty().mapNotNull { it.obj().str("command") }
+            .joinToString(" && ").ifBlank { unwrapShell(json.str("command").orEmpty()) }
+        activeCommands[key] = RunningCommand(
+            AgentKind.CODEX, threadId, item.id, label,
+            start ?: activeCommands[key]?.startedAtMs ?: System.currentTimeMillis(), false,
+            RunningCommandKillScope.TURN, turnId = turn.id, toolCallId = item.id, startTimeEstimated = start == null
+        )
+    }
+
+    internal fun runningCommands(awaiting: Set<String>): List<RunningCommand> =
+        activeCommands.values.filter { it.id !in awaiting && turns[it.turnId.orEmpty()]?.status == "inProgress" }
+
+    private fun reconcileCommands() {
+        activeCommands.keys.removeAll { (turn, item) ->
+            turns[turn]?.let { it.status == "inProgress" && item in it.items } != true
+        }
+        for (turn in turns.values) if (turn.status == "inProgress") {
+            for (item in turn.items.values) updateCommand(turn, item)
+        }
+    }
+
     private val localPrompts = LinkedHashMap<String, LocalPrompt>()
     private val errorCards = mutableListOf<Pair<Long, Pair<String, String>>>()
     /** A prompt was sent and its turn has not started yet. */
@@ -95,6 +188,7 @@ class CodexTranscript(var threadId: String = "") {
 
     fun reset(id: String) {
         threadId = id
+        activeCommands.clear()
         turns.clear()
         made = HashMap()
         localPrompts.clear()
@@ -151,17 +245,19 @@ class CodexTranscript(var threadId: String = "") {
                     turns[id] = p
                     continue
                 }
+                if (turn.hasCompleteHistory) continue
                 for ((itemId, live) in p.items) {
                     val stored = turn.items[itemId]
                     if (stored == null) {
                         turn.items[itemId] = live
                     } else {
+                        stored.completed = stored.completed || live.completed
                         if (stored.text.isEmpty() && live.text.isNotEmpty()) stored.text.append(live.text)
                         if (stored.summary.all { it.isEmpty() } && live.summary.any { it.isNotEmpty() }) {
                             stored.summary.clear(); stored.summary.addAll(live.summary)
                         }
                         if (stored.output.isEmpty() && live.output.isNotEmpty()) stored.output.append(live.output)
-                        if (stored.completedAt == null) stored.streaming = live.streaming
+                        if (!stored.completed) stored.streaming = live.streaming
                     }
                 }
                 if (turn.plan == null) turn.plan = p.plan
@@ -175,14 +271,17 @@ class CodexTranscript(var threadId: String = "") {
         val seen = turns.values.flatMap { t -> t.items.values.mapNotNull { it.json.str("clientId") } }.toSet()
         localPrompts.keys.removeAll(seen)
         for (t in turns.values) finishStreaming(t, t.status == "inProgress")
+        reconcileCommands()
     }
 
     private fun turnOf(t: JsonObject): Turn {
         val turn = Turn(t.str("id").orEmpty())
         applyTurnFields(turn, t)
+        turn.hasCompleteHistory = turn.status != "inProgress"
         for (it in t.a("items").orEmpty()) {
             val o = it.obj() ?: continue
             val item = itemOf(o)
+            item.completed = turn.hasCompleteHistory || item.completedAt != null
             turn.items[item.id] = item
         }
         return turn
@@ -210,8 +309,8 @@ class CodexTranscript(var threadId: String = "") {
             val p = el as? JsonObject ?: return@map el
             val url = p.str("url")
             if (p.str("type") != "image" || url == null || !url.startsWith("data:") || !url.contains(";base64,")) return@map p
-            val stored = ai.antigem.data.media.InlineMediaStore.storedDataUri(url)
-            if (stored == url) return@map p
+            val stored = host.storeDataUri(url)
+            if (stored == url || stored.isEmpty()) return@map p
             changed = true
             JsonObject(p - "url" + mapOf(STORED_IMAGE_KEY to JsonPrimitive(stored), "mime" to JsonPrimitive(url.substringAfter("data:").substringBefore(';'))))
         }
@@ -300,6 +399,7 @@ class CodexTranscript(var threadId: String = "") {
             "turn/started" -> {
                 val t = p.o("turn") ?: return false
                 val turn = turn(t.str("id")) ?: return false
+                if (turn.hasCompleteHistory) return false
                 applyTurnFields(turn, t)
                 turn.status = "inProgress"
                 // the chat's model right now runs this turn (a model switch comes as thread/settings/updated first)
@@ -327,21 +427,29 @@ class CodexTranscript(var threadId: String = "") {
                         finishStreaming(other, false)
                     }
                 }
+                activeCommands.keys.removeAll { (id, _) -> turns[id]?.status != "inProgress" }
             }
             "item/started", "item/completed" -> {
                 val o = p.o("item") ?: return false
                 val t = turn(turnId) ?: return false
                 val id = o.str("id") ?: return false
                 val existing = t.items[id]
+                val completed = method == "item/completed"
+                if (t.hasCompleteHistory && existing == null) return false
+                if (!completed && existing?.completed == true) return false
                 if (existing == null) t.items[id] = itemOf(o) else fillFromJson(existing, o)
                 val it = t.items[id]!!
-                it.streaming = method == "item/started"
+                it.completed = completed
+                it.streaming = !completed
+                updateCommand(t, it)
                 if (it.type == "userMessage") {
                     it.json.str("clientId")?.let { cid -> localPrompts.remove(cid) }
                 }
             }
             "item/agentMessage/delta", "item/plan/delta" -> {
+                if (turnId != null && turns[turnId]?.hasCompleteHistory == true) return false
                 val it = item(turnId, p.str("itemId"), if (method == "item/plan/delta") "plan" else "agentMessage") ?: return false
+                if (it.completed) return false
                 it.text.append(p.str("delta").orEmpty())
                 it.streaming = true
             }
@@ -428,6 +536,7 @@ class CodexTranscript(var threadId: String = "") {
 
     /** Codex says the thread is idle: nothing can still be running (a lost turn/completed would otherwise spin forever). */
     fun settleAll() {
+        activeCommands.clear()
         awaitingStart = false
         for (t in turns.values) if (t.status == "inProgress") {
             t.status = "completed"
@@ -449,6 +558,10 @@ class CodexTranscript(var threadId: String = "") {
 
     /** The ids of the turns, oldest first. */
     fun turnIds(): List<String> = turns.keys.toList()
+
+    /** Client message correlation ids (`clientId`) confirmed in loaded userMessage items. */
+    fun seenClientIds(): Set<String> =
+        turns.values.flatMap { t -> t.items.values.mapNotNull { it.json.str("clientId") } }.toSet()
 
     /** What was asked in each turn, oldest first (as sent: hidden blocks included). */
     fun prompts(): List<String> = turns.values.mapNotNull { promptOf(it) }
@@ -518,7 +631,7 @@ class CodexTranscript(var threadId: String = "") {
         }
         made = nextMade
         for (lp in localPrompts.values) {
-            val (text, files) = ai.antigem.data.files.AttachedFiles.extract(lp.text, "local_" + lp.clientId)
+            val (text, files) = AttachedFileBlocks.extract(lp.text, "local_" + lp.clientId, host::rawFileUrl)
             out.add(ChatMessage(id = "local_" + lp.clientId, conversationId = conversationId, role = MessageRole.USER,
                 content = text + attachmentsSuffix(lp.attachmentNames), attachments = lp.images + files, createdAt = lp.created,
                 checkpointKey = lp.clientId))
@@ -576,8 +689,8 @@ class CodexTranscript(var threadId: String = "") {
     private fun userMessage(conversationId: String, item: Item, t: Turn): ChatMessage {
         val parts = item.json.a("content").orEmpty().mapNotNull { it.obj() }
         // files sent by path are listed in the message's hidden text: shown as cards
-        val (text, files) = ai.antigem.data.files.AttachedFiles.extract(
-            parts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }, item.id
+        val (text, files) = AttachedFileBlocks.extract(
+            parts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }, item.id, host::rawFileUrl
         )
         // images show as previews: a localImage is a file on the bridge machine, an image a data URL
         val images = parts.mapIndexedNotNull { i, p ->
@@ -585,8 +698,8 @@ class CodexTranscript(var threadId: String = "") {
                 "localImage" -> p.str("path")?.takeIf { it.isNotBlank() }?.let { path ->
                     ai.antigem.domain.model.ChatAttachment(
                         id = "${item.id}_img_$i", name = path.substringAfterLast('/'), path = path, isImage = true,
-                        url = ai.antigem.data.files.FileExplorerApi.rawUrl(path),
-                        mimeType = ai.antigem.data.files.AttachedFiles.mimeOf(path)
+                        url = host.rawFileUrl(path).ifBlank { null },
+                        mimeType = host.mimeOf(path)
                     )
                 }
                 "image" -> p.str(STORED_IMAGE_KEY)?.let { file ->
@@ -762,6 +875,7 @@ class CodexTranscript(var threadId: String = "") {
     }
 
     companion object {
+        internal const val ASYNC_QUESTION = "codex_async"
         private const val MAX_OUTPUT = 200_000
         private const val PLAN_TYPE = "__plan"
         private val USAGE_KEYS = listOf("totalTokens", "inputTokens", "cachedInputTokens", "cacheWriteInputTokens", "outputTokens", "reasoningOutputTokens")
@@ -820,3 +934,46 @@ class CodexTranscript(var threadId: String = "") {
 
 /** Key of an image part of a user message whose data URL was kept as a file (its `file://` uri). */
 private const val STORED_IMAGE_KEY = "antigemStoredFile"
+
+/**
+ * Unified exec can send item/completed long after idle, even after turn/interrupt.
+ * thread/read omits these items until exit. Keep only live metadata across page
+ * reloads and chat switches, and discard it if the bridge loses replay coverage.
+ */
+internal class CodexProcesses {
+    private val live = mutableMapOf<Pair<String, String>, RunningCommand>()
+
+    fun clear() = live.clear()
+
+    fun accept(chat: String, method: String, params: JsonObject) {
+        when (method) {
+            "item/started", "item/completed" -> {
+                val item = params.o("item") ?: return
+                if (item.str("type") != "commandExecution") return
+                val id = item.str("id") ?: return
+                val key = chat to id
+                if (method == "item/completed") {
+                    live.remove(key)
+                    return
+                }
+                if (item.str("source") != "unifiedExecStartup" || item.str("processId").isNullOrBlank() ||
+                    item.str("status") != "inProgress" || key in live) return
+                val start = item.long("startedAtMs")?.takeIf { it > 0 }
+                live[key] = RunningCommand(
+                    AgentKind.CODEX, chat, id, CodexTranscript.unwrapShell(item.str("command").orEmpty()).take(4096),
+                    start ?: System.currentTimeMillis(), false, turnId = params.str("turnId") ?: return,
+                    toolCallId = id, startTimeEstimated = start == null
+                )
+            }
+            "turn/completed" -> {
+                val turn = params.o("turn").str("id") ?: return
+                for (entry in live.entries) {
+                    val row = entry.value
+                    if (row.conversationId == chat && row.turnId == turn) entry.setValue(row.copy(isBackground = true))
+                }
+            }
+        }
+    }
+
+    fun background(chat: String) = live.values.filter { it.conversationId == chat && it.isBackground }
+}

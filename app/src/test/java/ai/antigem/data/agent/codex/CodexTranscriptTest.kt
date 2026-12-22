@@ -2,13 +2,17 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
+import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -184,5 +188,136 @@ class CodexTranscriptTest {
         t.apply(first.str("method")!!, first["params"].obj()!!)
         assertFalse(t.isTurnActive)
         assertTrue(t.toChatMessages(tid, emptySet(), null).isEmpty())
+    }
+
+    @Test
+    fun replayAfterHistoryLoadLeavesTheCompletedAnswerIntact() {
+        val text = "Hello\n\n| Value |\n| --- |\n| 42 |"
+        val t = CodexTranscript("thread")
+        t.loadHistory(listOf(completedTurn(text)), active = false)
+
+        assertFalse(t.apply("turn/started", buildJsonObject {
+            put("turn", buildJsonObject { put("id", "turn"); put("status", "inProgress") })
+        }))
+        assertFalse(t.apply("item/started", buildJsonObject {
+            put("turnId", "turn")
+            put("item", answerItem(""))
+        }))
+        assertFalse(t.apply("item/agentMessage/delta", answerDelta(text)))
+        assertFalse(t.apply("item/completed", buildJsonObject {
+            put("turnId", "turn")
+            put("item", answerItem(text, itemId = "live-answer"))
+        }))
+        assertFalse(t.isTurnActive)
+        assertEquals(text, replies(t.toChatMessages("thread", emptySet(), null)).single().content)
+    }
+
+    @Test
+    fun completedItemIgnoresLateDeltasWhileTheNextItemStreams() {
+        val t = CodexTranscript("thread")
+        assertTrue(t.apply("item/agentMessage/delta", answerDelta("Hello\n")))
+        assertTrue(t.apply("item/agentMessage/delta", answerDelta("Hello\n")))
+        assertEquals("Hello\nHello", replies(t.toChatMessages("thread", emptySet(), null)).single().content)
+        t.apply("item/completed", buildJsonObject {
+            put("turnId", "turn")
+            put("item", answerItem("Hello\nHello"))
+        })
+
+        assertFalse(t.apply("item/agentMessage/delta", answerDelta("Hello\n")))
+        assertTrue(t.apply("item/agentMessage/delta", answerDelta("Next section", itemId = "next")))
+        assertTrue(t.isTurnActive)
+        assertEquals("Hello\nHello\n\nNext section", replies(t.toChatMessages("thread", emptySet(), null)).single().content)
+    }
+
+    @Test
+    fun completedHistoryDoesNotKeepAnOlderLiveCopyDuringANewerTurn() {
+        val t = CodexTranscript("thread")
+        t.apply("item/agentMessage/delta", answerDelta("Hello", itemId = "live-answer"))
+        val nextTurn = buildJsonObject { put("id", "next-turn"); put("status", "inProgress") }
+        t.mergeHistory(listOf(completedTurn("Hello"), nextTurn), active = true)
+
+        assertTrue(t.isTurnActive)
+        assertEquals("Hello", replies(t.toChatMessages("thread", emptySet(), null)).single().content)
+    }
+
+    // Codex CLI 0.177.3 sends request_user_input_async as an agentMessage in both live events and full history.
+    private val asyncItem = CodexJson.parseToJsonElement("""
+        {"type":"agentMessage","id":"call_color","delivery":"async","phase":"final_answer",
+         "text":"Which color do you prefer?\n- Blue\n- Green",
+         "questions":[{"title":"Which color do you prefer?","options":["Blue","Green"]},
+                      {"title":"Project name?","options":null}]}
+    """).obj()!!
+
+    @Test
+    fun asyncQuestionSurvivesMoreWorkAndHistoryWithoutBlockingOrDuplicating() {
+        val t = CodexTranscript("thread")
+        val event = buildJsonObject { put("turnId", "turn"); put("item", asyncItem) }
+        t.apply("item/started", event)
+        val initial = requireNotNull(t.asyncQuestion(emptySet()))
+        t.apply("item/completed", event)
+        t.apply("item/agentMessage/delta", answerDelta("Still working"))
+        assertTrue(t.isTurnActive)
+        assertEquals(initial, t.asyncQuestion(emptySet()))
+        val questions = requireNotNull(initial.call.questionnaire).questions
+        assertEquals(2, questions.size)
+        assertEquals(listOf("Blue", "Green"), questions.first().options.map { it.id })
+        assertTrue(questions.last().options.isEmpty() && questions.last().allowCustomAnswer)
+
+        val history = buildJsonObject {
+            put("id", "turn")
+            put("status", "completed")
+            put("items", JsonArray(listOf(asyncItem, answerItem("Done"))))
+        }
+        t.loadHistory(listOf(history), active = false)
+        assertFalse(t.isTurnActive)
+        assertEquals(initial, t.asyncQuestion(emptySet()))
+        assertNull(t.asyncQuestion(initial.itemIds.toSet()))
+        assertTrue(t.toChatMessages("thread", emptySet(), null).single().content.endsWith("Done"))
+        t.mergeHistory(listOf(buildJsonObject { put("id", "next"); put("status", "inProgress") }), active = true)
+        assertNull(t.asyncQuestion(emptySet()))
+    }
+
+    @Test
+    fun asyncQuestionEndsOnSteeringAndPlainMessagesDoNotReopenIt() {
+        val t = CodexTranscript("thread")
+        fun complete(item: JsonObject) {
+            t.apply("item/completed", buildJsonObject { put("turnId", "turn"); put("item", item) })
+        }
+        complete(asyncItem)
+        assertNotNull(t.asyncQuestion(emptySet()))
+        complete(buildJsonObject { put("type", "userMessage"); put("id", "reply") })
+        complete(answerItem("Which color do you prefer?\n- Blue\n- Green"))
+        complete(buildJsonObject {
+            put("type", "agentMessage"); put("id", "notice"); put("delivery", "async"); put("text", "Update")
+        })
+        assertNull(t.asyncQuestion(emptySet()))
+    }
+
+    @Test
+    fun asyncAnswerUsesSelectedLabelsAndFreeTextAndOmitsSkippedQuestions() {
+        val text = CodexChatBackend.asyncAnswerText(listOf(
+            AskQuestionResponseItemDto("Which color?", selectedOptionIds = listOf("Green")),
+            AskQuestionResponseItemDto("Optional?", skipped = true),
+            AskQuestionResponseItemDto("Project name?", writeInResponse = " Leaf ")
+        ))
+        assertEquals("• Which color? — Green\n• Project name? — Leaf", text)
+    }
+
+    private fun answerItem(text: String, itemId: String = "answer") = buildJsonObject {
+        put("id", itemId)
+        put("type", "agentMessage")
+        put("text", text)
+    }
+
+    private fun answerDelta(text: String, itemId: String = "answer") = buildJsonObject {
+        put("turnId", "turn")
+        put("itemId", itemId)
+        put("delta", text)
+    }
+
+    private fun completedTurn(text: String) = buildJsonObject {
+        put("id", "turn")
+        put("status", "completed")
+        put("items", JsonArray(listOf(answerItem(text))))
     }
 }

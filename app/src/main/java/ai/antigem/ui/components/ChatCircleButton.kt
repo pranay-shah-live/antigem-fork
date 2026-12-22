@@ -3,6 +3,10 @@
 package ai.antigem.ui.components
 
 import ai.antigem.i18n.L
+import ai.antigem.theme.LocalUiSurfaceConfig
+import ai.antigem.theme.adjustBlur
+import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.foundation.LocalReducedMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +34,8 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPress
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -46,15 +52,37 @@ internal fun ChatCircleButton(
     size: Dp = GlassTopAppBarDefaults.ButtonSize,
     content: @Composable () -> Unit
 ) {
-    if (backdrop != null) {
-        GlassIconButton(onClick = onClick, backdrop = backdrop, material = GlassTopAppBarDefaults.buttonMaterial().adjustBlur(),
-            size = size, modifier = modifier, content = content)
+    val config = LocalUiSurfaceConfig.current
+    // Miuix 0.9.5-rc06 GlassIconButton always disables shading internally.
+    if (backdrop != null && config.liquid == null) {
+        GlassIconButton(
+            onClick = onClick,
+            backdrop = backdrop,
+            // The explicit backdrop already includes the header band at the selected strength.
+            inheritTopBarMaterial = false,
+            material = GlassTopAppBarDefaults.buttonMaterial().adjustBlur(config.blurPercent),
+            size = size,
+            modifier = modifier,
+            content = content
+        )
     } else {
         val interaction = remember { MutableInteractionSource() }
-        Box(
-            modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
+        val reducedMotion = LocalReducedMotion.current
+        val paint = if (backdrop == null) {
+            Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
                 .border(.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), CircleShape)
-                .glassPress(interaction)
+        } else {
+            Modifier.appGlassPanel(
+                backdrop = backdrop,
+                shape = remember(size) { GlassShape(size / 2) },
+                style = GlassDefaults.style(isAppInDarkTheme()),
+                material = GlassTopAppBarDefaults.buttonMaterial(),
+                stroke = GlassTopAppBarDefaults.buttonStroke(),
+            ).clip(CircleShape)
+        }
+        Box(
+            modifier.size(size).then(paint)
+                .then(if (reducedMotion) Modifier else Modifier.glassPress(interaction))
                 .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center
         ) { content() }

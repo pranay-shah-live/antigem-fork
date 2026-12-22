@@ -6,12 +6,19 @@ import androidx.activity.ComponentActivity
 import ai.antigem.ui.navigation.*
 import ai.antigem.ui.onboarding.AlphaPreviewScreen
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.data.local.TermuxSystemUpdate
+import ai.antigem.ui.settings.terminal.LocalUpdateView
+import ai.antigem.ui.settings.terminal.UpdateView
+import ai.antigem.ui.settings.terminal.TermuxUpdatePrompt
+import ai.antigem.ui.settings.terminal.dueTermuxUpdatePeriod
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
@@ -20,6 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import ai.antigem.theme.AppColors
+import ai.antigem.theme.LocalBaseScheme
+import ai.antigem.theme.LocalChatScheme
+import ai.antigem.theme.ThemeTerminal
+import ai.antigem.data.teams.TeamCore
+import ai.antigem.ui.teams.usesChatSurface
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import ai.antigem.theme.GeminiTheme
@@ -30,25 +44,17 @@ import ai.antigem.ui.chat.ChatViewModelHolder
 import ai.antigem.data.service.BackgroundRecovery
 import ai.antigem.ui.ide.IdeScreen
 import ai.antigem.ui.components.pageSnapshotSource
+import ai.antigem.ui.components.LocalBottomBar
+import ai.antigem.ui.components.EmbeddedNavigation
+import ai.antigem.ui.components.LocalEmbeddedNavigation
+import ai.antigem.ui.components.LocalBottomSpace
+import ai.antigem.ui.components.BottomNavigationBar
+import ai.antigem.ui.components.rememberBottomBar
+import ai.antigem.ui.components.overviewPage
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import ai.antigem.ui.components.hiddenWhileOffscreen
 import ai.antigem.i18n.L
-
-enum class AppViewMode {
-    CHAT,
-    IDE,
-    TERMINAL,
-    BROWSER,
-    NOTES,
-    FILES,
-    /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
-    RUN,
-    /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE,
-    /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
-    NETWORK,
-    /** Teams: AI members and their chats (docs/teams), kept once opened */
-    TEAMS
-} 
 
 class MainActivity : ComponentActivity() {
 
@@ -148,8 +154,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext, force = true) }
         resetTerminalLauncherOnce()
         ai.antigem.data.preferences.TerminalLauncherManager.restoreTerminalActivity(this)
+        // the Network Interceptor's on/off switch (its page, MCP presets and switcher item follow it)
         ai.antigem.data.netcap.NetcapFeature.init(this)
-        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
         ai.antigem.data.jarvis.JarvisController.attach(application, chatViewModel)
         ai.antigem.data.teams.TeamCore.attach(application, chatViewModel)
@@ -165,6 +171,9 @@ class MainActivity : ComponentActivity() {
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
+        // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
+        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
+        if (ai.antigem.data.media.YouTubeMediaSessionManager.handleNotificationIntent(intent)) chatViewModel.requestViewMode("BROWSER")
         // Home-screen shortcuts and widgets: the chat / page / script they asked for (not again when recreated); the
         // chat list they show is kept up to date from here on
         if (savedInstanceState == null) ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
@@ -256,6 +265,7 @@ class MainActivity : ComponentActivity() {
             }
             // The page overview: a card per page, opened from the switcher's pill or the overview pill
             var showPageOverview by remember { mutableStateOf(false) }
+            var allPages by remember { mutableStateOf(false) }
             val history = rememberWindowHistory(initialViewMode)
             val nav = rememberWindowNavigation(history, chatViewModel, onRoot = { moveTaskToBack(true) }) { left ->
                 if (!showPageOverview && chatViewModel.authPreferences.isPageOverviewInUseSync()) {
@@ -284,7 +294,20 @@ class MainActivity : ComponentActivity() {
             }
 
             val floatingSwitcherOrientation by chatViewModel.floatingSwitcherOrientation.collectAsState()
-            val floatingSwitcherItems by chatViewModel.floatingSwitcherItems.collectAsState()
+            val savedSwitcherItems by chatViewModel.floatingSwitcherItems.collectAsState()
+            // the Network page shows in the switcher and the page overview only while the Network Interceptor is on
+            // (Settings → Network Interceptor) and its engine is on the phone
+            val networkActive by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
+            val floatingSwitcherItems = remember(savedSwitcherItems, networkActive) {
+                if (networkActive) savedSwitcherItems else savedSwitcherItems.filter { it != "network" }
+            }
+            LaunchedEffect(networkActive) {
+                // just turned on (and downloaded): the page joins the switcher once (the user can take it out again)
+                if (networkActive && ai.antigem.data.netcap.NetcapFeature.takeAddToSwitcher(this@MainActivity)) {
+                    val cur = chatViewModel.authPreferences.getFloatingSwitcherItemsSync()
+                    if ("network" !in cur) chatViewModel.setFloatingSwitcherItems(cur + "network")
+                }
+            }
             val floatingSwitcherAutoCollapseSec by chatViewModel.floatingSwitcherAutoCollapseSec.collectAsState()
             val floatingSwitcherPosX by chatViewModel.floatingSwitcherPosX.collectAsState()
             val floatingSwitcherPosY by chatViewModel.floatingSwitcherPosY.collectAsState()
@@ -304,18 +327,17 @@ class MainActivity : ComponentActivity() {
             val switcherStyle by switcherPrefs.floatingSwitcherStyle
                 .collectAsState(initial = switcherPrefs.getFloatingSwitcherStyleSync())
             val switcherEdgeHandle = switcherStyle.equals("RIGHT_EDGE", ignoreCase = true)
-            val switcherEdgeHandleScale by switcherPrefs.floatingSwitcherEdgeHandleScale
-                .collectAsState(initial = switcherPrefs.getFloatingSwitcherEdgeHandleScaleSync())
+            val switcherAppearance by switcherPrefs.switcherAppearance
+                .collectAsState(initial = remember(switcherPrefs) { switcherPrefs.getSwitcherAppearanceSync() })
             val switcherShowLockButton by switcherPrefs.floatingSwitcherShowLockButton
                 .collectAsState(initial = switcherPrefs.getFloatingSwitcherShowLockButtonSync())
             val switcherLongPressLock by switcherPrefs.floatingSwitcherLongPressLock
                 .collectAsState(initial = switcherPrefs.getFloatingSwitcherLongPressLockSync())
             val switcherLongPressLockMs by switcherPrefs.floatingSwitcherLongPressLockMs
                 .collectAsState(initial = switcherPrefs.getFloatingSwitcherLongPressLockMsSync())
-            val switcherTapOpensOverview = pageOverviewMode == "SWITCHER"
-            val overviewPillEnabled = pageOverviewMode == "OWN_PILL"
-            val floatingSwitcherScale by switcherPrefs.floatingSwitcherScale
-                .collectAsState(initial = switcherPrefs.getFloatingSwitcherScaleSync())
+            val pillMode = ai.antigem.data.preferences.PillMode.from(pageOverviewMode)
+            val switcherTapOpensOverview = !pillMode.hasPanel
+            val overviewPillEnabled = pillMode.separateOverview
             val overviewPillScale by switcherPrefs.overviewPillScale
                 .collectAsState(initial = switcherPrefs.getOverviewPillScaleSync())
             val overviewPillPosX by switcherPrefs.overviewPillPosX
@@ -325,7 +347,10 @@ class MainActivity : ComponentActivity() {
             val pageOverviewLayout by switcherPrefs.pageOverviewLayout
                 .collectAsState(initial = switcherPrefs.getPageOverviewLayoutSync())
             // the page overview can be opened (from the switcher's tap or the overview pill): record the pages for it
-            val pageOverviewInUse = switcherTapOpensOverview || overviewPillEnabled
+            val bottomNavigation by switcherPrefs.bottomNavigation.collectAsState(
+                initial = remember(switcherPrefs) { switcherPrefs.bottomNavigationSync() }
+            )
+            val pageOverviewInUse = pillMode.hasOverview || bottomNavigation.enabled
             // Where the chat's bottom input area starts (root px); read only inside the switcher, so updates don't
             // recompose this whole screen.
             val chatBottomAreaTop = remember { mutableStateOf<Float?>(null) }
@@ -374,10 +399,10 @@ class MainActivity : ComponentActivity() {
             }
 
             // A two-finger tap opens the overview only while it is in use (Settings: the switcher pill or its own pill)
-            SideEffect { twoFingerTapEnabled = switcherTapOpensOverview || overviewPillEnabled }
+            SideEffect { twoFingerTapEnabled = pageOverviewInUse }
             // Overview turned off in Settings: free its page pictures
-            LaunchedEffect(switcherTapOpensOverview, overviewPillEnabled) {
-                if (!switcherTapOpensOverview && !overviewPillEnabled) {
+            LaunchedEffect(pageOverviewInUse) {
+                if (!pageOverviewInUse) {
                     ai.antigem.ui.components.PageSnapshots.shots.clear()
                     showPageOverview = false
                 }
@@ -385,31 +410,6 @@ class MainActivity : ComponentActivity() {
 
             val context = androidx.compose.ui.platform.LocalContext.current
             val view = androidx.compose.ui.platform.LocalView.current
-            // the terminal's bar icons: white on a dark terminal, dark on a light one (the light themes with a wallpaper)
-            val terminalIsLight = ai.antigem.theme.AppColors.terminalIsLight
-            DisposableEffect(history.activeMode, useDarkTheme, terminalIsLight) {
-                val window = (context as? android.app.Activity)?.window
-                if (window != null && !view.isInEditMode) {
-                    val insetsController = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                    if (history.activeMode == AppViewMode.TERMINAL) {
-                        window.statusBarColor = android.graphics.Color.TRANSPARENT
-                        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                        insetsController.isAppearanceLightStatusBars = terminalIsLight
-                        insetsController.isAppearanceLightNavigationBars = terminalIsLight
-                    } else {
-                        val bgArgb =
-                            if (useDarkTheme) ai.antigem.theme.ClaudeDarkBg.toArgb() else ai.antigem.theme.ClaudeCream.toArgb()
-                        // Transparent like Theme.kt: screens draw their own background behind it, and the
-                        // sidebar + scrim can extend over it.
-                        window.statusBarColor = android.graphics.Color.TRANSPARENT
-                        window.navigationBarColor = bgArgb
-                        insetsController.isAppearanceLightStatusBars = !useDarkTheme
-                        insetsController.isAppearanceLightNavigationBars = !useDarkTheme
-                    }
-                }
-                onDispose {}
-            }
-
             var showPermissionsDialog by remember {
                 mutableStateOf(!ai.antigem.ui.components.PermissionUtils.hasNotificationPermission(context))
             }
@@ -439,6 +439,40 @@ class MainActivity : ComponentActivity() {
                 ai.antigem.ui.components.LocalTalkBackOn provides talkBackOnRoot
             ) {
             GeminiTheme(darkTheme = useDarkTheme) {
+                val mode = history.activeMode
+                val terminalPanes = remember { mutableStateMapOf<AppViewMode, Unit>() }
+                val teamsChat = if (mode == AppViewMode.TEAMS && history.top.teamsHistory?.top?.route?.usesChatSurface == true) {
+                    TeamCore.startupState.collectAsState().value == TeamCore.StartupState.READY
+                } else false
+                val scheme = if (mode == AppViewMode.CHAT || teamsChat) LocalChatScheme.current else LocalBaseScheme.current
+                val ideSurface = if (AppViewMode.IDE in terminalPanes) ThemeTerminal.bg else AppColors.editorBg
+                val runSurface = if (AppViewMode.RUN in terminalPanes) ThemeTerminal.bg else AppColors.editorBg
+                // Match the actual canvas at the bottom edge, including the area
+                // below the capsule where Android draws its navigation controls.
+                val pageSurface = when (mode) {
+                    AppViewMode.IDE -> ideSurface
+                    AppViewMode.RUN -> runSurface
+                    AppViewMode.TERMINAL -> ThemeTerminal.bg
+                    AppViewMode.NETWORK -> AppColors.background
+                    AppViewMode.TEAMS -> if (teamsChat) scheme.material.surface else scheme.material.background
+                    AppViewMode.CHAT, AppViewMode.BROWSER, AppViewMode.FILES, AppViewMode.NOTES,
+                    AppViewMode.PRIVATE_SPACE, null -> scheme.material.surface
+                }
+                val barBackground = if (bottomNavigation.enabled) pageSurface else AppColors.background
+                val terminal = mode == AppViewMode.TERMINAL
+                val lightStatus = if (terminal) ThemeTerminal.isLight else !useDarkTheme
+                // Apply after GeminiTheme so a theme refresh cannot repaint the system
+                // gesture strip with the chat color while an editor palette is active.
+                SideEffect {
+                    val window = (context as? android.app.Activity)?.window
+                    if (window != null && !view.isInEditMode) {
+                        val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                        window.statusBarColor = android.graphics.Color.TRANSPARENT
+                        window.navigationBarColor = if (terminal) android.graphics.Color.TRANSPARENT else barBackground.toArgb()
+                        controller.isAppearanceLightStatusBars = lightStatus
+                        controller.isAppearanceLightNavigationBars = if (terminal) lightStatus else barBackground.luminance() > .18f
+                    }
+                }
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -534,12 +568,72 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // TalkBack only: without it the native views stay as they are (no extra work when the overview opens)
+                        // Both navigation styles share activation, terminal prerequisites and history.
+                        // Its Terminal needs a shell: SSH, server mode, or the local Linux tools (turned on here when
+                        // installed but off); without any, it offers to install the Linux tools instead.
+                        val switcherUseSsh by chatViewModel.useSshTerminal.collectAsState(initial = false)
+                        val switcherToolsInstalled by chatViewModel.isLocalToolsInstalled.collectAsState(initial = false)
+                        val switcherToolsEnabled by chatViewModel.isLocalToolsEnabled.collectAsState(initial = false)
+                        var showSwitcherToolsInstall by remember { mutableStateOf(false) }
+                        val openTerminalFromSwitcher: () -> Unit = {
+                            val ready = switcherUseSsh ||
+                                ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
+                                (switcherToolsInstalled && switcherToolsEnabled)
+                            when {
+                                ready -> {
+                                    nav.open(AppViewMode.TERMINAL)
+                                }
+                                switcherToolsInstalled -> {
+                                    chatViewModel.setLocalToolsEnabled(true)
+                                    nav.open(AppViewMode.TERMINAL)
+                                }
+                                else -> showSwitcherToolsInstall = true
+                            }
+                        }
+                        // A switcher Back follows the same caller without creating a new visit.
+                        val switcherNavigateBack: () -> Unit = {
+                            if (showPageOverview) showPageOverview = false
+                            else if (history.hasCaller || history.top.isSettings) onBackPressedDispatcher.onBackPressed()
+                        }
+                        // A pill tap (overview mode): open the overview, picturing the shown page first; again closes it
+                        fun toggleOverview(showAll: Boolean) {
+                            if (showPageOverview) {
+                                showPageOverview = false
+                            } else {
+                                allPages = showAll
+                                ai.antigem.ui.components.PageSnapshots.capture(this@MainActivity, currentViewMode)
+                                showPageOverview = true
+                            }
+                        }
+                        val togglePageOverview: () -> Unit = { toggleOverview(false) }
+                        // The two-finger shortcut follows the primary navigation style.
+                        val currentTogglePageOverview by rememberUpdatedState<() -> Unit>({ toggleOverview(bottomNavigation.enabled) })
+                        LaunchedEffect(Unit) { twoFingerTaps.collect { currentTogglePageOverview() } }
+                        val openPageFromOverview: (String) -> Unit = { id ->
+                            val mode = overviewPage(id)?.mode
+                            if (mode != null && mode != history.activeMode) {
+                                if (mode == AppViewMode.TERMINAL) openTerminalFromSwitcher()
+                                else nav.open(mode)
+                            }
+                            showPageOverview = false
+                        }
+                        val bottomBar = rememberBottomBar(bottomNavigation, terminalPanes)
+                        val pins = bottomNavigation.visiblePins(networkActive)
+                        val embeddedNavigation = if (bottomBar == null) null else EmbeddedNavigation(
+                            bottomBar.height, pins, bottomNavigation.haptics,
+                            onOpen = openPageFromOverview, onOverview = { toggleOverview(true) }
+                        )
+                        // The native views only need to leave TalkBack while covered.
                         val talkBackOn = ai.antigem.ui.components.LocalTalkBackOn.current
                         CompositionLocalProvider(
+                            LocalBottomBar provides bottomBar,
+                            LocalBottomSpace provides (bottomBar?.space ?: 0.dp),
                             ai.antigem.ui.components.LocalAppFocusCoordinator provides focusCoordinator,
                             ai.antigem.ui.components.LocalNavigationGlass provides
-                                ai.antigem.ui.components.rememberNavigationGlass(currentViewMode, showPageOverview),
+                                ai.antigem.ui.components.rememberNavigationGlass(
+                                    mode, showPageOverview || mode == null || (!bottomNavigation.showPills && (mode == AppViewMode.CHAT || bottomBar?.space == 0.dp)),
+                                    surface = pageSurface
+                                ),
                             // the page overview covers the pages: their native views (terminal, editor, WebView) leave TalkBack too
                             ai.antigem.ui.components.LocalCoveredForTalkBack provides ((showPageOverview || history.top.isSettings) && talkBackOn)
                         ) {
@@ -555,26 +649,31 @@ class MainActivity : ComponentActivity() {
                                         // hidden or under the page overview: out of TalkBack's and the keyboard's reach (draws the same)
                                         .hiddenWhileOffscreen(visibleMode == AppViewMode.CHAT)
                                 ) {
-                                    ChatScreen(
-                                        viewModel = chatViewModel,
-                                        windowVisible = visibleMode == AppViewMode.CHAT,
-                                        onNavigateToIde = {
-                                            nav.open(AppViewMode.IDE)
-                                        },
-                                        onNavigateToTerminal = {
-                                            nav.open(AppViewMode.TERMINAL)
-                                        },
-                                        onNavigateToBrowser = {
-                                            nav.open(AppViewMode.BROWSER)
-                                        },
-                                        onNavigateToNotes = {
-                                            nav.open(AppViewMode.NOTES)
-                                        },
-                                        onNavigateToFiles = {
-                                            nav.open(AppViewMode.FILES)
-                                        },
-                                        onBottomAreaTopChanged = { chatBottomAreaTop.value = it }
-                                    )
+                                    // History search owns the keyboard. Keep the covered composer
+                                    // at its resting height, including the tabs, until the drawer closes.
+                                    val tabs = if (LocalBottomSpace.current > 0.dp || nav.drawer.open) embeddedNavigation else null
+                                    CompositionLocalProvider(LocalEmbeddedNavigation provides tabs) {
+                                        ChatScreen(
+                                            viewModel = chatViewModel,
+                                            windowVisible = visibleMode == AppViewMode.CHAT,
+                                            onNavigateToIde = {
+                                                nav.open(AppViewMode.IDE)
+                                            },
+                                            onNavigateToTerminal = {
+                                                nav.open(AppViewMode.TERMINAL)
+                                            },
+                                            onNavigateToBrowser = {
+                                                nav.open(AppViewMode.BROWSER)
+                                            },
+                                            onNavigateToNotes = {
+                                                nav.open(AppViewMode.NOTES)
+                                            },
+                                            onNavigateToFiles = {
+                                                nav.open(AppViewMode.FILES)
+                                            },
+                                            onBottomAreaTopChanged = { chatBottomAreaTop.value = it }
+                                        )
+                                    }
                                 }
 
                                 // Persistent IDE Screen (Retains open tabs, daemon connection & state)
@@ -582,6 +681,9 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .paneLayer(nav, AppViewMode.IDE)
+                                        .then(if (bottomBar != null) Modifier.background(ideSurface)
+                                            .windowInsetsPadding(bottomBar.ime) else Modifier)
+                                        .padding(bottom = LocalBottomSpace.current)
                                         // its drawing, for its picture in the page overview (without the floating pills over it)
                                         .pageSnapshotSource(AppViewMode.IDE, pageOverviewInUse)
                                         // hidden or under the page overview: out of TalkBack's and the keyboard's reach (draws the same)
@@ -590,9 +692,6 @@ class MainActivity : ComponentActivity() {
                                     IdeScreen(
                                         viewModel = chatViewModel,
                                         isVisible = visibleMode == AppViewMode.IDE,
-                                        onNavigateToChat = {
-                                            nav.open(AppViewMode.CHAT)
-                                        },
                                         onExecuteRunCommand = { cmd ->
                                             // Connect with terminal / chat execution
                                         },
@@ -610,6 +709,8 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .paneLayer(nav, AppViewMode.TERMINAL)
+                                        .then(if (bottomBar != null) Modifier.background(ThemeTerminal.bg) else Modifier)
+                                        .padding(bottom = LocalBottomSpace.current)
                                         // its drawing, for its picture in the page overview (without the floating pills over it)
                                         .pageSnapshotSource(AppViewMode.TERMINAL, pageOverviewInUse)
                                         // hidden or under the page overview: out of TalkBack's and the keyboard's reach (draws the same)
@@ -618,8 +719,7 @@ class MainActivity : ComponentActivity() {
                                     if (currentViewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
                                         ai.antigem.ui.components.LocalTerminalContent(
                                             onClose = { if (history.activeMode == AppViewMode.TERMINAL) nav.back(visitId) },
-                                            isVisible = visibleMode == AppViewMode.TERMINAL,
-                                            onOpenSettings = { nav.settings(SettingsSection.TERMINAL) }
+                                            isVisible = visibleMode == AppViewMode.TERMINAL
                                         )
                                     }
                                 }
@@ -634,10 +734,13 @@ class MainActivity : ComponentActivity() {
                                         // hidden or under the page overview: out of TalkBack's and the keyboard's reach (draws the same)
                                         .hiddenWhileOffscreen(visibleMode == AppViewMode.BROWSER)
                                 ) {
-                                    BrowserScreen(
-                                        isVisible = visibleMode == AppViewMode.BROWSER,
-                                        onClose = { if (history.activeMode == AppViewMode.BROWSER) nav.back(visitId) }
-                                    )
+                                    val tabs = if (LocalBottomSpace.current > 0.dp) embeddedNavigation else null
+                                    CompositionLocalProvider(LocalEmbeddedNavigation provides tabs) {
+                                        BrowserScreen(
+                                            isVisible = visibleMode == AppViewMode.BROWSER,
+                                            onClose = { if (history.activeMode == AppViewMode.BROWSER) nav.back(visitId) }
+                                        )
+                                    }
                                 }
 
                                 // Persistent Notes Screen (Notes & to-do lists; open note and scroll survive switching away)
@@ -710,6 +813,8 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .paneLayer(nav, AppViewMode.RUN)
+                                        .then(if (bottomBar != null) Modifier.background(runSurface) else Modifier)
+                                        .padding(bottom = LocalBottomSpace.current)
                                         // its drawing, for its picture in the page overview (without the floating pills over it)
                                         .pageSnapshotSource(AppViewMode.RUN, pageOverviewInUse)
                                         // hidden or under the page overview: out of TalkBack's and the keyboard's reach (draws the same)
@@ -728,7 +833,6 @@ class MainActivity : ComponentActivity() {
 
                                 // Network Interceptor page: composed once opened, then kept (the list, filters and scroll stay); the
                                 // capture bubble and the capture notification open it
-                                val networkActive by ai.antigem.data.netcap.NetcapFeature.active.collectAsState()
                                 var hasEverOpenedNetwork by remember { mutableStateOf(false) }
                                 LaunchedEffect(networkActive) {
                                     if (!networkActive) {
@@ -782,6 +886,8 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .paneLayer(nav, AppViewMode.NETWORK)
+                                        .then(if (bottomBar != null) Modifier.background(AppColors.background) else Modifier)
+                                        .padding(bottom = LocalBottomSpace.current)
                                         .pageSnapshotSource(AppViewMode.NETWORK, pageOverviewInUse)
                                         .hiddenWhileOffscreen(visibleMode == AppViewMode.NETWORK)
                                 ) {
@@ -835,80 +941,41 @@ class MainActivity : ComponentActivity() {
                                 // it exists off screen, and never pictured for the page overview (PageSnapshots skips it)
                                 if (history.activeMode == AppViewMode.PRIVATE_SPACE) {
                                     // under the page overview: out of TalkBack's and the keyboard's reach
-                                    PaneBox(!showPageOverview, Modifier.fillMaxSize().hiddenWhileOffscreen(!showPageOverview)) {
+                                    PaneBox(!showPageOverview, Modifier.fillMaxSize()
+                                        .background(pageSurface)
+                                        .padding(bottom = LocalBottomSpace.current)
+                                        .hiddenWhileOffscreen(!showPageOverview)) {
                                         ai.antigem.ui.privatespace.PrivateSpaceScreen(
                                             onClose = { if (history.activeMode == AppViewMode.PRIVATE_SPACE) nav.back(visitId) }
                                         )
                                     }
                                 }
 
-                                WindowSettingsLayer(chatViewModel, covered = showPageOverview)
+                                // Settings owns the whole viewport, including search, forms and previews.
+                                CompositionLocalProvider(LocalBottomBar provides null, LocalBottomSpace provides 0.dp) {
+                                    WindowSettingsLayer(chatViewModel, covered = showPageOverview)
+                                }
 
-                                // Floating App Switcher Across Whole App (always on; renders on top of Chat, IDE, Terminal, Browser)
-                                // Its Terminal needs a shell: SSH, server mode, or the local Linux tools (turned on here when
-                                // installed but off); without any, it offers to install the Linux tools instead.
-                                val switcherUseSsh by chatViewModel.useSshTerminal.collectAsState(initial = false)
-                                val switcherToolsInstalled by chatViewModel.isLocalToolsInstalled.collectAsState(initial = false)
-                                val switcherToolsEnabled by chatViewModel.isLocalToolsEnabled.collectAsState(initial = false)
-                                var showSwitcherToolsInstall by remember { mutableStateOf(false) }
-                                val openTerminalFromSwitcher: () -> Unit = {
-                                    val ready = switcherUseSsh ||
-                                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
-                                        (switcherToolsInstalled && switcherToolsEnabled)
-                                    when {
-                                        ready -> {
-                                            nav.open(AppViewMode.TERMINAL)
-                                        }
-                                        switcherToolsInstalled -> {
-                                            chatViewModel.setLocalToolsEnabled(true)
-                                            nav.open(AppViewMode.TERMINAL)
-                                        }
-                                        else -> showSwitcherToolsInstall = true
+                                // Chat and Browser measure the tabs inside their own footers.
+                                if (bottomBar != null && mode != null && mode != AppViewMode.CHAT && mode != AppViewMode.BROWSER) {
+                                    ai.antigem.theme.EtaSurface(scheme) {
+                                        BottomNavigationBar(
+                                            config = bottomNavigation,
+                                            pins = pins,
+                                            active = history.activeMode,
+                                            covered = showPageOverview,
+                                            surface = pageSurface,
+                                            onOpen = openPageFromOverview,
+                                            onOverview = { toggleOverview(true) }
+                                        )
                                     }
-                                }
-                                // A switcher Back follows the same caller without creating a new visit.
-                                val switcherNavigateBack: () -> Unit = {
-                                    if (showPageOverview) showPageOverview = false
-                                    else if (history.hasCaller || history.top.isSettings) onBackPressedDispatcher.onBackPressed()
-                                }
-                                // A pill tap (overview mode): open the overview, picturing the shown page first; again closes it
-                                val togglePageOverview: () -> Unit = {
-                                    if (showPageOverview) {
-                                        showPageOverview = false
-                                    } else {
-                                        ai.antigem.ui.components.PageSnapshots.capture(this@MainActivity, currentViewMode)
-                                        showPageOverview = true
-                                    }
-                                }
-                                // A two-finger tap anywhere (see dispatchTouchEvent): same as a tap on the pill
-                                val currentTogglePageOverview by rememberUpdatedState(togglePageOverview)
-                                LaunchedEffect(Unit) { twoFingerTaps.collect { currentTogglePageOverview() } }
-                                val openPageFromOverview: (String) -> Unit = { id ->
-                                    val mode = when (id) {
-                                        "chat" -> AppViewMode.CHAT
-                                        "ide" -> AppViewMode.IDE
-                                        "browser" -> AppViewMode.BROWSER
-                                        "notes" -> AppViewMode.NOTES
-                                        "files" -> AppViewMode.FILES
-                                        "run" -> AppViewMode.RUN
-                                        "private" -> AppViewMode.PRIVATE_SPACE
-                                        "network" -> if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) AppViewMode.NETWORK else null
-                                        "teams" -> AppViewMode.TEAMS
-                                        else -> null
-                                    }
-                                    when {
-                                        id == "terminal" -> openTerminalFromSwitcher()
-                                        mode != null && mode != history.activeMode -> {
-                                            nav.open(mode)
-                                        }
-                                    }
-                                    showPageOverview = false // after the page change (see switcherNavigateBack)
                                 }
                                 val pageOverviewScope = rememberCoroutineScope()
                                 ai.antigem.ui.components.PageOverview(
                                     visible = showPageOverview,
                                     currentViewMode = history.activeMode,
-                                    items = floatingSwitcherItems,
+                                    items = if (allPages) bottomNavigation.overview.filter { networkActive || it != "network" }
+                                        else floatingSwitcherItems,
                                     layout = pageOverviewLayout,
                                     chatWorking = chatViewModel.isStreaming,
                                     chatConversation = chatViewModel.currentConversation,
@@ -916,13 +983,16 @@ class MainActivity : ComponentActivity() {
                                     onLayoutChange = { layout ->
                                         pageOverviewScope.launch { switcherPrefs.savePageOverviewLayout(layout) }
                                     },
-                                    // a tile held and dragged to a new place: the switcher's order (its panel and Settings follow)
-                                    onReorder = { order -> chatViewModel.setFloatingSwitcherItems(order) },
+                                    // Reordering all pages must never unhide a user's hidden pill destinations.
+                                    onReorder = { order ->
+                                        if (allPages) lifecycleScope.launch {
+                                            switcherPrefs.editBottomNavigation { it.withOverviewOrder(order) }
+                                        } else chatViewModel.setFloatingSwitcherItems(order)
+                                    },
                                     onDismiss = { showPageOverview = false },
                                     keepScroll = pageOverviewKeepScroll
                                 )
-                                ai.antigem.ui.components.FloatingSwitcherWidget(
-                                    settingsEdge = history.top.isSettings,
+                                if (bottomNavigation.showPills && mode != null) ai.antigem.ui.components.FloatingSwitcherWidget(
                                     currentViewMode = history.activeMode,
                                     orientation = floatingSwitcherOrientation,
                                     items = floatingSwitcherItems,
@@ -930,7 +1000,7 @@ class MainActivity : ComponentActivity() {
                                     savedPosXRatio = floatingSwitcherPosX,
                                     savedPosYRatio = floatingSwitcherPosY,
                                     handleIcon = floatingSwitcherHandleIcon,
-                                    scale = floatingSwitcherScale,
+                                    appearance = switcherAppearance,
                                     tapOpensOverview = switcherTapOpensOverview,
                                     onOpenOverview = togglePageOverview,
                                     positionLocked = switcherLocked,
@@ -938,7 +1008,6 @@ class MainActivity : ComponentActivity() {
                                         lifecycleScope.launch { switcherPrefs.saveFloatingSwitcherLocked(locked) }
                                     },
                                     edgeHandleStyle = switcherEdgeHandle,
-                                    edgeHandleScale = switcherEdgeHandleScale,
                                     showLockButtonInPanel = switcherShowLockButton,
                                     longPressLockEnabled = switcherLongPressLock,
                                     longPressLockMs = switcherLongPressLockMs,
@@ -969,9 +1038,7 @@ class MainActivity : ComponentActivity() {
                                         nav.open(AppViewMode.PRIVATE_SPACE)
                                     },
                                     onNavigateToNetwork = {
-                                        if (ai.antigem.data.netcap.NetcapFeature.isActive(this@MainActivity)) {
-                                            nav.open(AppViewMode.NETWORK)
-                                        }
+                                        nav.open(AppViewMode.NETWORK)
                                     },
                                     onNavigateToTeams = {
                                         nav.open(AppViewMode.TEAMS)
@@ -983,10 +1050,9 @@ class MainActivity : ComponentActivity() {
                                     onOrientationChange = { chatViewModel.setFloatingSwitcherOrientation(it) }
                                 )
                                 // The overview pill: a second pill that only opens the page overview (Settings → Appearance)
-                                if (overviewPillEnabled) {
+                                if (bottomNavigation.showPills && mode != null && overviewPillEnabled) {
                                     val overviewPillScope = rememberCoroutineScope()
                                     ai.antigem.ui.components.FloatingSwitcherWidget(
-                                        settingsEdge = history.top.isSettings,
                                         currentViewMode = history.activeMode,
                                         orientation = floatingSwitcherOrientation,
                                         items = floatingSwitcherItems,
@@ -994,7 +1060,7 @@ class MainActivity : ComponentActivity() {
                                         savedPosXRatio = overviewPillPosX,
                                         savedPosYRatio = overviewPillPosY,
                                         handleIconOverride = ai.antigem.ui.components.PageOverviewPillIcon,
-                                        scale = overviewPillScale,
+                                        appearance = ai.antigem.data.preferences.SwitcherAppearance(pillScale = overviewPillScale),
                                         tapOpensOverview = true,
                                         onOpenOverview = togglePageOverview,
                                         positionLocked = switcherLocked,
@@ -1110,6 +1176,13 @@ class MainActivity : ComponentActivity() {
                                 // another chat needs you or has finished: a small banner at the top
                                 ai.antigem.ui.attention.AttentionBanner()
 
+                                // the "Is AntiGem being good to you?" ask (Settings → Donate): after a reply finishes, days
+                                // into using the app, at most twice in all; nothing at start-up
+                                ai.antigem.ui.donate.DonateAskHost(
+                                    prefs = chatViewModel.authPreferences,
+                                    working = chatViewModel.isCurrentChatActivelyRunning
+                                )
+
                                 // Global Network Inspector Dialog
                                 if (showNetworkInspectorDialog) {
                                     ai.antigem.ui.components.NetworkInspectorDialog(
@@ -1120,12 +1193,20 @@ class MainActivity : ComponentActivity() {
                                 // The start-up notices, one at a time, a moment apart, never over another dialog (and never during
                                 // the first setup, which is on screen instead): the app's update, beta updates turned off, the
                                 // settings file rebuilt, the community language's update, then the ones for people who used the
-                                // app before the setup existed: the security review and the Terminal icon. When none is open or
-                                // waiting the app is "quiet" (StartupGate): the agy update question and the menu tip wait for that.
+                                // app before the setup existed: the security review and the Terminal icon. Termux updates come last.
+                                // StartupGate holds the agy update question and menu tip until the queue is quiet.
                                 val noticeScope = rememberCoroutineScope()
                                 val prefsForNotices = chatViewModel.authPreferences
+                                val linuxPeriod = dueTermuxUpdatePeriod(prefsForNotices)
+                                var answeredPeriod by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+                                val linuxDue = linuxPeriod != null && linuxPeriod != answeredPeriod
+                                val linuxUpdate by TermuxSystemUpdate.state.collectAsState()
+                                var updateView by LocalUpdateView.current
                                 val securityReviewDone by prefsForNotices.hasCompletedSecurityReview.collectAsState(initial = true)
                                 val launcherQuestionDone by prefsForNotices.hasSeenTerminalLauncherOnboarding.collectAsState(initial = true)
+                                val savedLauncherStyle by prefsForNotices.terminalLauncherStyle.collectAsState(
+                                    initial = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM
+                                )
                                 val gemmyIntroDone by prefsForNotices.hasSeenGemmyIntro.collectAsState(initial = true)
                                 // "Meet Gemmy" isn't asked after the setup any more (new users pick it on the setup's "Make it
                                 // yours" page). Someone from before who never answered it never saw Gemmy: it is marked as
@@ -1138,7 +1219,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 // answered now (their saved flag follows a moment later)
                                 var answeredNotices by remember { mutableStateOf(emptySet<String>()) }
-                                val otherDialogOpen = showNetworkInspectorDialog || showSwitcherToolsInstall || incomingFiles != null
+                                val otherDialogOpen = showNetworkInspectorDialog || showSwitcherToolsInstall ||
+                                    incomingFiles != null || updateView == UpdateView.EXPANDED
                                 val dueNotice: String? = when {
                                     !appUpdateCheckDone -> null
                                     pendingUpdateInfo != null -> "update"
@@ -1147,6 +1229,7 @@ class MainActivity : ComponentActivity() {
                                     languageUpdateOffer != null -> "language"
                                     !securityReviewDone && "security" !in answeredNotices -> "security"
                                     !launcherQuestionDone && "terminal_icon" !in answeredNotices -> "terminal_icon"
+                                    linuxDue && !linuxUpdate.running -> "termux_update"
                                     else -> null
                                 }
                                 var shownNotice by remember { mutableStateOf<String?>(null) }
@@ -1166,6 +1249,17 @@ class MainActivity : ComponentActivity() {
                                     ai.antigem.ui.onboarding.StartupGate.set(appUpdateCheckDone && dueNotice == null && shownNotice == null && !otherDialogOpen)
                                 }
                                 when (shownNotice) {
+                                    "termux_update" -> if (linuxDue && !linuxUpdate.running && !otherDialogOpen) {
+                                        TermuxUpdatePrompt(
+                                            prefsForNotices, reminder = true,
+                                            onStart = {
+                                                answeredPeriod = linuxPeriod
+                                                TermuxSystemUpdate.start(applicationContext, prefsForNotices)
+                                                updateView = UpdateView.EXPANDED
+                                            },
+                                            onDismiss = { answeredPeriod = linuxPeriod }
+                                        )
+                                    }
                                     "update" -> pendingUpdateInfo?.let { updateInfo ->
                                         ai.antigem.ui.updater.AppUpdateDialog(
                                             updateInfo = updateInfo,
@@ -1198,7 +1292,9 @@ class MainActivity : ComponentActivity() {
                                     // the separate Terminal icon became opt-in: asked again once, "hidden" preselected
                                     "terminal_icon" -> ai.antigem.ui.onboarding.TerminalLauncherOnboardingDialog(
                                         initialEnabled = remember { ai.antigem.data.preferences.TerminalLauncherManager.isLauncherEnabled(this@MainActivity) },
-                                        initialStyle = remember { ai.antigem.data.preferences.TerminalLauncherManager.getLauncherStyle(this@MainActivity) },
+                                        initialStyle = remember(savedLauncherStyle) {
+                                            ai.antigem.data.preferences.TerminalLauncherManager.getLauncherStyle(this@MainActivity, savedLauncherStyle)
+                                        },
                                         onConfirm = { enabled, style ->
                                             answeredNotices = answeredNotices + "terminal_icon"
                                             noticeScope.launch {
@@ -1241,6 +1337,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (mainReady) ai.antigem.data.local.LocalServerManager.onChatVisible(applicationContext)
+    }
+
     override fun onResume() {
         super.onResume()
         if (!mainReady) return
@@ -1266,6 +1367,9 @@ class MainActivity : ComponentActivity() {
         handleIncomingFileIntent(intent)
         handleJarvisIntent(intent)
         handleVoiceCallIntent(intent)
+        // the capture notification's tap: the Network page (also on a cold start, through the first page shown)
+        if (ai.antigem.ui.netcap.NetFloating.handleIntent(intent)) chatViewModel.requestViewMode("NETWORK")
+        if (ai.antigem.data.media.YouTubeMediaSessionManager.handleNotificationIntent(intent)) chatViewModel.requestViewMode("BROWSER")
         ai.antigem.data.homescreen.HomeRouter.handle(this, chatViewModel, intent)
     }
 
@@ -1279,8 +1383,10 @@ class MainActivity : ComponentActivity() {
         if (!prefs.takeTerminalLauncherResetSync()) return
         val launcher = ai.antigem.data.preferences.TerminalLauncherManager
         if (!launcher.isLauncherEnabled(this)) return
-        launcher.applyLauncherSetting(this, enabled = false, style = launcher.getLauncherStyle(this))
+        val previousStyle = launcher.getLauncherStyle(this)
+        launcher.applyLauncherSetting(this, enabled = false, style = previousStyle)
         lifecycleScope.launch {
+            prefs.setTerminalLauncherStyle(previousStyle)
             prefs.setTerminalLauncherEnabled(false)
             prefs.setHasSeenTerminalLauncherOnboarding(false)
         }
@@ -1307,6 +1413,8 @@ class MainActivity : ComponentActivity() {
         ai.antigem.data.voice.VoiceCallLauncher.requestStart()
     }
 
+    private var incomingFileJob: kotlinx.coroutines.Job? = null
+
     /**
      * Files opened with or shared to AntiGem. Shared conversations (.antigem) import directly; everything else (one file,
      * many files, or plain text / code) asks first: open in the code editor, preview, or save to a folder.
@@ -1329,44 +1437,49 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val items = uris.map { share.describe(this, it, intent.type) }
-        if (items.size == 1) {
-            val item = items.first()
-            val lower = item.name.lowercase()
-            if (lower.endsWith(".antigem")) {
-                chatViewModel.loadSharedConversationFromUri(this, item.uri!!, item.name)
-                return
+        incomingFileJob?.cancel()
+        incomingFileJob = lifecycleScope.launch {
+            val items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.map { share.describe(this@MainActivity, it, intent.type) }
             }
-            // a mini app package opened with / shared to "AntiGem" instead of "Mini app installer": install it
-            if (lower.endsWith(".agapp") || intent.type == ai.antigem.data.miniapps.MiniAppSigning.MIME) {
-                val install = Intent(this, ai.antigem.ui.miniapps.MiniAppInstallActivity::class.java).setAction(Intent.ACTION_VIEW)
-                    .setDataAndType(item.uri, ai.antigem.data.miniapps.MiniAppSigning.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                // a private uri got here only from AntiGem itself (checked above): the installer may open it too
-                if (ai.antigem.data.files.IncomingUriGuard.isAntiGemPrivate(this, item.uri!!)) ai.antigem.data.files.IncomingUriGuard.signOwn(this, install)
-                startActivity(install)
-                return
-            }
-            // exported trajectories can arrive without the .antigem name: peek at the header
-            val kind = item.kind
-            if (kind == ai.antigem.data.files.FileKind.DATA || kind == ai.antigem.data.files.FileKind.TEXT ||
-                kind == ai.antigem.data.files.FileKind.BINARY
-            ) {
-                val header = try {
-                    contentResolver.openInputStream(item.uri!!)?.bufferedReader(Charsets.UTF_8)?.use {
-                        val chars = CharArray(150)
-                        val read = it.read(chars, 0, 150)
-                        if (read > 0) String(chars, 0, read) else ""
-                    } ?: ""
-                } catch (_: Exception) {
-                    ""
+            if (items.size == 1) {
+                val item = items.first()
+                val lower = item.name.lowercase()
+                if (lower.endsWith(".antigem")) {
+                    chatViewModel.loadSharedConversationFromUri(this@MainActivity, item.uri!!, item.name)
+                    return@launch
                 }
-                if (header.contains("\"antigem_trajectory\"")) {
-                    chatViewModel.loadSharedConversationFromUri(this, item.uri!!, item.name)
-                    return
+                // a mini app package opened with / shared to "AntiGem" instead of "Mini app installer": install it
+                if (lower.endsWith(".agapp") || intent.type == ai.antigem.data.miniapps.MiniAppSigning.MIME) {
+                    val install = Intent(this@MainActivity, ai.antigem.ui.miniapps.MiniAppInstallActivity::class.java).setAction(Intent.ACTION_VIEW)
+                        .setDataAndType(item.uri, ai.antigem.data.miniapps.MiniAppSigning.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // a private uri got here only from AntiGem itself (checked above): the installer may open it too
+                    if (ai.antigem.data.files.IncomingUriGuard.isAntiGemPrivate(this@MainActivity, item.uri!!)) ai.antigem.data.files.IncomingUriGuard.signOwn(this@MainActivity, install)
+                    startActivity(install)
+                    return@launch
+                }
+                // exported trajectories can arrive without the .antigem name: peek at the header
+                val kind = item.kind
+                if (kind == ai.antigem.data.files.FileKind.DATA || kind == ai.antigem.data.files.FileKind.TEXT ||
+                    kind == ai.antigem.data.files.FileKind.BINARY
+                ) {
+                    val header = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openInputStream(item.uri!!)?.bufferedReader(Charsets.UTF_8)?.use {
+                                val chars = CharArray(150)
+                                val read = it.read(chars, 0, chars.size)
+                                if (read > 0) String(chars, 0, read) else ""
+                            }.orEmpty()
+                        }.getOrDefault("")
+                    }
+                    if (header.contains("\"antigem_trajectory\"")) {
+                        chatViewModel.loadSharedConversationFromUri(this@MainActivity, item.uri!!, item.name)
+                        return@launch
+                    }
                 }
             }
+            share.offer(items)
         }
-        share.offer(items)
     }
 
     /** "Open in code editor" from the share dialog. */

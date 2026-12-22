@@ -1,7 +1,19 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.BuildConfig
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.i18n.L
+
+/** Shared by the Agents directory and the chat controls shortcut. */
+internal val AgentKind.settingsSection: SettingsSection
+    get() = when (this) {
+        AgentKind.AGY -> SettingsSection.ANTIGRAVITY
+        AgentKind.CLAUDE -> SettingsSection.CLAUDE
+        AgentKind.OPENCODE -> SettingsSection.OPENCODE
+        AgentKind.CODEX -> SettingsSection.CODEX
+        AgentKind.DSH -> SettingsSection.DSH
+        AgentKind.LOCAL -> SettingsSection.LOCAL
+    }
 
 /**
  * The Settings pages. A new entry is found by Settings search on its own (title and subtitle). A new ROW on any page is
@@ -11,6 +23,7 @@ import ai.antigem.i18n.L
 enum class SettingsSection(private val titleText: () -> String, private val subtitleText: () -> String) {
     MAIN({ L.common.settings }, { L.settings.dialog.configureYourAntigemExperience }),
     CHAT_NAVIGATION({ L.settings.home.chat }, { L.settings.home.chatHint }),
+    READ_ALOUD({ L.components.readAloud.readAloud }, { L.speech.chatHint }),
     MESSAGE_DETAILS({ L.settings.personal.messageDetails }, { L.settings.personal.messageDetailsHint }),
     AGENT_STEPS({ L.settings.personal.agentSteps }, { L.settings.personal.agentStepsHint }),
     CHAT_LINKS({ L.settings.personal.chatLinks }, { L.settings.personal.chatLinksHint }),
@@ -18,9 +31,10 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     CHAT_HEADER({ L.settings.personal.chatHeader }, { L.settings.personal.chatHeaderHint }),
     CHAT_SIDEBAR({ L.settings.personal.chatSidebar }, { L.settings.personal.chatSidebarHint }),
     CHAT_JUMP({ L.settings.dialog.jumpToBottomButton }, { L.settings.dialog.jumpToBottomButtonHint }),
+    BOTTOM_NAVIGATION({ L.settings.bottomNav.title }, { L.settings.bottomNav.hint }),
     PILL_HANDLE({ L.settings.personal.pillHandle }, { L.settings.personal.pillHandleHint }),
     PILL_PAGES({ L.settings.dialog.pillGroupPages }, { L.settings.personal.pillPagesHint }),
-    PILL_OVERVIEW({ L.settings.dialog.pillGroupOverview }, { L.settings.personal.pillOverviewHint }),
+    PILL_OVERVIEW({ L.settings.personal.pillAction }, { L.settings.personal.pillOverviewHint }),
     PILL_POSITION({ L.settings.personal.pillPosition }, { L.settings.personal.pillPositionHint }),
     LANGUAGE_STORE({ L.settings.language.getMore }, { L.settings.language.getMoreAbout }),
     LANGUAGE_CREATE({ L.settings.personal.languageCreate }, { L.settings.personal.languageCreateHint }),
@@ -38,6 +52,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     DATA_RECOVERY({ L.settings.home.data }, { L.settings.home.dataHint }),
     ABOUT_HELP({ L.settings.home.about }, { L.settings.home.aboutHint }),
     AGENT_SELECTION({ L.settings.home.selection }, { L.settings.home.selectionHint }),
+    CHAT_WALLPAPER({ L.settings.chatWallpaper.title }, { L.settings.chatWallpaper.hint }),
     GLASS_MOTION({ L.settings.alpha.glass }, { L.settings.alpha.glassHint }),
     THEMES({ L.settings.eta.colors }, { L.settings.dialog.lightAndDarkModeAndThe }),
     CUSTOM_FONTS({ L.settings.fonts.title }, { L.settings.fonts.hint }),
@@ -78,6 +93,9 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     GITHUB_ACCOUNT({ L.settings.connections.account }, { L.settings.connections.accountInfo }),
     GITHUB_IDENTITY({ L.settings.connections.identity }, { L.settings.connections.identityInfo }),
     GITHUB_REPOS({ L.settings.connections.repos }, { L.settings.connections.repoInfo }),
+    GITLAB_ACCOUNT({ L.settings.connections.gitlabAccount }, { L.settings.connections.gitlabAccountInfo }),
+    GITLAB_IDENTITY({ L.settings.connections.identity }, { L.settings.connections.identityInfo }),
+    GITLAB_REPOS({ L.settings.connections.repos }, { L.settings.connections.repoInfo }),
     APP_RESET({ L.settings.connections.reset }, { L.settings.connections.resetInfo }),
     CONNECT_PC({ L.settings.dialog.connectToPc }, { L.settings.dialog.useTheAgentsOnYourPc }),
     AGENT_TOOLS({ L.settings.extensions.agentTools }, { L.settings.extensions.agentHint }),
@@ -107,6 +125,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     ANTIGRAVITY({ L.common.antigravity }, { L.settings.dialog.accountCliMcpServersSkillsPlugins }),
     AGY_ACCOUNT({ L.settings.agents.account }, { L.settings.dialog.googleSignInAgyVersionAnd }),
     AGY_ACCOUNTS({ L.agents.agyAccountsUi.savedAccounts }, { L.settings.dialog.googleSignInAgyVersionAnd }),
+    AGY_PROVIDER({ L.agyProvider.title }, { L.agyProvider.hint }),
     AGY_PRIVACY({ L.settings.agents.privacy }, { L.agents.agyHubConnectionCard.antigemTalksToTheAntigravityHub }),
     AGY_RULES({ L.settings.agents.rules }, { L.settings.dialog.explicitAllowDenyAndAskRules }),
     AGY_PROJECTS({ L.settings.agents.projects }, { L.settings.dialog.projectsCanInheritTheGlobalPolicy }),
@@ -179,6 +198,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     UTILITIES({ L.settings.dialog.utilities }, { L.settings.dialog.handyDeviceTools }),
     GITHUB({ L.settings.shell.github }, { L.settings.dialog.signInWithTheGithubCli }),
     WEB_SYNC({ L.webSync.title }, { L.settings.home.connectionsHint }),
+    GITLAB({ L.settings.shell.gitlab }, { L.settings.dialog.signInWithTheGitlabCli }),
     ADB_CONNECT({ L.settings.setup.access }, { L.settings.setup.accessHint }),
     ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
     NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
@@ -245,15 +265,15 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         TEAMS_HISTORY, TEAMS_FRESH, TEAMS_NOTIFICATIONS, TEAMS_BUDGET, TEAMS_KNOWLEDGE -> TEAMS
         TEAMS_RULE -> TEAMS_FRESH
         TEAMS_CARRY -> TEAMS_RULE
-        GLASS_MOTION, THEMES, TEXT_SIZE, CUSTOM_FONTS, PETS -> APPEARANCE
-        MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR, CHAT_JUMP -> CHAT_NAVIGATION
+        GLASS_MOTION, CHAT_WALLPAPER, THEMES, TEXT_SIZE, CUSTOM_FONTS, PETS -> APPEARANCE
+        READ_ALOUD, MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR, CHAT_JUMP -> CHAT_NAVIGATION
         PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION -> FLOATING_PILLS
         LANGUAGE_STORE, LANGUAGE_CREATE -> LANGUAGE
         HOME_WIDGETS, HOME_LOOK, HOME_CHATS, HOME_MENU, HOME_SCRIPTS, HOME_TERMINAL, HOME_SECURITY -> HOME_SCREEN
         STEM_BUNDLE, STEM_INSTRUCTIONS -> STEM_RENDERING
-        STEM_RENDERING, FLOATING_PILLS -> CHAT_NAVIGATION
+        STEM_RENDERING, FLOATING_PILLS, BOTTOM_NAVIGATION -> CHAT_NAVIGATION
         ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, DSH, LOCAL, AGENT_SELECTION -> AGENTS
-        SERVERS, CONNECT_PC, GITHUB -> CONNECTIONS
+        SERVERS, CONNECT_PC, GITHUB, GITLAB -> CONNECTIONS
         ADB_CONNECT, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, REA, ANDROID_DEV -> DEVICE_TOOLS
         WEBVIEW_EXTENSIONS, SLASH_COMMANDS, AGENT_TOOLS -> EXTENSIONS
         PLUGIN_REPOSITORIES -> WEBVIEW_EXTENSIONS
@@ -266,7 +286,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         TERMUX_SUPPORT -> TERMINAL_LINUX
         LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS -> LOCAL
         AGY_RULES, AGY_PROJECTS, AGY_APPROVAL -> COMMANDS
-        AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PRIVACY, AGY_CLI, AGY_CLOUD, AGY_VOICE, MCP, AGY_MCP_CATALOG, SKILLS_PLUGINS, AGY_PLUGINS, COMMANDS -> ANTIGRAVITY
+        AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PROVIDER, AGY_PRIVACY, AGY_CLI, AGY_CLOUD, AGY_VOICE, MCP, AGY_MCP_CATALOG, SKILLS_PLUGINS, AGY_PLUGINS, COMMANDS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
@@ -277,6 +297,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         SERVER_ADDRESSES, SERVER_SSH, SERVER_CONTROL, SERVER_FORWARDS, SERVER_SECURITY, SERVER_PATHS, UBUNTU_CHROOT -> SERVERS
         UBUNTU_SESSION, UBUNTU_STORAGE, UBUNTU_NETWORK, UBUNTU_PACKAGES, UBUNTU_BACKUP, UBUNTU_MAINTENANCE -> UBUNTU_CHROOT
         GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS -> GITHUB
+        GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS -> GITLAB
         APP_RESET -> DATA_RECOVERY
         GLOBAL_CONTEXT, AGENT_MEMORY, EGM -> AGENTS
         MEMORY_LIST, AGENT_HISTORY -> AGENT_MEMORY
@@ -291,11 +312,11 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
 }
 
 /**
- * Pages that run the Termux environment's own tools (Termux:API, backups, the GitHub CLI). REA, Android development
- * and the X11 desktop work in the Ubuntu chroot too (they install into it), so they are not here.
+ * Pages that run the Termux environment's own tools (Termux:API, backups). GitHub, GitLab, REA, Android development
+ * and the X11 desktop work in the Ubuntu chroot too, so they are not here.
  */
 private val termuxOnlySections = setOf(
-    SettingsSection.TERMUX_SUPPORT, SettingsSection.TERMUX_API, SettingsSection.BACKUPS, SettingsSection.GITHUB, SettingsSection.GITHUB_ACCOUNT, SettingsSection.GITHUB_IDENTITY, SettingsSection.GITHUB_REPOS
+    SettingsSection.TERMUX_SUPPORT, SettingsSection.TERMUX_API, SettingsSection.BACKUPS
 )
 
 /** The Ubuntu chroot is this phone's runtime (not server mode): Termux-only pages show a notice instead. */

@@ -1,5 +1,6 @@
 package ai.antigem.data.jarvis
 
+import ai.antigem.data.audio.speech.VoiceProfiles
 import android.content.Context
 import android.content.SharedPreferences
 import ai.antigem.domain.model.AgentKind
@@ -74,17 +75,15 @@ object JarvisPreferences {
     val memory = pref("memory", "")
 
     // ---- voice output
-    /** "android" (device TTS), "google_cloud" or "openai" (any OpenAI-compatible /audio/speech API). */
+    internal lateinit var voices: VoiceProfiles
+        private set
+    internal fun savedVoices() = if (::voices.isInitialized) voices else null
+    /** Kept for Web Sync compatibility alongside upstream [voices]. */
     val ttsEngine = pref("tts_engine", "android")
-    /** The user picked the engine themselves: a configured API voice then does not override that choice. */
-    val ttsEngineChosen = pref("tts_engine_chosen", false)
     val ttsVoice = pref("tts_voice", "")
     val ttsLanguage = pref("tts_language", "")
     val ttsRate = pref("tts_rate", 1.0f)
     val ttsPitch = pref("tts_pitch", 1.0f)
-    val ttsApiKey = pref("tts_api_key", "")
-    val ttsBaseUrl = pref("tts_base_url", "")
-    val ttsModel = pref("tts_model", "")
     /** Jarvis says short progress updates while it works. */
     val speakProgress = pref("speak_progress", false)
     /** Quiet mode: Jarvis shows its answers on the card instead of saying them (meetings, night). */
@@ -270,6 +269,7 @@ object JarvisPreferences {
     fun init(context: Context) {
         if (sp != null) return
         val p = context.applicationContext.getSharedPreferences("jarvis_prefs", Context.MODE_PRIVATE)
+        voices = VoiceProfiles(p, "jarvis")
         sp = p
         all.forEach { it.load(p) }
         _chatIds.value = p.getStringSet("chat_ids", emptySet())?.toSet().orEmpty()

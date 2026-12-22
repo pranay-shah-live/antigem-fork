@@ -11,6 +11,12 @@ interface AgentChatBackend {
     val conversations: StateFlow<List<Conversation>>
     val currentConversation: StateFlow<Conversation?>
     val messages: StateFlow<List<ChatMessage>>
+    /** Live commands for the selected chat, independent of history and the feed window. */
+    val runningCommands: StateFlow<List<RunningCommand>> get() = noCommands
+    /** Current live turn id for command ownership tracking (BridgeCommands). */
+    val queueTurn: StateFlow<ai.antigem.data.agent.queue.QueueTurn?> get() = noQueueTurn
+    /** True means the request was accepted. Only an agent event or snapshot confirms exit. */
+    suspend fun killRunningCommand(command: RunningCommand): Boolean = false
     val isStreaming: StateFlow<Boolean>
     val isLoadingConversation: StateFlow<Boolean>
     val conversationError: StateFlow<String?>
@@ -53,3 +59,6 @@ interface AgentChatBackend {
      */
     fun requestToolDetail(toolCall: ai.antigem.domain.model.ToolCall) {}
 }
+
+private val noQueueTurn: StateFlow<ai.antigem.data.agent.queue.QueueTurn?> =
+    kotlinx.coroutines.flow.MutableStateFlow(null)

@@ -15,9 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
@@ -31,10 +28,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 
 @Composable
 internal fun BoxScope.ChatJumpButton(
@@ -42,30 +40,10 @@ internal fun BoxScope.ChatJumpButton(
     expanded: Boolean,
     onBottomAreaTopChanged: (Float?) -> Unit,
     promptNavigation: @Composable (Modifier) -> Unit,
+    commands: @Composable (JumpButtonConfig) -> Unit = {},
     onJump: () -> Unit
 ) {
     val config by JumpButtonSetting.config.collectAsState()
-    var scrollingUp by remember(listState) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        var prevIndex = listState.firstVisibleItemIndex
-        var prevOffset = listState.firstVisibleItemScrollOffset
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (index, offset) ->
-                if (listState.isScrollInProgress) {
-                    if (index < prevIndex || (index == prevIndex && offset < prevOffset)) {
-                        scrollingUp = true
-                    } else if (index > prevIndex || (index == prevIndex && offset > prevOffset)) {
-                        scrollingUp = false
-                    }
-                }
-                prevIndex = index
-                prevOffset = offset
-            }
-    }
-    val showUp = scrollingUp && listState.canScrollBackward
-    val scope = rememberCoroutineScope()
-    // The arrow follows the scroll direction: scrolling up flips it to an up arrow that
-    // jumps to the top, scrolling down shows the down arrow that jumps to the newest message.
     val visible = listState.canScrollForward && !expanded
     val transition = updateTransition(visible, label = "Jump to latest")
     val opacity = transition.animateFloat(
@@ -90,64 +68,57 @@ internal fun BoxScope.ChatJumpButton(
             },
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (shown) Box(Modifier.jumpPlacement(config)) {
-            val talkBack = LocalTalkBackOn.current
-            var dimmed by remember { mutableStateOf(false) }
-            val scrolling = listState.isScrollInProgress
-            LaunchedEffect(visible, scrolling, config, talkBack) {
-                dimmed = false
-                if (visible && !scrolling && !talkBack && config.idleDelayMs > 0 && config.idleOpacity < 1f) {
-                    delay(config.idleDelayMs)
-                    dimmed = true
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (!expanded) commands(config)
+            if (shown) Box(Modifier.jumpPlacement(config)) {
+                val talkBack = LocalTalkBackOn.current
+                var dimmed by remember { mutableStateOf(false) }
+                val scrolling = listState.isScrollInProgress
+                LaunchedEffect(visible, scrolling, config, talkBack) {
+                    dimmed = false
+                    if (visible && !scrolling && !talkBack && config.idleDelayMs > 0 && config.idleOpacity < 1f) {
+                        delay(config.idleDelayMs)
+                        dimmed = true
+                    }
                 }
-            }
-            val idle by animateFloatAsState(
-                if (dimmed) config.idleOpacity else 1f, tween(if (dimmed) 220 else 90), label = "Idle opacity"
-            )
-            val shadow = GlassShadows.Regular
-            val shadowOutsets = remember(shadow) {
-                val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
-                val x = (shadow.offsetX / GlassDefaults.SourceDensity).dp
-                val y = (shadow.offsetY / GlassDefaults.SourceDensity).dp
-                LayerOutsets(
-                    left = (reach - x).coerceAtLeast(0.dp), top = (reach - y).coerceAtLeast(0.dp),
-                    right = (reach + x).coerceAtLeast(0.dp), bottom = (reach + y).coerceAtLeast(0.dp)
+                val idle by animateFloatAsState(
+                    if (dimmed) config.idleOpacity else 1f, tween(if (dimmed) 220 else 90), label = "Idle opacity"
                 )
-            }
-            val motion = Modifier.graphicsLayer {
-                alpha = opacity.value * idle
-                scaleX = scale.value
-                scaleY = scale.value
-                outsets = shadowOutsets
-            }
-            val arrow: @Composable () -> Unit = {
-                Icon(
-                    if (showUp) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                    if (showUp) L.chat.screen.jumpToTop else L.chat.screen.jumpToBottom,
-                    Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f)
-                )
-            }
-            val page = LocalChatPage.current
-            if (page != null && config.defaultOpacity == 1f) {
-                GlassIconButton(
-                    onClick = {
-                        if (visible) {
-                            if (showUp) scope.launch { listState.scrollToItem(0) } else onJump()
-                        }
-                    }, backdrop = page, shadow = shadow,
-                    material = top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults.buttonMaterial().adjustBlur(),
-                    size = 40.dp, modifier = motion, content = arrow
-                )
-            } else {
-                Box(
-                    motion.size(40.dp).chatGlass(CircleShape, ChatSurface.FLOATING, config.defaultOpacity)
-                        .clickable(
-                            enabled = visible,
-                            role = Role.Button,
-                            onClick = { if (showUp) scope.launch { listState.scrollToItem(0) } else onJump() }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) { arrow() }
+                val shadow = GlassShadows.Regular
+                val shadowOutsets = remember(shadow) {
+                    val reach = (shadow.radius / GlassDefaults.SourceDensity).dp
+                    val x = (shadow.offsetX / GlassDefaults.SourceDensity).dp
+                    val y = (shadow.offsetY / GlassDefaults.SourceDensity).dp
+                    LayerOutsets(
+                        left = (reach - x).coerceAtLeast(0.dp), top = (reach - y).coerceAtLeast(0.dp),
+                        right = (reach + x).coerceAtLeast(0.dp), bottom = (reach + y).coerceAtLeast(0.dp)
+                    )
+                }
+                val motion = Modifier.graphicsLayer {
+                    alpha = opacity.value * idle
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    outsets = shadowOutsets
+                }
+                val arrow: @Composable () -> Unit = {
+                    Icon(
+                        rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown), L.chat.screen.jumpToBottom,
+                        Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f)
+                    )
+                }
+                val page = LocalChatPage.current
+                if (page != null && config.defaultOpacity == 1f) {
+                    ChatCircleButton(
+                        onClick = { if (visible) onJump() }, backdrop = page,
+                        size = 40.dp, modifier = motion, content = arrow
+                    )
+                } else {
+                    Box(
+                        motion.size(40.dp).chatGlass(CircleShape, ChatSurface.FLOATING, config.defaultOpacity)
+                            .clickable(enabled = visible, role = Role.Button, onClick = onJump),
+                        contentAlignment = Alignment.Center
+                    ) { arrow() }
+                }
             }
         }
         promptNavigation(Modifier.jumpPlacement(config))

@@ -79,23 +79,23 @@ modifier = Modifier.searchableSetting(SettingsSection.TERMINAL, L.a.b.title)
 7. **Upstream Remote & Branch Tracking (configure once, survives reinstall)**
    - `upstream` remote: `https://github.com/SantoshKurmi/antigem.git` (fetch only; never pushed to).
    - `origin` remote: `https://github.com/pranay-shah-live/antigem-fork.git` (your fork; you push here after manual approval).
-   - Local branches track `upstream/standalone` only:
-     - `merge-test` → `upstream/standalone`
-     - `standalone` → `upstream/standalone`
+   - Local branches track `upstream/main` only:
+     - `merge-test` → `upstream/main`
+     - `standalone` → `upstream/main`
    - To re-configure after a reinstall / fresh clone:
      ```bash
      git remote add upstream https://github.com/SantoshKurmi/antigem.git
      git fetch upstream --prune
-     git branch --set-upstream-to=upstream/standalone merge-test
-     git branch --set-upstream-to=upstream/standalone standalone
+     git branch --set-upstream-to=upstream/main merge-test
+     git branch --set-upstream-to=upstream/main standalone
      ```
    - Bringing upstream changes in is a **manual, non-destructive process you must approve** — on a throwaway import branch, never directly on `merge-test`:
      ```bash
      git fetch upstream
      git tag backup/pre-import-$(date +%Y%m%d-%H%M) merge-test   # rollback point; keep until the import is merged and safely pushed
-     git log --oneline HEAD..upstream/standalone   # review first
+     git log --oneline HEAD..upstream/main   # review first
      git checkout -b import/upstream-$(date +%Y%m%d) merge-test
-     git merge --no-commit --no-ff upstream/standalone   # resolve conflicts preserving the §4.4 fork features
+     git merge --no-commit --no-ff upstream/main   # resolve conflicts preserving the §4.4 fork features
      python3 scripts/check_fork_locks.py             # must pass before committing (§4.6)
      git add -A && git commit                        # inspect git diff --cached first
      git push origin import/upstream-<date>          # then merge into merge-test via PR after review; never force-push

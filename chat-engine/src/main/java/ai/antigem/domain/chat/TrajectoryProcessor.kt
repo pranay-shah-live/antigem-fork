@@ -1,6 +1,6 @@
 package ai.antigem.domain.chat
 
-import ai.antigem.data.media.InlineMediaStore
+import ai.antigem.data.media.InlineMediaCache
 import ai.antigem.domain.model.ApiCallUsage
 import ai.antigem.domain.model.ArtifactSnapshot
 import ai.antigem.domain.model.ChatAttachment
@@ -46,7 +46,8 @@ abstract class TrajectoryProcessor(
      * Big outputs of finished tool steps become previews on their cards, read whole when a card is opened ([askFullStep]).
      * Only the chat screen's engine: export, Jarvis and Teams read chats with their own engine, whole.
      */
-    private val toolPreviews: Boolean = false
+    private val toolPreviews: Boolean,
+    private val cache: InlineMediaCache
 ) {
 
     protected abstract fun resolveCloudModel(name: String): String?
@@ -199,6 +200,9 @@ abstract class TrajectoryProcessor(
         private set
     /** The trajectory's step count as the daemon last reported it. */
     @Volatile var totalStepsLength: Int = 0
+        private set
+    /** Exclusive end of the steps actually delivered, independent of a page's advertised total. */
+    @Volatile var receivedStepsLength: Int = 0
         private set
 
     /** The hub's latest context window reading for the chat (`/context`); null until it sent one. */
@@ -394,6 +398,7 @@ abstract class TrajectoryProcessor(
         isWaitingInteraction = false
         fullyIdle = true
         totalStepsLength = 0
+        receivedStepsLength = 0
         pendingAgentMessages = emptyList()
         seenClientTags.clear()
         contextUsage = null
@@ -511,7 +516,11 @@ abstract class TrajectoryProcessor(
         val effectiveSteps = stepsUpdate?.steps ?: emptyList()
         val effectiveIndices = stepsUpdate?.indices?.takeIf { it.isNotEmpty() } ?: effectiveSteps.indices.toList()
         val totalLength = stepsUpdate?.total_length ?: effectiveSteps.size
-        if (stepsUpdate != null) totalStepsLength = totalLength
+        if (stepsUpdate != null) {
+            totalStepsLength = totalLength
+            val end = if (effectiveSteps.isEmpty()) 0 else (effectiveIndices.maxOrNull() ?: -1) + 1
+            receivedStepsLength = if (initialPage) end else maxOf(end, minOf(receivedStepsLength, totalLength))
+        }
         for (s in effectiveSteps) {
             s.user_input?.tags?.forEach { if (it.startsWith(CLIENT_MSG_TAG_PREFIX)) seenClientTags.add(it) }
         }
@@ -519,7 +528,11 @@ abstract class TrajectoryProcessor(
         update.context_window_usage?.let { contextUsage = it }
 
         if (effectiveSteps.isNotEmpty()) {
-            val isInitialFullSync = initialPage || (effectiveIndices.firstOrNull() == 0) || (completedTurns.isEmpty() && activeStepsMap.isEmpty())
+            // Live deltas can include the first prompt. Only a complete replay
+            // can replace the transcript. Paged snapshots are explicit.
+            val fullReplay = effectiveSteps.size == totalLength && effectiveIndices.size == totalLength &&
+                effectiveIndices.indices.all { effectiveIndices[it] == it }
+            val isInitialFullSync = initialPage || fullReplay || (completedTurns.isEmpty() && activeStepsMap.isEmpty())
             effectiveSteps.forEachIndexed { i, st ->
                 val idx = effectiveIndices.getOrNull(i) ?: return@forEachIndexed
                 val done = st.status == CortexStepStatus.CORTEX_STEP_STATUS_DONE
@@ -758,6 +771,13 @@ abstract class TrajectoryProcessor(
             val step = steps[i]
 
             if (step.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || step.user_input != null) {
+                // A replayed prompt is an edit to its own row, not the start
+                // of a new reply. Keep the active turn, its id and its usage.
+                if (stepIndex < activeTurnStartStep) {
+                    val existing = completedTurns.indexOfFirst { it is ChatTurn.User && it.stepIndex == stepIndex }
+                    if (existing >= 0) completedTurns[existing] = userTurnOf(step, stepIndex)
+                    continue
+                }
                 finalizeActiveTurn()
                 savedUsage.clear()
                 pendingUserTurn = null
@@ -1952,20 +1972,18 @@ abstract class TrajectoryProcessor(
                     media != null && media.inline_data.size > 0 -> {
                         val inlineBytes = media.inline_data
                         val mime = media.mime_type.takeIf { it.isNotBlank() } ?: "image/png"
-                        ai.antigem.data.media.InlineMediaStore.fileForBytes(inlineBytes.toByteArray(), mime)
-                            ?.let { "file://${it.absolutePath}" }
-                            ?: "data:$mime;base64,${inlineBytes.base64()}"
+                        cache.imageUri(inlineBytes, mime)
                     }
                     image != null && image.base64_data.isNotBlank() -> {
                         val imageBase64 = image.base64_data
                         val mime = image.mime_type.takeIf { it.isNotBlank() } ?: "image/png"
-                        InlineMediaStore.fileFor(imageBase64, mime)?.let { "file://$it" } ?: "data:$mime;base64,$imageBase64"
+                        cache.imageUri(imageBase64, mime)
                     }
                     media?.uri?.isNotBlank() == true -> {
-                        InlineMediaStore.storedDataUri(media.uri)
+                        cache.storedDataUri(media.uri)
                     }
                     image?.uri?.isNotBlank() == true -> {
-                        InlineMediaStore.storedDataUri(image.uri)
+                        cache.storedDataUri(image.uri)
                     }
                     else -> ""
                 }
@@ -2176,33 +2194,37 @@ abstract class TrajectoryProcessor(
 
         val list = mutableListOf<ChatAttachment>()
         media.forEachIndexed { i, m ->
-            val path = InlineMediaStore.storedDataUri(m.uri).removePrefix("file://")
-            val isImage = m.mime_type.startsWith("image/") || (m.mime_type.isBlank() && path.matches(IMAGE_PATH))
+            val resolved = cache.storedDataUri(m.uri)
+            val path = cache.path(m.uri, resolved)
+            val type = m.mime_type.ifBlank { cache.mimeOf(m.uri) }
+            val isImage = type.startsWith("image/") || (type.isBlank() && path.matches(IMAGE_PATH))
             val hasData = m.inline_data.size > 0
-            if (!isImage || (!hasData && path.isBlank())) return@forEachIndexed
-            val mime = m.mime_type.ifBlank { "image/png" }
+            if (!isImage || (!hasData && resolved.isBlank())) return@forEachIndexed
+            val mime = type.ifBlank { "image/png" }
             // inline bytes go straight to a file (no base64 text made and read back); base64 only if that fails
-            val file = if (hasData) ai.antigem.data.media.InlineMediaStore.fileForBytes(m.inline_data.toByteArray(), mime) else null
+            val file = if (hasData) cache.fileForBytes(m.inline_data, mime) else null
             list += ChatAttachment(
                 id = "tool_${stepIndex}_media_$i",
                 name = m.display_name.ifBlank { path.substringAfterLast('/') }.ifBlank { "image_${i + 1}" },
                 path = path,
                 isImage = true,
                 mimeType = mime,
-                localUri = file?.let { "file://${it.absolutePath}" },
+                localUri = file?.let(cache::uri) ?: resolved.takeIf { m.uri.startsWith("data:") && it.isNotBlank() },
                 size = file?.length() ?: 0L,
-                base64 = if (hasData && file == null) m.inline_data.base64() else null
+                base64 = if (hasData && file == null) cache.fallback(m.inline_data) else null
             )
         }
         imageData.forEachIndexed { i, d ->
-            val path = InlineMediaStore.storedDataUri(d.uri).removePrefix("file://")
-            if (d.base64_data.isBlank() && path.isBlank()) return@forEachIndexed
+            val resolved = cache.storedDataUri(d.uri)
+            val path = cache.path(d.uri, resolved)
+            if (d.base64_data.isBlank() && resolved.isBlank()) return@forEachIndexed
             list += ChatAttachment(
                 id = "tool_${stepIndex}_img_$i",
                 name = d.caption.ifBlank { path.substringAfterLast('/') }.ifBlank { "image_${i + 1}" },
                 path = path,
                 isImage = true,
                 mimeType = d.mime_type.ifBlank { "image/png" },
+                localUri = resolved.takeIf { d.uri.startsWith("data:") && it.isNotBlank() },
                 base64 = d.base64_data.ifBlank { null }
             )
         }
@@ -2219,7 +2241,7 @@ abstract class TrajectoryProcessor(
             toolImageCache.remove(stepIndex)
             return emptyList()
         }
-        val images = ai.antigem.data.media.InlineMediaStore.stored(list)
+        val images = cache.stored(list)
         toolImageCache[stepIndex] = java.lang.ref.WeakReference(step) to images
         return images
     }
@@ -2256,12 +2278,10 @@ abstract class TrajectoryProcessor(
         val list = mutableListOf<ChatAttachment>()
 
         userInput.media.forEachIndexed { idx, media ->
-            val resolvedMime = media.mime_type.ifBlank {
-                if (media.uri.startsWith("data:")) media.uri.take(128).substringAfter("data:").substringBefore(';') else ""
-            }
-            val stored = if (media.inline_data.size > 0) InlineMediaStore.fileForBytes(media.inline_data.toByteArray(), resolvedMime) else null
-            val uri = if (stored != null && media.uri.startsWith("data:")) "file://$stored" else InlineMediaStore.storedDataUri(media.uri)
-            val cleanUri = uri.removePrefix("file://")
+            val resolvedMime = media.mime_type.ifBlank { cache.mimeOf(media.uri) }
+            val stored = if (media.inline_data.size > 0) cache.fileForBytes(media.inline_data, resolvedMime) else null
+            val uri = if (stored != null && media.uri.startsWith("data:")) cache.uri(stored) else cache.storedDataUri(media.uri)
+            val cleanUri = cache.path(media.uri, uri)
             if (resolvedMime.isBlank() && cleanUri.isBlank() && media.inline_data.size == 0) {
                 return@forEachIndexed
             }
@@ -2288,17 +2308,17 @@ abstract class TrajectoryProcessor(
                     isAudio = isAud,
                     durationSeconds = dur,
                     mimeType = resolvedMime.ifBlank { if (isAud) "audio/mp4" else if (isImg) "image/jpeg" else "" },
-                    localUri = stored?.let { "file://$it" } ?: uri.takeIf { media.uri.startsWith("data:") },
-                    base64 = if (stored == null && media.inline_data.size > 0) media.inline_data.base64() else null
+                    localUri = stored?.let(cache::uri) ?: uri.takeIf { media.uri.startsWith("data:") && it.isNotBlank() },
+                    base64 = if (stored == null && media.inline_data.size > 0) cache.fallback(media.inline_data) else null
                 )
             )
         }
 
         userInput.images.forEachIndexed { idx, img ->
-            val uri = InlineMediaStore.storedDataUri(img.uri)
-            val cleanUri = uri.removePrefix("file://")
+            val uri = cache.storedDataUri(img.uri)
+            val cleanUri = cache.path(img.uri, uri)
             val base64Data = img.base64_data
-            if (cleanUri.isNotBlank() || base64Data.isNotBlank()) {
+            if (uri.isNotBlank() || base64Data.isNotBlank()) {
                 val mime = img.mime_type.takeIf { it.isNotBlank() } ?: "image/jpeg"
                 list.add(
                     ChatAttachment(
@@ -2309,7 +2329,7 @@ abstract class TrajectoryProcessor(
                         isAudio = false,
                         durationSeconds = 0,
                         mimeType = mime,
-                        localUri = uri.takeIf { img.uri.startsWith("data:") },
+                        localUri = uri.takeIf { img.uri.startsWith("data:") && it.isNotBlank() },
                         base64 = base64Data.takeIf { it.isNotBlank() && !img.uri.startsWith("data:") }
                     )
                 )
@@ -2317,7 +2337,7 @@ abstract class TrajectoryProcessor(
         }
 
         // pictures and voice notes sent as data: kept as files, the message holds only their path
-        return ai.antigem.data.media.InlineMediaStore.stored(list)
+        return cache.stored(list)
     }
 
     private fun extractTitleFromSystemMessage(msgText: String): String {

@@ -94,7 +94,11 @@ internal fun SettingsScaffold(
     val glassEnabled = ModernUi.effects && ModernUi.effectsAvailable(LocalView.current)
     val available = active && glassEnabled
     val surface = MaterialTheme.colorScheme.surface
-    val page = if (available && (underBar || menu != null || overlays.sheets > 0)) rememberPane(surface) else null
+    val page = when {
+        !available -> null
+        underBar || menu != null || overlays.sheets > 0 -> rememberPane(surface)
+        else -> null
+    }
     val interactive = active && menu == null && overlays.sheets == 0
     LaunchedEffect(active) { if (!active) overlays.menu?.dismiss() }
     CompositionLocalProvider(

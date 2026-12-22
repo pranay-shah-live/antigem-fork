@@ -24,15 +24,6 @@ import ai.antigem.i18n.L
 
 val OpenCodeJson = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true; isLenient = true }
 
-internal fun JsonElement?.obj(): JsonObject? = this as? JsonObject
-internal fun JsonElement?.arr(): JsonArray? = this as? JsonArray
-internal fun JsonObject?.str(key: String): String? = (this?.get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
-internal fun JsonObject?.long(key: String): Long? = (this?.get(key) as? JsonPrimitive)?.longOrNull ?: (this?.get(key) as? JsonPrimitive)?.doubleOrNull?.toLong()
-internal fun JsonObject?.dbl(key: String): Double? = (this?.get(key) as? JsonPrimitive)?.doubleOrNull
-internal fun JsonObject?.bool(key: String): Boolean? = (this?.get(key) as? JsonPrimitive)?.booleanOrNull
-internal fun JsonObject?.o(key: String): JsonObject? = this?.get(key) as? JsonObject
-internal fun JsonObject?.a(key: String): JsonArray? = this?.get(key) as? JsonArray
-
 /**
  * One OpenCode chat as the app shows it. OpenCode's v2 messages (`GET /session/{id}/message`) and its live events
  * (`/event`) describe the same thing — user prompts, assistant steps made of text / reasoning / tool parts — so both
@@ -165,6 +156,9 @@ class OpenCodeTranscript(var sessionId: String = "") {
         private set
     var compacting = false
         private set
+    /** Bumped on live compaction lifecycle changes so an older in-flight reload won't clobber live state. */
+    var compactionEventSeq = 0L
+        private set
     var lastTitle: String? = null
         private set
 
@@ -185,7 +179,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
     // ------------------------------------------------------------------ history
 
     /** Replaces everything with the stored messages ([items] newest or oldest first, both work). */
-    fun loadHistory(items: List<JsonObject>, active: Boolean) {
+    fun loadHistory(items: List<JsonObject>, active: Boolean, preserveLiveCompacting: Boolean = false) {
         // prompts sent a moment ago (and the app's own error cards) that the stored list does not show yet stay visible:
         // without this a prompt sent while the previous turn's history was loading vanished, and its reply was glued
         // to the answer before it
@@ -199,13 +193,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
             messages.clear()
             for (m in merged) messages[m.id] = m
         }
-        isTurnActive = active
-        if (!active) {
-            for (msg in messages.values) for (part in msg.parts) {
-                part.streaming = false
-                if (part.kind == Part.Kind.TOOL && part.toolStatus == "RUNNING") part.toolStatus = "TERMINATED"
-            }
-        }
+        syncActiveState(sorted, active, preserveLiveCompacting)
     }
 
     /**
@@ -224,11 +212,11 @@ class OpenCodeTranscript(var sessionId: String = "") {
      * too), older messages stay as they are. Prompts sent a moment ago and the app's own error cards stay until the
      * stored list has them, as in [loadHistory].
      */
-    fun mergeHistory(items: List<JsonObject>, active: Boolean) {
+    fun mergeHistory(items: List<JsonObject>, active: Boolean, preserveLiveCompacting: Boolean = false) {
         val sorted = items.sortedWith(STORED_ORDER)
         val from = sorted.firstOrNull { it.str("type") in MESSAGE_TYPES }?.o("time").long("created")
         if (from == null) {
-            loadHistory(items, active)
+            loadHistory(items, active, preserveLiveCompacting)
             return
         }
         val storedIds = items.mapNotNull { it.str("id") }.toHashSet()
@@ -242,8 +230,19 @@ class OpenCodeTranscript(var sessionId: String = "") {
         val ordered = messages.values.sortedBy { it.created }
         messages.clear()
         for (m in ordered) messages[m.id] = m
+        syncActiveState(sorted, active, preserveLiveCompacting)
+    }
+
+    private fun syncActiveState(sorted: List<JsonObject>, active: Boolean, preserveLiveCompacting: Boolean) {
         isTurnActive = active
+        val hasRunningCompaction = sorted.any { it.str("type") == "compaction" && it.str("status") == "running" }
+        compacting = when {
+            !active -> false
+            preserveLiveCompacting -> compacting
+            else -> hasRunningCompaction
+        }
         if (!active) {
+            retryNotice = null
             for (msg in messages.values) for (part in msg.parts) {
                 part.streaming = false
                 if (part.kind == Part.Kind.TOOL && part.toolStatus == "RUNNING") part.toolStatus = "TERMINATED"
@@ -311,7 +310,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                             state.o("metadata").long("exit")?.let { p.exitCode = it.toInt() }
                             p.toolAnswers = answersOf(state.o("metadata"))
                             p.toolMeta = toolMetaOf(state.o("metadata"))
-                            p.toolImages = contentImages(state.a("content"), p.key)
+                            p.toolImages = contentImages(state.a("content"), p.key, detailPending = p.detailPending)
                             keepReadLines(p)
                             p.startedAt = co.o("time").long("ran") ?: co.o("time").long("created")
                             p.waitedMs = co.o("time").long("ran")?.let { ran -> co.o("time").long("created")?.let { ran - it } }?.takeIf { it > 0 }
@@ -339,9 +338,21 @@ class OpenCodeTranscript(var sessionId: String = "") {
             "agent-switched" -> messages[id] = switchNotice(id, created, L.agent.openCodeTranscript.agentSwitched,
                 m.str("previous"), m.str("agent"))
             "compaction", "summary" -> {
-                val msg = Msg(id, "summary", created)
-                msg.text = m.str("text") ?: m.str("summary") ?: L.agent.openCodeTranscript.theConversationWasCompacted
-                messages[id] = msg
+                when (m.str("status")) {
+                    "running" -> {
+                        // Still running: tracked via `compacting`, not rendered as a completed summary card.
+                    }
+                    "failed" -> {
+                        messages[id] = compactionFailedNotice(id, created, m.o("error"))
+                    }
+                    "completed", null -> {
+                        val msg = Msg(id, "summary", created)
+                        msg.text = m.str("text")?.takeIf { it.isNotBlank() }
+                            ?: m.str("summary")?.takeIf { it.isNotBlank() }
+                            ?: L.agent.openCodeTranscript.theConversationWasCompacted
+                        messages[id] = msg
+                    }
+                }
             }
         }
     }
@@ -430,6 +441,11 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     fun setNotice(text: String?) { retryNotice = text }
 
+    fun clearCompacting() {
+        if (compacting) compactionEventSeq++
+        compacting = false
+    }
+
     fun removeLocalPrompt(id: String) {
         if (messages[id]?.pending == true) messages.remove(id)
     }
@@ -444,6 +460,12 @@ class OpenCodeTranscript(var sessionId: String = "") {
             "session.inbox.enqueued" -> {
                 val id = d.str("inboxID") ?: return false
                 val item = d.o("item")
+                if (item.str("type") == "synthetic") {
+                    val payload = item.o("payload") ?: return false
+                    if (payload.o("metadata").str("source") != "shell") return false
+                    messages[id] = syntheticNotice(id, System.currentTimeMillis(), payload)
+                    return true
+                }
                 if (item.str("type") != "user") return false
                 val existing = messages[id]
                 if (existing != null) {
@@ -461,6 +483,10 @@ class OpenCodeTranscript(var sessionId: String = "") {
             "session.step.started" -> {
                 isTurnActive = true
                 retryNotice = null
+                if (compacting) {
+                    compacting = false
+                    compactionEventSeq++
+                }
                 val msg = assistant(d.str("assistantMessageID") ?: return false, d.long("started"))
                 msg.model = modelRef(d.o("model")) ?: msg.model
                 msg.agent = d.str("agent") ?: msg.agent
@@ -537,8 +563,25 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 retryNotice = L.agent.openCodeTranscript.theProviderIsBusyRetryRetries(retries, MAX_RETRIES) + if (why.isNotBlank()) ": $why" else ""
                 lastRetryError = why
             }
-            "session.compaction.started" -> compacting = true
-            "session.compaction.ended", "session.compaction.failed" -> compacting = false
+            "session.compaction.started" -> {
+                isTurnActive = true
+                compacting = true
+                retryNotice = null
+                compactionEventSeq++
+            }
+            "session.compaction.ended" -> {
+                compacting = false
+                retryNotice = null
+                compactionEventSeq++
+            }
+            "session.compaction.failed" -> {
+                compacting = false
+                retryNotice = null
+                compactionEventSeq++
+                d.str("inputID")?.takeIf { it.isNotBlank() }?.let { id ->
+                    messages[id] = compactionFailedNotice(id, System.currentTimeMillis(), d.o("error"))
+                }
+            }
             "session.renamed" -> lastTitle = d.str("title")
             "permission.asked" -> {
                 val id = d.str("id") ?: return false
@@ -614,6 +657,14 @@ class OpenCodeTranscript(var sessionId: String = "") {
     private fun switchNotice(id: String, created: Long, title: String, from: String?, to: String?): Msg =
         noticeMsg(id, created, title + ": " + listOfNotNull(from, to).joinToString(" → "), listOfNotNull(from, to).joinToString(" → "))
 
+    private fun compactionFailedNotice(id: String, created: Long, err: JsonObject?): Msg {
+        val errType = err.str("type")
+        val aborted = errType == "aborted" || errType == "compaction.interrupted"
+        val title = if (aborted) L.agent.dshTranscript.compactionStopped else L.agent.dshTranscript.couldNotCompactTheChat
+        val body = err.str("message").orEmpty()
+        return noticeMsg(id, created, title, body, status = if (aborted) "TERMINATED" else "FAILED")
+    }
+
     /**
      * A synthetic message: a background shell's or image job's result, a subagent's result (linked to its chat), or a
      * note OpenCode put into the chat (plan-mode reminders, a fork notice, loaded instructions).
@@ -626,7 +677,10 @@ class OpenCodeTranscript(var sessionId: String = "") {
     private fun syntheticNotice(id: String, created: Long, m: JsonObject): Msg {
         val md = m.o("metadata")
         val description = m.str("description")?.takeIf { it.isNotBlank() }
-        val body = m.str("text").orEmpty().replace(BACKGROUND_RESULT_TAG, "").trim()
+        val text = m.str("text").orEmpty()
+        val body = if (md.str("source") == "shell" && text.startsWith("<shell ") && text.endsWith("</shell>")) {
+            text.substringAfter('\n').removeSuffix("</shell>").trim()
+        } else text.replace(BACKGROUND_RESULT_TAG, "").trim()
         val state = md.str("state")
         val signal = md.str("signal")
         val exit = md.long("exit")?.toInt()
@@ -684,6 +738,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
     private fun endTurn(error: JsonObject?) {
         isTurnActive = false
         retryNotice = null
+        if (compacting) compactionEventSeq++
         compacting = false
         for (msg in messages.values) {
             msg.pending = false
@@ -704,6 +759,16 @@ class OpenCodeTranscript(var sessionId: String = "") {
         messages[id] ?: Msg(id, "assistant", started ?: System.currentTimeMillis()).also { messages[id] = it }
 
     private fun lastAssistant(): Msg? = messages.values.lastOrNull { it.role == "assistant" }
+
+    internal fun isLiveShell(call: String?): Boolean {
+        if (!isTurnActive || call == null) return false
+        for (msg in messages.values.reversed()) {
+            if (msg.role == "user") break
+            val p = msg.parts.find { it.key == "tool:$call" } ?: continue
+            return p.toolStatus == "RUNNING" && !p.awaitingPermission && p.toolMeta?.backgroundShell == null
+        }
+        return false
+    }
 
     private fun findTool(toolId: String?): Part? {
         if (toolId == null) return null
@@ -1247,17 +1312,32 @@ class OpenCodeTranscript(var sessionId: String = "") {
         fun contentText(content: JsonArray?): String =
             content.orEmpty().mapNotNull { c -> c.obj()?.takeIf { it.str("type") == "text" }?.str("text") }.joinToString("\n").trim()
 
+        /** Marker [preview.Text] inserts when the bridge cuts a long string in a message-list preview. */
+        private const val PREVIEW_CUT_MARKER = "\n⋯ "
+
         /** The pictures of a tool result: its `file` items with an image type (a data uri, or a file / web address). */
-        fun contentImages(content: JsonArray?, idBase: String): List<ai.antigem.domain.model.ChatAttachment> =
+        fun contentImages(
+            content: JsonArray?,
+            idBase: String,
+            detailPending: Boolean = false
+        ): List<ai.antigem.domain.model.ChatAttachment> =
             content.orEmpty().mapIndexedNotNull { i, c ->
                 val o = c.obj() ?: return@mapIndexedNotNull null
                 if (o.str("type") != "file") return@mapIndexedNotNull null
                 val uri = o.str("uri").orEmpty()
-                val mime = o.str("mime") ?: uri.removePrefix("data:").substringBefore(';')
+                val mime = o.str("mime")?.takeIf { it.isNotBlank() }
+                    ?: uri.takeIf { it.startsWith("data:") }?.removePrefix("data:")?.substringBefore(';')
+                    ?: ""
                 if (!mime.startsWith("image/")) return@mapIndexedNotNull null
                 val name = o.str("name")?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "image_${i + 1}"
                 val id = safeId("${idBase}_img_$i")
+                val previewOmitted = uri.isBlank() || (uri.startsWith("data:") && uri.contains(PREVIEW_CUT_MARKER))
                 when {
+                    previewOmitted -> if (detailPending) {
+                        // The bridge omitted or preview-cut this inline image; keep a lightweight placeholder
+                        // (no bytes in RAM) so the collapsed card keeps its picture badge and loads on expand.
+                        ai.antigem.domain.model.ChatAttachment(id = id, name = name, path = "", isImage = true, mimeType = mime)
+                    } else null
                     uri.startsWith("data:") && uri.contains(";base64,") -> ai.antigem.data.media.InlineMediaStore.stored(
                         ai.antigem.domain.model.ChatAttachment(
                             id = id, name = name, path = "", isImage = true, mimeType = mime, base64 = uri.substringAfter(";base64,")
