@@ -1079,7 +1079,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val note = prepare()
                 currentCoroutineContext().ensureActive()
-                if (!ownsContextSend(pending) || queueTarget()?.available == false) return@launch
+                if (!ownsContextSend(pending)) return@launch
                 // A guide may hand off to a second preparation for global context variables.
                 _contextSend.value = null
                 contextSendJob = null
