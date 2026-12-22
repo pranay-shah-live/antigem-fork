@@ -624,6 +624,26 @@ abstract class NetcapAssetTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val rawEngine: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun compress() {
+        val bin = outputDir.get().asFile.resolve("bin")
+        bin.deleteRecursively()
+        bin.mkdirs()
+        val xz = ProcessBuilder("xz", "-6", "-T1", "-c", rawEngine.get().asFile.absolutePath)
+            .redirectOutput(File(bin, "netcap.xz"))
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawEngine.get().asFile}")
+        val digest = MessageDigest.getInstance("SHA-256")
+        rawEngine.get().asFile.forEachBlock(64 * 1024) { bytes, size -> digest.update(bytes, 0, size) }
+        File(bin, "netcap.sha256").writeText(digest.digest().joinToString("") { "%02x".format(it) })
+    }
+}
+
 /**
  * A Linux bridge build for the remote server, compressed into <outputDir>/bin/<assetName>. The app unpacks it and
  * uploads it to the server when the connected bridge is older than the app.
@@ -644,14 +664,6 @@ abstract class RemoteLinuxBridgeAssetTask : DefaultTask() {
         val bin = outputDir.get().asFile.resolve("bin")
         bin.deleteRecursively()
         bin.mkdirs()
-        val xz = ProcessBuilder("xz", "-6", "-T1", "-c", rawEngine.get().asFile.absolutePath)
-            .redirectOutput(File(bin, "netcap.xz"))
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
-        if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawEngine.get().asFile}")
-        val digest = MessageDigest.getInstance("SHA-256")
-        rawEngine.get().asFile.forEachBlock(64 * 1024) { bytes, size -> digest.update(bytes, 0, size) }
-        File(bin, "netcap.sha256").writeText(digest.digest().joinToString("") { "%02x".format(it) })
         val out = bin.resolve(assetName.get())
         val xz = ProcessBuilder("xz", "-3", "-T0", "-c", rawBridge.get().asFile.absolutePath)
             .redirectOutput(out)
