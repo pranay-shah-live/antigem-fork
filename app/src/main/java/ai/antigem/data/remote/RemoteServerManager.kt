@@ -714,7 +714,6 @@ object RemoteServerManager {
                 LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(friendly(e)))
             }
         }
-    }
 
     /**
      * Replaces the remote bridge with this app's build, restarts it and rolls back to the backup if it does not come up.
