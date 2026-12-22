@@ -230,7 +230,7 @@ internal fun ChatHistoryDrawer(
         if (teamsEnabled) AndroidHistoryTeamLookup else HistoryTeamLookup.None
     }
     val snapshot = rememberHistorySnapshot(
-        state, conversations, jarvisConversations, teamChats, pinnedIds, options, isOpen,
+        state, conversations, jarvisConversations, teamChats, pinnedIds.toSet(), options, isOpen,
         teamLookup = teamLookup
     )
     val folders = snapshot.catalog.folders

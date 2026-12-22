@@ -82,6 +82,9 @@ object JarvisPreferences {
     val ttsEngine = pref("tts_engine", "android")
     val ttsVoice = pref("tts_voice", "")
     val ttsLanguage = pref("tts_language", "")
+    val ttsApiKey = pref("tts_api_key", "")
+    val ttsBaseUrl = pref("tts_base_url", "")
+    val ttsModel = pref("tts_model", "")
     val ttsRate = pref("tts_rate", 1.0f)
     val ttsPitch = pref("tts_pitch", 1.0f)
     /** Jarvis says short progress updates while it works. */

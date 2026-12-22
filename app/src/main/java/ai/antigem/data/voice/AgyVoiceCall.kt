@@ -269,7 +269,7 @@ object AgyVoiceCall {
         val app = context.applicationContext
         AgyVoicePreferences.init(app)
         session?.let { teardown(it) }
-        lastStart = null
+        lastStartTriple = null
         lastCodexStart = title to prepare
         val s = Session(app, "Codex", provider = Provider.CODEX)
         session = s

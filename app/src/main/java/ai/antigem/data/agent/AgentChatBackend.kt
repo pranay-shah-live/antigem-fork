@@ -24,8 +24,8 @@ interface AgentChatBackend {
     /** A suspended, unsent chat must attach its original local id without fetching a transcript. */
     fun startNewChat(draft: Conversation? = null)
     fun selectConversation(id: String)
-    fun sendMessage(content: String)
-    fun sendMessage(content: String, delivery: ai.antigem.data.agent.queue.QueueDelivery? = null) = sendMessage(content)
+    fun sendMessage(content: String) = sendMessage(content, null)
+    fun sendMessage(content: String, delivery: ai.antigem.data.agent.queue.QueueDelivery? = null)
     suspend fun interruptForQueue(
         turn: ai.antigem.data.agent.queue.QueueTurn,
         message: ai.antigem.data.agent.queue.PendingMessage,

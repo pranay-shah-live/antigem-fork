@@ -2309,8 +2309,9 @@ class AgyChatBackend(
     }
 
 
-    override fun sendMessage(content: String) {
-        if (content.isBlank() && _attachments.value.isEmpty()) return
+    override fun sendMessage(content: String, delivery: ai.antigem.data.agent.queue.QueueDelivery?) {
+        val text = content.trim()
+        if (text.isBlank() && _attachments.value.isEmpty()) return
 
         if (delivery != null && (isReconnecting.value || readFailed.value)) return delivery.rejected()
         val state = systemConnectionState.value

@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ai.antigem.data.agent.queue.*
 import ai.antigem.data.agent.RunningCommand
 import ai.antigem.data.agent.afterCommandDelay
 import ai.antigem.data.context.GlobalContext
