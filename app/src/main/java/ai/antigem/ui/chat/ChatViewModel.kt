@@ -979,10 +979,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     } catch (_: Throwable) {
                         null
                     }
-                    resolved?.text
+                    context.note(resolved)
                 }) { note -> dispatch(note, deferred = true) }
             } else {
-                dispatch(context?.text)
+                dispatch(context?.note())
             }
         }
         // Settings → Agents → Agent memory: a chat's first message also carries the memory text from the bridge (it
@@ -1001,7 +1001,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             send(null)
             return true
         }
-        val wait = MemoryWait().also { it.queue += send }
+        val wait = MemoryWait(chatId).also { it.queue += send }
         memoryWait = wait
         wait.job = viewModelScope.launch {
             val memory = kotlinx.coroutines.withTimeoutOrNull(ai.antigem.data.memory.AgentMemory.waitMs() + 500) {
@@ -1013,7 +1013,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A chat's first message waiting (briefly) for its Agent memory text, and the messages typed meanwhile. */
-    private class MemoryWait {
+    private class MemoryWait(val chatId: String? = null) {
         val queue = mutableListOf<(String?) -> Unit>()
         var job: kotlinx.coroutines.Job? = null
     }
@@ -1044,7 +1044,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var contextSendJob: Job? = null
     private var discardContextSend: ContextSend? = null
 
-    private fun selectedContextKey(): QueueKey? = store.currentConversation.value?.let { queueKey(it.agent, it.id) }
+    private fun selectedContextKey(): QueueKey? = store.currentConversation.value?.let { QueueKey(it.agent, it.id) }
 
     internal fun ownsContextSend(send: ContextSend) = send.key == selectedContextKey()
 
