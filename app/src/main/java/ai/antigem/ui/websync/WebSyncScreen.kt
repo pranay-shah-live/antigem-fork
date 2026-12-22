@@ -83,7 +83,7 @@ fun WebSyncScreen() {
                             WebSyncManager.setEnabled(context, true)
                             Toast.makeText(context, L.webSync.restarting, Toast.LENGTH_SHORT).show()
                         },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(18.dp))
@@ -142,7 +142,7 @@ fun WebSyncScreen() {
                 }
                 SettingsRule()
                 SearchableSetting(SettingsSection.WEB_SYNC, L.webSync.approveQrPayload) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                         OutlinedButton(
                             onClick = { showQrPasteDialog = true },
                             modifier = Modifier.fillMaxWidth(),
