@@ -2,6 +2,9 @@ package ai.antigem.data.agent.opencode
 
 import android.app.Application
 import android.util.Log
+import ai.antigem.data.agent.queue.QueueDelivery
+import ai.antigem.data.agent.queue.PendingMessage
+import ai.antigem.data.agent.queue.QueueTurn
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.RunningCommand
 import ai.antigem.data.agent.RunningCommandKillScope
@@ -99,6 +102,8 @@ class OpenCodeChatBackend(
     override val conversationError: StateFlow<String?> = _conversationError.asStateFlow()
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     override val runningCommands = bridgeCommands(backendScope, client::commands)
     private val _isLoadingConversation = MutableStateFlow(false)
     override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
@@ -420,6 +425,7 @@ class OpenCodeChatBackend(
     private fun attachTranscript(id: String?) {
         emitJob?.cancel()
         emitJob = null
+        _queueTurn.value = null
         watchdogJob?.cancel()
         watchdogJob = null
         attachedId = id
@@ -1178,11 +1184,20 @@ class OpenCodeChatBackend(
         }
         val turn = command.turnId ?: return@withContext false
         if (!canStop(command, RunningCommandKillScope.TURN) || command.isBackground || attachedId != id ||
+            queueTurn.value != QueueTurn(id, turn) || !transcript.isLiveShell(command.toolCallId)) return@withContext false
         if (activeTurns[id]?.startedAt?.toString() != turn || transcript.compacting ||
             transcript.pendingPermissions.isNotEmpty() || transcript.pendingForms.isNotEmpty()) return@withContext false
         interrupt(id).isSuccess
     }
 
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
+        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
+            transcript.pendingPermissions.isNotEmpty() || transcript.pendingForms.isNotEmpty() ||
+            transcript.compacting) return@withContext false
+        val active = activeTurns[turn.chat] ?: return@withContext !transcript.isTurnActive
+        if (active.startedAt.toString() != turn.id) return@withContext false
+        interrupt(turn.chat).isSuccess
+    }
 
     override fun stopStreaming() {
         val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE }?.id ?: return
@@ -1818,8 +1833,10 @@ class OpenCodeChatBackend(
         _messages.value = messages
         _pendingPermissions.value = transcript.pendingPermissions.values.toList()
         _isStreaming.value = transcript.isTurnActive
+        _queueTurn.value = activeTurns[id]?.takeIf {
             transcript.isTurnActive && !transcript.compacting && transcript.pendingForms.isEmpty() &&
                 synchronized(created) { id in created }
+        }?.let { QueueTurn(id, it.startedAt.toString()) }
         val noticeText = when {
             transcript.compacting && !transcript.retryNotice.isNullOrBlank() ->
                 "${L.agent.openCodeChatBackend.compactingTheConversation} · ${transcript.retryNotice}"

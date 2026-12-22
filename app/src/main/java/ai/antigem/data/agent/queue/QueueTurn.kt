@@ -24,10 +24,15 @@ data class ChatQueue(
     val paused: Boolean = false,
 )
 
-enum class QueueDeliveryResult { ACCEPTED, REJECTED, UNAVAILABLE }
+enum class QueueDeliveryResult { ACCEPTED, REJECTED, DEFERRED, UNAVAILABLE }
 
 class QueueDelivery(
     val message: PendingMessage,
     val immediate: Boolean = false,
+    val steerTurn: QueueTurn? = null,
     val result: CompletableDeferred<QueueDeliveryResult> = CompletableDeferred(),
-)
+) {
+    fun accepted() { result.complete(QueueDeliveryResult.ACCEPTED) }
+    fun rejected() { result.complete(QueueDeliveryResult.REJECTED) }
+    fun defer() { result.complete(QueueDeliveryResult.DEFERRED) }
+}

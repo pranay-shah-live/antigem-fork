@@ -1,5 +1,9 @@
 package ai.antigem.data.agent.codex
 
+import ai.antigem.data.agent.queue.QueueDelivery
+import ai.antigem.data.agent.queue.QueueDeliveryResult
+import ai.antigem.data.agent.queue.PendingMessage
+import ai.antigem.data.agent.queue.QueueTurn
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.RunningCommand
 import ai.antigem.data.agent.CommandState
@@ -184,6 +188,8 @@ class CodexChatBackend(
     val asyncQuestion: StateFlow<CodexTranscript.AsyncQuestion?> = _asyncQuestion.asStateFlow()
     private val dismissedAsyncItems = linkedSetOf<String>()
     private val answeringAsync = mutableSetOf<String>()
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     private val _isLoadingConversation = MutableStateFlow(false)
     override val isLoadingConversation: StateFlow<Boolean> = _isLoadingConversation.asStateFlow()
 
@@ -1312,6 +1318,7 @@ class CodexChatBackend(
      * chat opened takes over its live copy, if it has one (on [worker]).
      */
     private fun switchTo(id: String?) {
+        _queueTurn.value = null
         loadingHistorySeq = 0L
         val left = attachedId
         if (left != id) commands.value = emptyList()
@@ -1402,9 +1409,26 @@ class CodexChatBackend(
         }
     }
 
+    private fun publishQueueTurn(id: String) {
+        _queueTurn.value = transcript.activeTurnId?.takeIf {
             synchronized(created) { id in created } && pendingAll.values.none { it.threadId == id }
+        }?.let { QueueTurn(id, it) }
     }
 
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
+        // These commands have local side effects and don't acknowledge a turn/start.
+        val command = PromptText.collapse(message.text).trim().substringBefore(' ').lowercase()
+        if (command in setOf("/compact", "/review", "/fork", "/plan", "/stop")) return@withContext false
+        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
+            turn.chat !in createdSnapshot() || pendingAll.values.any { it.threadId == turn.chat } ||
+            queuedMessages.value.isNotEmpty()) return@withContext false
+        if (!transcript.isTurnActive) return@withContext true
+        if (transcript.activeTurnId != turn.id) return@withContext false
+        client.rpc("turn/interrupt", buildJsonObject {
+            put("threadId", turn.chat)
+            put("turnId", turn.id)
+        }).isSuccess
+    }
 
     /** Stops a chat's turn, open or not. */
     suspend fun interrupt(threadId: String): Result<Unit> {
@@ -2124,6 +2148,7 @@ class CodexChatBackend(
         val id = q.threadId
         if (transcript.isTurnActive) {
             if (transcript.activeTurnId != q.turnId) return false
+            val result = steerTurn(QueueTurn(id, q.turnId), JsonArray(listOf(textInput(text))), "agm_" + UUID.randomUUID())
             if (result.isSuccess) return true
             // The turn can end during Submit. Only retry an explicit rejection, never an uncertain delivery.
             val error = result.exceptionOrNull() as? CodexRpcException ?: return false
@@ -2209,6 +2234,7 @@ class CodexChatBackend(
             val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) }).getOrNull()
                 .obj().a("data").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.str("id") == id } ?: return@launch
             client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
+            steerTurn(QueueTurn(tid, turnId), item.a("input") ?: JsonArray(emptyList()), item.str("clientUserMessageId")).onFailure {
                 // the turn ended meanwhile: queue it again so it runs next
                 client.rpc("thread/queue/add", buildJsonObject {
                     put("threadId", tid); put("input", item.a("input") ?: JsonArray(emptyList()))
@@ -2354,6 +2380,7 @@ class CodexChatBackend(
             "error" -> if (p.str("willRetry") == "true") _notice.value = L.agent.codexChatBackend.reconnectingO(p.o("error").str("message").orEmpty().take(140))
         }
         val changed = transcript.apply(method, p)
+        if (method == "turn/started") publishQueueTurn(tid)
         if (method == "turn/completed") {
             _notice.value = null
             emitNow()
@@ -2528,9 +2555,11 @@ class CodexChatBackend(
         }
         if (host.durableComposer) {
             pendingQuestion.value = mine.firstOrNull { it.isQuestion }
+            activeTurn.value = transcript.activeTurnId?.let { QueueTurn(id, it) }
         }
         _pendingApprovals.value = mine.filter { !it.isQuestion }
         _isStreaming.value = transcript.isTurnActive
+        publishQueueTurn(id)
         _lastPlan.value = if (transcript.isTurnActive) null else transcript.lastPlan
     }
 

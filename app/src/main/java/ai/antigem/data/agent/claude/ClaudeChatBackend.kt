@@ -2,6 +2,9 @@ package ai.antigem.data.agent.claude
 
 import android.app.Application
 import android.util.Log
+import ai.antigem.data.agent.queue.QueueDelivery
+import ai.antigem.data.agent.queue.PendingMessage
+import ai.antigem.data.agent.queue.QueueTurn
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.RunningCommand
 import ai.antigem.data.agent.RunningCommandKillScope
@@ -80,6 +83,8 @@ class ClaudeChatBackend(
 
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     override val runningCommands = bridgeCommands(backendScope, client::commands)
 
     /** Set by Teams for a member's chat (before its first message): persona, the member's MCP server, tool limits. */
@@ -462,6 +467,7 @@ class ClaudeChatBackend(
         val id = command.conversationId
         val turn = command.turnId ?: return@withContext false
         if (!canStop(command, RunningCommandKillScope.TURN) || command.isBackground || attachedId != id ||
+            queueTurn.value != QueueTurn(id, turn) || !transcript.isLiveShell(command.toolCallId)) return@withContext false
         if (!processLive || transcript.activeTurnId != turn || transcript.hasPending() ||
             _isCompacting.value || queuedMessages.value.isNotEmpty()) return@withContext false
         socket?.send(ClaudeJson.encodeToString(ClaudeControlRequest(
@@ -469,6 +475,16 @@ class ClaudeChatBackend(
         ))) == true
     }
 
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean = withContext(worker) {
+        if (attachedId != turn.chat || store.currentConversation.value?.id != turn.chat ||
+            !processLive || transcript.hasPending() || _isCompacting.value ||
+            queuedMessages.value.isNotEmpty()) return@withContext false
+        if (!transcript.isTurnActive) return@withContext true
+        if (transcript.activeTurnId != turn.id) return@withContext false
+        socket?.send(ClaudeJson.encodeToString(ClaudeControlRequest(
+            request_id = "app_${UUID.randomUUID()}", request = ClaudeControlRequestBody(subtype = "interrupt")
+        ))) == true
+    }
 
     override fun stopStreaming() {
         backendScope.launch(worker) {
@@ -1695,6 +1711,7 @@ class ClaudeChatBackend(
         socketJob = null
         socket?.close()
         socket = null
+        _queueTurn.value = null
     }
 
     private fun reloadSnapshot() {
@@ -1754,6 +1771,7 @@ class ClaudeChatBackend(
                         }
                         is ClaudeSocketEvent.Closed -> {
                             socket = null
+                            _queueTurn.value = null
                             if (pendingDelivery?.second?.immediate == true) {
                                 pendingDelivery?.second?.rejected()
                                 pendingDelivery = null
@@ -1764,6 +1782,7 @@ class ClaudeChatBackend(
                 }
                 if (!isActive || attachedId != id) break
                 socket = null
+                _queueTurn.value = null
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(15_000L)
                 nextSince = resumeSequence()
@@ -2018,6 +2037,7 @@ class ClaudeChatBackend(
     }
 
     private fun detachLocked() {
+        _queueTurn.value = null
         pendingDelivery?.second?.rejected()
         pendingDelivery = null
         loadGeneration++
@@ -2063,7 +2083,9 @@ class ClaudeChatBackend(
             _conversations.value = _conversations.value.map { if (it.id == id) it.copy(isRunning = active) else it }
         }
         _isStreaming.value = active && !transcript.hasPending()
+        _queueTurn.value = transcript.activeTurnId?.takeIf {
             processLive && socket != null && !transcript.hasPending()
+        }?.let { QueueTurn(id, it) }
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo
         // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden

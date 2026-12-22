@@ -1176,13 +1176,6 @@ class MainActivity : ComponentActivity() {
                                 // another chat needs you or has finished: a small banner at the top
                                 ai.antigem.ui.attention.AttentionBanner()
 
-                                // the "Is AntiGem being good to you?" ask (Settings → Donate): after a reply finishes, days
-                                // into using the app, at most twice in all; nothing at start-up
-                                ai.antigem.ui.donate.DonateAskHost(
-                                    prefs = chatViewModel.authPreferences,
-                                    working = chatViewModel.isCurrentChatActivelyRunning
-                                )
-
                                 // Global Network Inspector Dialog
                                 if (showNetworkInspectorDialog) {
                                     ai.antigem.ui.components.NetworkInspectorDialog(
