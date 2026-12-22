@@ -500,9 +500,18 @@ private fun SkillPluginCard(
     ) {
         Hint(L.settings.rea.aSkillsOnlyPluginFromThe)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = ReaManager::installSkillPlugin) {
-                Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                Text(if (state.pluginInstalled) L.settings.rea.updateSkill else L.settings.rea.installSkill)
+            if (state.pluginInstalled) {
+                Button(enabled = !busy, onClick = ReaManager::installSkillPlugin,
+                    modifier = Modifier.searchableSetting(SettingsSection.REA, L.settings.rea.updateSkill)) {
+                    Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Text(L.settings.rea.updateSkill)
+                }
+            } else {
+                Button(enabled = !busy, onClick = ReaManager::installSkillPlugin,
+                    modifier = Modifier.searchableSetting(SettingsSection.REA, L.settings.rea.installSkill)) {
+                    Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                    Text(L.settings.rea.installSkill)
+                }
             }
         }
         if (state.pluginInstalled) {
