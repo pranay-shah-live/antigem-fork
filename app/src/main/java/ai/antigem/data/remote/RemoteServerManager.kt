@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.tukaani.xz.XZInputStream
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import ai.antigem.i18n.L
@@ -33,7 +34,7 @@ import ai.antigem.i18n.L
  * Remote mode: the IDE bridge and the agents run on a server (VPS) and the app manages them over SSH.
  *
  * One long-lived SSH connection ("control session") is kept open and re-opened when it drops. Over it the app
- *  - checks that the bridge binary is on the server (the user copies it there; the app never uploads it),
+ *  - checks the bridge binary on the server and uploads this app's Linux build when the server has an older one,
  *  - starts/stops/restarts the bridge inside a tmux session (it survives the SSH connection),
  *  - reads the bridge log,
  *  - opens reverse port forwards so the agents on the server can reach the MCP servers that live in this app
@@ -45,6 +46,8 @@ object RemoteServerManager {
 
     private const val TAG = "RemoteServerManager"
     private const val TMUX_SESSION = "antigem-bridge"
+    private const val REMOTE_BRIDGE_AMD64_ASSET = "agy_ide_bridge_linux_amd64.xz"
+    private const val REMOTE_BRIDGE_ARM64_ASSET = "agy_ide_bridge_linux_arm64.xz"
 
     data class SshState(val connected: Boolean, val message: String)
 
@@ -463,8 +466,8 @@ object RemoteServerManager {
     }
 
     /**
-     * The bridge binary is never uploaded by the app: the user puts it in the server folder. Returns its absolute path
-     * or throws a message that says exactly what to do.
+     * The bridge is expected on the server; updateBridge can replace it with this app's build. Returns its absolute
+     * path or throws a message that says exactly what to do.
      */
     private fun ensureBridgeBinary(context: Context, s: Session, home: String): String {
         val path = expandHome(effectiveBridgeBin(AuthPreferences(context)), home)
@@ -591,6 +594,13 @@ object RemoteServerManager {
         submit("restart") { startInternal(context.applicationContext, force = true) }
     }
 
+    /** Replaces the server bridge with this app's Linux build, then restarts it. Remote mode only. */
+    fun updateBridge(context: Context) {
+        appContext = context.applicationContext
+        ensureSupervisor(context)
+        submit("updateBridge") { updateRemoteBridgeInternal(context.applicationContext) }
+    }
+
     suspend fun restartAndWait(context: Context) {
         appContext = context.applicationContext
         ensureSupervisor(context)
@@ -617,7 +627,10 @@ object RemoteServerManager {
         runCatching { exec(s, "tail -n 12 ${q(bin.substringBeforeLast('/') + "/bridge.log")} 2>/dev/null | sed 's/\\x1b\\[[0-9;]*[A-Za-z]//g'", 8_000).second }.getOrDefault("")
 
     private suspend fun startInternal(context: Context, force: Boolean) = opLock.withLock {
-        withContext(Dispatchers.IO) {
+        startInternalLocked(context, force)
+    }
+
+    private suspend fun startInternalLocked(context: Context, force: Boolean) = withContext(Dispatchers.IO) {
             if (AuthPreferences.pcOverride != null) {
                 attachToPc()
                 return@withContext
@@ -701,6 +714,95 @@ object RemoteServerManager {
                 LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(friendly(e)))
             }
         }
+
+    /**
+     * Replaces the remote bridge with this app's build, restarts it and rolls back to the backup if it does not come up.
+     * Holds the same operation lock as start/restart so it cannot race a manual restart.
+     */
+    private suspend fun updateRemoteBridgeInternal(context: Context) = opLock.withLock {
+        withContext(Dispatchers.IO) {
+            if (AuthPreferences.pcOverride != null) {
+                LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(
+                    L.remote.serverManager.cannotUpdatePcBridge
+                ))
+                return@withContext
+            }
+            LocalServerManager.publishRemoteStatus(LocalServerStatus.Starting)
+            var backup: String? = null
+            try {
+                _detail.value = L.remote.serverManager.checkingTheBridgeOnTheServer
+                val s = session()
+                val home = serverHome(s)
+                val path = expandHome(effectiveBridgeBin(AuthPreferences(context)), home)
+                val (_, archOut) = exec(s, "uname -m", 10_000)
+                val arch = archOut.trim().ifBlank { "unknown" }
+                val assetName = when (arch) {
+                    "x86_64", "amd64" -> REMOTE_BRIDGE_AMD64_ASSET
+                    "aarch64", "arm64" -> REMOTE_BRIDGE_ARM64_ASSET
+                    else -> null
+                } ?: throw IllegalStateException(L.remote.serverManager.remoteBridgeArchitectureUnsupported(arch))
+
+                val newBytes = context.assets.open("bin/$assetName").use { raw ->
+                    XZInputStream(raw).use { it.readBytes() }
+                }
+                val newHash = sha256Hex(newBytes)
+                val (_, exists) = exec(s, "test -e ${q(path)} && echo yes || echo no")
+                val currentHash = if (exists.trim() == "yes") sha256File(s, path) else null
+                if (exists.trim() == "yes" && currentHash == null) {
+                    throw IllegalStateException(L.remote.serverManager.remoteBridgeReadFailed(path))
+                }
+
+                if (currentHash != newHash) {
+                    val parent = path.substringBeforeLast('/').ifBlank { "/" }
+                    exec(s, "mkdir -p ${q(parent)}")
+                    val (_, writable) = exec(s, "[ -w ${q(parent)} ] && echo ok || echo nowrite")
+                    if (writable.trim() != "ok") {
+                        throw IllegalStateException(L.remote.serverManager.remoteBridgeNotWritable(path))
+                    }
+
+                    val tmp = "$path.update-${System.currentTimeMillis()}"
+                    _detail.value = L.remote.serverManager.updatingRemoteBridge
+                    uploadBytes(s, newBytes, tmp)
+                    val (_, verified) = exec(s, "chmod 755 ${q(tmp)} && sha256sum ${q(tmp)}")
+                    val uploadedHash = verified.trim().split(Regex("\\s+")).firstOrNull()
+                    if (uploadedHash != newHash) {
+                        exec(s, "rm -f ${q(tmp)}")
+                        throw IllegalStateException(L.remote.serverManager.remoteBridgeVerifyFailed)
+                    }
+
+                    if (currentHash != null) {
+                        backup = "$path.bak.${System.currentTimeMillis()}"
+                        exec(s, "cp -a ${q(path)} ${q(backup)}")
+                    }
+                    exec(s, "mv -f ${q(tmp)} ${q(path)} && chmod 755 ${q(path)}")
+                } else {
+                    exec(s, "chmod 755 ${q(path)}")
+                }
+
+                _detail.value = L.remote.serverManager.restartingTheBridge
+                startInternalLocked(context, force = true)
+                if (LocalServerManager.status.value !is LocalServerStatus.Running) {
+                    if (backup != null) exec(s, "mv -f ${q(backup)} ${q(path)}")
+                    startInternalLocked(context, force = true)
+                    throw IllegalStateException(L.remote.serverManager.remoteBridgeUpdateFailed)
+                }
+                BridgeInfo.refreshVersion()
+                _detail.value = ""
+                refreshLogInternal(context, s)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "remote bridge update failed", e)
+                _detail.value = ""
+                LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(friendly(e)))
+            }
+        }
+    }
+
+    private fun sha256File(s: Session, path: String): String? {
+        val (code, out) = exec(s, "sha256sum ${q(path)} 2>/dev/null", 10_000)
+        if (code != 0) return null
+        return out.trim().split(Regex("\\s+")).firstOrNull()
     }
 
     /**

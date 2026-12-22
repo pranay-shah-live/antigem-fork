@@ -3,6 +3,9 @@ import ai.antigem.build.StrictJson
 import ai.antigem.guide.GuideWriter
 import com.android.build.api.variant.ResValue
 import java.security.MessageDigest
+import org.gradle.api.file.RegularFile
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
 
 // The highest version_code determines the build, the bridge version and the release assets.
 // ReleaseConfig validates the current file. CheckVersionJsonTask also checks its history.
@@ -393,6 +396,45 @@ val buildAgyIdeBridgeLinux = tasks.register<Exec>("buildAgyIdeBridgeLinux") {
   commandLine("go", "build", "-ldflags=-s -w -checklinkname=0", "-o", rawFile.absolutePath, "main.go")
 }
 
+// The remote server needs plain Linux builds for both common CPU architectures. These are separate from the
+// chroot build above: the chroot one matches the phone ABI, while a VM can be either amd64 or arm64.
+val agyIdeBridgeLinuxAmd64Raw = layout.buildDirectory.file("intermediates/agyIdeBridge/linux-amd64/agy_ide_bridge_linux_amd64")
+val agyIdeBridgeLinuxArm64Raw = layout.buildDirectory.file("intermediates/agyIdeBridge/linux-arm64/agy_ide_bridge_linux_arm64")
+
+fun registerRemoteLinuxBridgeBuild(
+  name: String,
+  arch: String,
+  rawFile: Provider<RegularFile>,
+): TaskProvider<Exec> = tasks.register<Exec>(name) {
+  dependsOn(syncBridgeVersion)
+  val bridgeSourceDir = layout.projectDirectory.dir("../agy_ide_bridge")
+  val output = rawFile.get().asFile
+  inputs.dir(bridgeSourceDir.asFile)
+  inputs.file(versionFile)
+  outputs.file(output)
+
+  doFirst {
+    output.parentFile.mkdirs()
+  }
+
+  workingDir = bridgeSourceDir.asFile
+  environment("GOOS", "linux")
+  environment("GOARCH", arch)
+  environment("CGO_ENABLED", "0")
+  commandLine("go", "build", "-trimpath", "-ldflags=-s -w", "-o", output.absolutePath, "main.go")
+}
+
+val buildAgyIdeBridgeLinuxAmd64 = registerRemoteLinuxBridgeBuild(
+  "buildAgyIdeBridgeLinuxAmd64",
+  "amd64",
+  agyIdeBridgeLinuxAmd64Raw,
+)
+val buildAgyIdeBridgeLinuxArm64 = registerRemoteLinuxBridgeBuild(
+  "buildAgyIdeBridgeLinuxArm64",
+  "arm64",
+  agyIdeBridgeLinuxArm64Raw,
+)
+
 // It is packed only into the builds with the Ubuntu chroot (hasChroot): from each variant's own generated folder
 // (LinuxBridgeAssetTask, androidComponents below), so a build without it can't pick up a copy. Builds before that
 // wrote it into src/main/assets/bin, where every build would package it: removed.
@@ -582,9 +624,20 @@ abstract class NetcapAssetTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val rawEngine: RegularFileProperty
+/**
+ * A Linux bridge build for the remote server, compressed into <outputDir>/bin/<assetName>. The app unpacks it and
+ * uploads it to the server when the connected bridge is older than the app.
+ */
+abstract class RemoteLinuxBridgeAssetTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val rawBridge: RegularFileProperty
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
+
+    @get:Input
+    abstract val assetName: Property<String>
 
     @TaskAction
     fun compress() {
@@ -599,6 +652,12 @@ abstract class NetcapAssetTask : DefaultTask() {
         val digest = MessageDigest.getInstance("SHA-256")
         rawEngine.get().asFile.forEachBlock(64 * 1024) { bytes, size -> digest.update(bytes, 0, size) }
         File(bin, "netcap.sha256").writeText(digest.digest().joinToString("") { "%02x".format(it) })
+        val out = bin.resolve(assetName.get())
+        val xz = ProcessBuilder("xz", "-3", "-T0", "-c", rawBridge.get().asFile.absolutePath)
+            .redirectOutput(out)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        if (xz.waitFor() != 0) throw GradleException("xz failed to compress ${rawBridge.get().asFile}")
     }
 }
 
@@ -1023,5 +1082,23 @@ androidComponents {
             variant.sources.assets?.addGeneratedSourceDirectory(linuxBridge, LinuxBridgeAssetTask::outputDir)
         }
 
+        // The remote server bridge: both CPU architectures, so the app can upload the right one.
+        val remoteLinuxAmd64Asset = tasks.register<RemoteLinuxBridgeAssetTask>(
+            "remoteLinuxAmd64Asset${variant.name.replaceFirstChar { it.uppercase() }}"
+        ) {
+            dependsOn(buildAgyIdeBridgeLinuxAmd64)
+            rawBridge.set(agyIdeBridgeLinuxAmd64Raw)
+            assetName.set("agy_ide_bridge_linux_amd64.xz")
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(remoteLinuxAmd64Asset, RemoteLinuxBridgeAssetTask::outputDir)
+
+        val remoteLinuxArm64Asset = tasks.register<RemoteLinuxBridgeAssetTask>(
+            "remoteLinuxArm64Asset${variant.name.replaceFirstChar { it.uppercase() }}"
+        ) {
+            dependsOn(buildAgyIdeBridgeLinuxArm64)
+            rawBridge.set(agyIdeBridgeLinuxArm64Raw)
+            assetName.set("agy_ide_bridge_linux_arm64.xz")
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(remoteLinuxArm64Asset, RemoteLinuxBridgeAssetTask::outputDir)
     }
 }

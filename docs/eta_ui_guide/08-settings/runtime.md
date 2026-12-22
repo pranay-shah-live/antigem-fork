@@ -4,7 +4,7 @@
 
 ## 8.6 · Connections
 
-One compact **Running on** card names the active phone environment, remote server or connected PC. Include a scope sentence like “This is where your agents and projects run.” Show the last known state when available. Avoid a network scan to paint the card. Below it, **Where agents run**, **Connect to PC** and **GitHub** have distinct purposes. **Device access** is a shortcut to ADB, Shizuku and root. **Terminal connection** links to the terminal’s own preference.
+One compact **Running on** card names the active phone environment, remote server or connected PC. Include a scope sentence like “This is where your agents and projects run.” Show the last known state when available. Avoid a network scan to paint the card. Below it, **Where agents run**, **Connect to PC**, **GitHub** and **Web Sync** have distinct purposes. Web Sync runs a local server that desktop browsers on the same network can reach; its pairing, sessions and restart live on that page. **Device access** is a shortcut to ADB, Shizuku and root. **Terminal connection** links to the terminal’s own preference.
 
 ### Where agents run
 

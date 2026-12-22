@@ -163,7 +163,7 @@ internal fun ChatSettingsContent(
                     onDeleted = { if (nav.visit.id == visit.id) nav.open(SERVERS) }
                 )
                 CONNECT_PC -> ai.antigem.ui.pc.ConnectPcScreen(onTerminal = onOpenTerminal)
-                WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen(bg, border)
+                WEB_SYNC -> ai.antigem.ui.websync.WebSyncScreen()
                 WEBVIEW_EXTENSIONS, PLUGIN_REPOSITORIES, PLUGIN_AUTHORS, SLASH_COMMANDS,
                 MCP, AGY_MCP_CATALOG, SKILLS_PLUGINS, AGY_PLUGINS -> ExtensionDestination(vm, nav, section)
                 PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen()

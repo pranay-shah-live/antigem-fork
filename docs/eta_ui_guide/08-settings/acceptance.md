@@ -26,7 +26,7 @@ The left column uses existing `SettingsSection` identifiers. During each migrati
 | `WEBVIEW_EXTENSIONS`, `SLASH_COMMANDS` | Extensions | Keep plugin, repository or command identity. Agent shortcuts use the agent’s editor. |
 | `JARVIS`, `JARVIS_AGENT`, `JARVIS_PERSONALITY`, `JARVIS_SETUP`, `JARVIS_WAKE`, `JARVIS_LISTEN` | [Jarvis](assistants.md) | Enabled-only steps, chosen voice agent and recognition prerequisites. |
 | `JARVIS_VOICE`, `JARVIS_TASKS`, `JARVIS_APPROVALS`, `JARVIS_SCREEN`, `JARVIS_CHAT`, `TEAMS` | Jarvis and Teams | Voice command, permission return, team rule draft and selected model. |
-| `SERVERS`, `UBUNTU_CHROOT`, `CONNECT_PC`, `GITHUB` | [Connections](runtime.md) | Preserve server draft, instance path, PC notice and Clone and open. |
+| `SERVERS`, `UBUNTU_CHROOT`, `CONNECT_PC`, `GITHUB`, `WEB_SYNC` | [Connections](runtime.md) | Preserve server draft, instance path, PC notice, Clone and open, and the Web Sync flows. |
 | `TERMINAL`, `TERMUX_SUPPORT`, `TERMUX_API`, `X11_DESKTOP` | Terminal | Respect effective runtime. Restore key editor or desktop caller. |
 | `TERMUX_ONLY`, `UTILITIES` | Conditional notice and currently empty compatibility destination | Keep out of ordinary navigation and search when empty. Notice offers the runtime route. |
 | `ADB_CONNECT`, `ANDROID_AUTOMATION`, `NETWORK_INTERCEPTOR` | [Device tools](setup.md) | Retain method and permission step. Do not start pairing or capture on navigation. |
