@@ -25,7 +25,7 @@ interface AgentChatBackend {
     fun startNewChat(draft: Conversation? = null)
     fun selectConversation(id: String)
     fun sendMessage(content: String) = sendMessage(content, null)
-    fun sendMessage(content: String, delivery: ai.antigem.data.agent.queue.QueueDelivery? = null)
+    fun sendMessage(content: String, delivery: ai.antigem.data.agent.queue.QueueDelivery? = null) = sendMessage(content)
     suspend fun interruptForQueue(
         turn: ai.antigem.data.agent.queue.QueueTurn,
         message: ai.antigem.data.agent.queue.PendingMessage,

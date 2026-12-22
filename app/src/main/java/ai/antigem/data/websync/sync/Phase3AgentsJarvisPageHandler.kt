@@ -4692,13 +4692,7 @@ class Phase3AgentsJarvisPageHandler(
                 skillInstalled = runCatching { JarvisSkill.isInstalled(agentKind) }.getOrNull()
             }
 
-            val deviceVoices = if (P.ttsEngine.value == "android") {
-                runCatching {
-                    JarvisVoice.deviceVoiceInfos().map {
-                        DeviceVoiceOption(it.name, it.localeTag, it.localeDisplayName, it.voiceVariant)
-                    }
-                }.getOrDefault(emptyList())
-            } else emptyList()
+            val deviceVoices: List<DeviceVoiceOption> = emptyList()
 
             val hasMic = runCatching { JarvisController.hasMic() }.getOrDefault(false)
             val canDraw = runCatching { Settings.canDrawOverlays(application) }.getOrDefault(false)

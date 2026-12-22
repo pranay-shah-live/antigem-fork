@@ -865,12 +865,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    private fun sendNow(content: String): Boolean {
+    private fun sendNow(content: String, delivery: QueueDelivery? = null): Boolean {
         if (preparingTeamDm()) {
             return false
         }
         val jarvis = ai.antigem.data.jarvis.JarvisController
         val chatId = currentConversation.value?.id
+        val destination = currentConversation.value?.let { QueueKey(it.agent, it.id) }
+        val question: String? = null
         val attachments = _attachments.value
         // [FORK-UNSHACKLE] "/jarvis …" is handled here; Jarvis answers in this chat and the agent's transcript is never touched.
         if (jarvis.isAttached && jarvis.interceptChatCommand(chatId, content, attachments) == null) {
@@ -908,8 +910,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             return true
         }
-        val jarvis = ai.antigem.data.jarvis.JarvisController
-        val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(currentConversation.value?.id))
+        val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(chatId))
         return sendExpanded(content, typed, attachments, delivery, destination)
     }
 
@@ -928,12 +929,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun sendExpanded(
         content: String, typed: String, attachments: List<ChatAttachment>, delivery: QueueDelivery?, destination: QueueKey?
     ): Boolean {
+        val jarvis = ai.antigem.data.jarvis.JarvisController
+        val chatId = destination?.chat ?: currentConversation.value?.id
         val refs = ai.antigem.data.files.AttachedFiles.refsOf(attachments)
         // an Antigravity cloud chat runs in Google's cloud, where these paths mean nothing: its files go with the
         // message itself (AgyChatBackend.sendMessage), so its text gets no file list
         val listed = if (currentConversation.value?.isCloud == true) emptyList() else refs
-        // (EGM's commands tell a Jarvis chat to run the reviewers as task chats)
-        val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(chatId))
         val expanded = if (listed.isEmpty()) typed
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(listed)).filter { it.isNotBlank() }.joinToString("\n\n")
         // a Jarvis chat on screen: its message carries Jarvis' hidden note (or goes to the voice Jarvis chat as a typed turn)
@@ -954,11 +955,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 GlobalContext.outgoing(chatId, messages.value.any { it.role == MessageRole.USER })
             } else null
             fun dispatch(note: String?, deferred: Boolean = false) {
-                val target = if (delivery != null) queueTarget() else null
-                if (delivery != null && (target == null || destination != target.key || !target.accepts(delivery.steerTurn))) {
-                    if (deferred || delivery.steerTurn != null) delivery.defer() else delivery.rejected()
-                    return
-                }
                 val blocks = listOfNotNull(memory, note).map(PromptExpansion::hidden)
                 val prompt = if (normal) expanded else intercepted
                 val prepared = when {

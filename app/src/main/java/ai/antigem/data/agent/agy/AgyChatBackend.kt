@@ -2342,7 +2342,7 @@ class AgyChatBackend(
         val keptEdit = keptEditAttachments
         keptEditAttachments = null
 
-        val conv = _currentConversation.value ?: return@launch
+        val conv = _currentConversation.value ?: return
         var updatedConv = conv
         val isFirstUserMsg = _messages.value.none { it.role == MessageRole.USER }
         val isGenericTitle = updatedConv.title == "New Chat" || updatedConv.title == "Antigravity Chat" || updatedConv.title.isBlank()
