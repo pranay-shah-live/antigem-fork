@@ -24,6 +24,9 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -259,12 +262,12 @@ internal fun HistoryDock(
             Row(
                 Modifier.hiddenWhileOffscreen(!searching), horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DockButton(MiuixIcons.Symbol.More, L.common.options, !searching,
+                DockButton(Icons.Rounded.MoreVert, L.common.options, !searching,
                     Modifier.chatAnchor(anchor, 22.dp)) { menu = true }
-                DockButton(MiuixIcons.Symbol.Settings, L.common.settings, !searching, onClick = onSettings)
+                DockButton(Icons.Outlined.Settings, L.common.settings, !searching, onClick = onSettings)
             }
-            DockButton(MiuixIcons.Symbol.Close1, L.common.close, searching,
-                Modifier.hiddenWhileOffscreen(searching), onClick = onClose)
+            DockButton(chatSymbolVector(MiuixIcons.Symbol.Close1), L.common.close, searching,
+                Modifier.hiddenWhileOffscreen(searching), iconSize = 20.dp, onClick = onClose)
         }
     ) { children, bounds ->
         val p = progress.value.coerceIn(0f, 1f)
@@ -302,7 +305,8 @@ internal fun HistoryDock(
 
 @Composable
 private fun DockButton(
-    symbol: VariableSymbol, label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit
+    icon: ImageVector, label: String, enabled: Boolean, modifier: Modifier = Modifier,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp, onClick: () -> Unit
 ) {
     Box(
         modifier.size(44.dp).clip(CircleShape).background(historyCardColor())
@@ -310,6 +314,6 @@ private fun DockButton(
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(rememberSymbolPainter(symbol), label, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Icon(icon, label, Modifier.size(iconSize), tint = MaterialTheme.colorScheme.onSurface)
     }
 }

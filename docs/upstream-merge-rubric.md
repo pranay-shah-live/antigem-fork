@@ -56,6 +56,7 @@ Apply these rules in strict order.
 7. **Android Automation & Shizuku**: `AndroidAutomation.kt` (`android_run_steps`, `fun maybeWithTree(`, 9 one-shot tools), `AutomationNotificationListenerService.kt`, `ShizukuShell.kt` (`com.krishna.omnishizuku.permission.API_V23` universal Shizuku fork detection). — AGENTS §4.4's `FloatingChatOverlayService.kt` does not exist; `AutomationNotificationListenerService.kt` is the fork's service.
 8. **UX Tweaks**: top-of-page "Restart server" button in `ServerControl.kt` (`LocalServerManager.restartServer(`) — AGENTS §4.4 names `ServersSettingsScreen.kt`, which does not exist; `ServerControl.kt` is the real file. Clickable `file://` inline-code paths in `MarkdownContent.kt`. User prompt sidebar search in `ChatSearchCache.kt` (`fun promptsOf(`) and `ChatHistoryDrawer.kt` (`fun startSearch()`).
 9. **Removed / fork-divergent behavior**: message queue deleted (`data/agent/queue/*`, `AppQueueCard.kt`, `MessageQueueSettings.kt`), `FloatingBubbleView.kt` removed, Donate pages removed. `ChatHistoryDrawer.kt` retained for sidebar inline chat search.
+10. **Battery-drain fix**: no automatic wake lock or forced screen-on. `WorkPower.kt` `forkDefaults` keeps automatic and keep-screen-on off, `JarvisService.kt` holds no wake lock, `AgyVoiceBubble.kt` has no `FLAG_KEEP_SCREEN_ON`. Enforced by `scripts/check_fork_locks.py`.
 
 Submodules: `termux-am` (v0.8.1) and `termux-terminal-emulator` (v0.118.1) are **identical** between `merge-test` and `upstream/main` — no submodule fork differences exist to protect.
 

@@ -45,6 +45,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     HOME_SCRIPTS({ L.settings.personal.homeScripts }, { L.settings.personal.homeScriptsHint }),
     HOME_TERMINAL({ L.settings.personal.homeTerminal }, { L.settings.personal.homeTerminalHint }),
     HOME_SECURITY({ L.settings.personal.homeSecurity }, { L.settings.personal.homeSecurityHint }),
+    BATTERY({ L.settings.power.title }, { L.settings.power.hint }),
     NOTIFICATIONS({ L.settings.home.notifications }, { L.settings.home.notificationsHint }),
     CONNECTIONS({ L.cloud.agyCloudUi.connections }, { L.settings.home.connectionsHint }),
     DEVICE_TOOLS({ L.settings.home.device }, { L.settings.home.deviceHint }),

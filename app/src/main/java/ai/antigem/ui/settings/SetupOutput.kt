@@ -223,9 +223,10 @@ internal fun SetupDisclosure(title: String, expanded: Boolean, change: (Boolean)
     }
 }
 
-/** A visit may still be composed behind search, another page, or Android's permission activity. */
+/** A visit may still be composed behind search, another page, or Android's permission activity.
+ * Only passive local reads can start before the transition finishes. */
 @Composable
-internal fun setupForeground(): Boolean {
+internal fun setupForeground(waitForTransition: Boolean = true): Boolean {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var resumed by remember(lifecycle) {
         mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
@@ -237,7 +238,7 @@ internal fun setupForeground(): Boolean {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    return LocalSettingsReady.current && resumed
+    return resumed && (if (waitForTransition) LocalSettingsReady.current else LocalSettingsPresented.current)
 }
 
 /** Compact steps keep the selected plan outside the disclosure. Hidden source drafts stay visit-owned. */

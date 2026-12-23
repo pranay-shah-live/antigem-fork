@@ -3,8 +3,6 @@ package ai.antigem.ui.components
 import ai.antigem.i18n.L
 import ai.antigem.domain.model.AgentKind
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -71,16 +69,10 @@ internal fun ComposerAttachmentMenu(
     val choices = LocalComposerChoices.current ?: return
     ChatDropdownMenu(
         choices.attach, choices.attachOpen, { choices.attachOpen = false },
+        maxWidth = 224.dp, fitContent = true, horizontalAlignment = androidx.compose.ui.Alignment.Start,
         visual = { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Add), null, Modifier.size(24.dp)) }
     ) {
-        fun pick(action: () -> Unit) {
-            choices.attachOpen = false
-            action()
-        }
-        ChatMenuRow(L.components.attachmentSelectorBottom.cameraPhoto, Icons.Outlined.PhotoCamera) { pick(onTakePhoto) }
-        ChatMenuRow(L.components.attachmentSelectorBottom.photoImage, Icons.Outlined.Image) { pick(onPickImage) }
-        ChatMenuRow(L.components.attachmentSelectorBottom.documentFile, Icons.Outlined.Description) { pick(onPickFile) }
-        ChatMenuRow(L.components.attachmentSelectorBottom.fromFiles, Icons.Outlined.Folder) { pick(onPickFromFiles) }
+        AttachmentActions(onPickImage, onTakePhoto, onPickFile, onPickFromFiles) { choices.attachOpen = false }
     }
 }
 

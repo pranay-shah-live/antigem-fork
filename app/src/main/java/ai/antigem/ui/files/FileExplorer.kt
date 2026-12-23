@@ -79,6 +79,7 @@ import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.files.*
+import ai.antigem.data.files.storage.*
 import ai.antigem.ui.components.MarkdownDocViewerModal
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
@@ -192,6 +193,8 @@ fun FileExplorer(
     /** Server mode / Connect to PC: a "This phone" tab next to the bridge machine's files (copy and move between them). */
     allowPhoneTab: Boolean = false,
     initialSide: ExplorerSide = ExplorerSide.BRIDGE,
+    forcePhone: Boolean = false,
+    onFilesChanged: (() -> Unit)? = null,
     /** Like [onConfirmFolder], with the side the chosen folder is on (a destination picker with both tabs). */
     onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null
 ) {
@@ -225,7 +228,7 @@ fun FileExplorer(
     }
     val showTabs = multiTab && tabMode
 
-    var side by remember { mutableStateOf(if (multiTab && tabs.isNotEmpty()) tabs[activeTab].side else if (phoneTab) initialSide else ExplorerSide.BRIDGE) }
+    var side by remember { mutableStateOf(if (forcePhone) ExplorerSide.PHONE else if (multiTab && tabs.isNotEmpty()) tabs[activeTab].side else if (phoneTab) initialSide else ExplorerSide.BRIDGE) }
     fun src(): ExplorerSource = ExplorerSource.of(side)
     fun keyOf(s: ExplorerSide) = if (s == ExplorerSide.PHONE) "$stateKey:phone" else stateKey
     val scope = rememberCoroutineScope()
@@ -241,6 +244,8 @@ fun FileExplorer(
         mutableStateOf(initialPath?.takeIf { it.isNotBlank() } ?: tabs.getOrNull(activeTab)?.path?.takeIf { multiTab } ?: ExplorerPrefs.lastPath(keyOf(side)) ?: "~")
     }
     var home by remember { mutableStateOf("") }
+    var listingOwner by remember { mutableStateOf<StorageEndpoint?>(null) }
+    var listingInstance by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<ExplorerEntry>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -262,6 +267,14 @@ fun FileExplorer(
     var saveName by remember(saveFileName) { mutableStateOf(saveFileName ?: "") }
 
     // ----- sheets & dialogs -----
+    var analyzer by remember { mutableStateOf(false) }
+    var analyzePath by remember { mutableStateOf<String?>(null) }
+    var binOnly by remember { mutableStateOf(false) }
+    fun openStorage(folder: String? = null, bin: Boolean = false) {
+        analyzePath = folder
+        binOnly = bin
+        analyzer = true
+    }
     var placesOpen by remember { mutableStateOf(false) }
     var roots by remember { mutableStateOf<List<ExplorerRoot>>(emptyList()) }
     var viewOptionsOpen by remember { mutableStateOf(false) }
@@ -291,8 +304,13 @@ fun FileExplorer(
 
     suspend fun load(target: String, pushFrom: String?): Boolean {
         loading = true
+        val source = side
+        val owner = if (source == ExplorerSide.BRIDGE) StorageEndpoint(context) else null
         val res = try { src().list(target) } finally { loading = false }
+        if (source != side || owner?.current() == false) return false
         res.onSuccess { l ->
+            listingOwner = owner
+            listingInstance = l.storageInstance
             if (pushFrom != null && pushFrom != l.path) history.add(pushFrom)
             path = l.path
             home = l.home
@@ -321,7 +339,14 @@ fun FileExplorer(
         scope.launch {
             if (!silent) refreshing = true
             val keep = selected.keys.toSet()
-            src().list(path).onSuccess { l ->
+            val source = side
+            val current = path
+            val owner = if (source == ExplorerSide.BRIDGE) StorageEndpoint(context) else null
+            src().list(current).onSuccess { l ->
+                if (side != source || current != path || owner?.current() == false) return@onSuccess
+                if (listingInstance != l.storageInstance || listingOwner?.current() == false) selected.clear()
+                listingOwner = owner
+                listingInstance = l.storageInstance
                 entries = l.entries
                 home = l.home
                 loadError = null
@@ -392,7 +417,7 @@ fun FileExplorer(
     }
 
     LaunchedEffect(isVisible) {
-        if (!isVisible) return@LaunchedEffect
+        if (!isVisible) { analyzer = false; return@LaunchedEffect }
         // a pending "open this folder" request does the first load itself
         if (!loaded && ExplorerNav.request.value?.first == stateKey) return@LaunchedEffect
         if (!loaded) {
@@ -435,6 +460,7 @@ fun FileExplorer(
             busy = label
             busyProgress = null
             val r = op()
+            if (r.ok || r.count > 0) onFilesChanged?.invoke()
             busy = null
             reload()
             if (!r.ok && r.error != null) snack(r.error)
@@ -729,6 +755,9 @@ fun FileExplorer(
                                 if (onOpenFolderInIde != null && side == ExplorerSide.BRIDGE) {
                                     ChatMenuRow(L.files.fileExplorer.openThisFolderInIde, Icons.Outlined.Code) { dismiss(); onOpenFolderInIde(path) }
                                 }
+                                if (!inDialog) {
+                                    ChatMenuRow(L.storage.analyzeHere, Icons.Outlined.DataUsage) { dismiss(); openStorage(path) }
+                                }
                                 ChatMenuRow(L.files.fileExplorer.copyFolderPath, Icons.Outlined.Link) { dismiss(); if (copyText(context, path)) snack(L.files.fileExplorer.pathCopied) }
                                 ChatMenuRow(L.files.fileExplorer.folderDetails, Icons.Outlined.Info, onClick = {
                                     dismiss()
@@ -872,7 +901,7 @@ fun FileExplorer(
             bottom = (padding.calculateBottomPadding() - underBar).coerceAtLeast(0.dp)
         )) {
             // the phone tab without storage access: what to do, and a reload once it is allowed
-            var storageOk by remember(side) { mutableStateOf(side != ExplorerSide.PHONE || ai.antigem.data.local.TermuxStorageSetupManager.hasStoragePermission(context)) }
+            var storageOk by remember(side, path.startsWith("/data/")) { mutableStateOf(side != ExplorerSide.PHONE || path.startsWith("/data/") || ai.antigem.data.local.TermuxStorageSetupManager.hasStoragePermission(context)) }
             if (!storageOk) {
                 LaunchedEffect(Unit) {
                     while (!storageOk) {
@@ -1026,9 +1055,16 @@ fun FileExplorer(
 
     // ---------------- sheets & dialogs ----------------
 
+    if (analyzer && isVisible) {
+        StorageAnalyzer(analyzePath, binOnly, phone = side == ExplorerSide.PHONE,
+            expectedOwner = listingOwner, expectedInstance = listingInstance, onChanged = { reload() }) { analyzer = false }
+    }
+
     if (placesOpen) {
         PlacesSheet(
-            roots = roots, projects = projects, recent = ExplorerPrefs.recentFolders(), currentPath = path,
+            storageHost = listingOwner?.takeUnless { it.local }?.title,
+            onStorage = if (inDialog) null else { bin -> placesOpen = false; openStorage(bin = bin) },
+            roots = roots, projects = if (forcePhone) emptyList() else projects, recent = ExplorerPrefs.recentFolders(), currentPath = path,
             onPick = { placesOpen = false; go(it) }, onDismiss = { placesOpen = false },
             favorites = favorites.filter { it.side == side },
             onPickFavorite = { f ->
@@ -1151,23 +1187,33 @@ fun FileExplorer(
     }
 
     deleteTargets?.let { targets ->
-        DeleteConfirmDialog(
-            entries = targets,
-            onDismiss = { deleteTargets = null },
-            onConfirm = {
-                deleteTargets = null
-                val noun = if (targets.size == 1) "\"${targets.first().name}\"" else "${targets.size} items"
-                runOp("Deleting $noun…", { src().delete(targets.map { it.path }) }) { r ->
-                    // close editor tabs of deleted files, including files inside deleted folders
-                    val gone = IdeDaemonManager.openTabs.value.map { it.path }
-                        .filter { tab -> targets.any { t -> tab == t.path || (t.isDir && tab.startsWith(t.path.trimEnd('/') + "/")) } }
-                    gone.forEach { IdeDaemonManager.closeTab(it) }
-                    ExplorerClipboard.entries.removeAll { c -> targets.any { c.path == it.path || c.path.startsWith(it.path + "/") } }
-                    if (r.ok) snack(L.files.fileExplorer.deletedNoun(noun))
-                    else if (r.count > 0) snack(L.files.fileExplorer.deletedRcountFailedFailedError(r.count, r.failed, r.error))
-                }
+        val endpoint = remember(targets) { listingOwner }
+        var prepared by remember(targets) { mutableStateOf<List<SpaceItem>?>(null) }
+        LaunchedEffect(targets) {
+            try {
+                require(side == ExplorerSide.PHONE || endpoint?.current() == true) { L.storage.wrongHost }
+                prepared = if (endpoint != null && !endpoint.local) endpoint.connect(listingInstance).prepare(targets)
+                    else RecycleBin.prepare(context, targets)
             }
-        )
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { deleteTargets = null; snack(e.message ?: L.storage.blocked) }
+        }
+        val local = prepared
+        if (local == null) {
+            AlertDialog({ deleteTargets = null }, text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
+                confirmButton = { TextButton({ deleteTargets = null }) { Text(L.common.cancel) } })
+        } else StorageDeleteDialog(local, { deleteTargets = null }) { permanent ->
+            deleteTargets = null
+            busy = if (permanent) L.storage.forever else L.storage.move
+            scope.launch {
+                val result = try { RecycleBin.remove(context, local, permanent) } finally { busy = null }
+                cleanRemoved(context, result.completed)
+                if (result.completed.isNotEmpty()) onFilesChanged?.invoke()
+                reload()
+                snackbar.currentSnackbarData?.dismiss()
+                snackbar.removed(context, result, permanent) { reload() }
+            }
+        }
     }
 
     renameTarget?.let { e ->
@@ -1277,6 +1323,7 @@ fun FileExplorer(
             // copy / move: the other tab is a destination too
             allowPhoneTab = phoneTab && req.op != DestOp.EXTRACT,
             initialSide = req.side,
+            forcePhone = forcePhone,
             title = when (req.op) {
                 DestOp.COPY -> L.files.fileExplorer.copyNounTo(noun)
                 DestOp.MOVE -> L.files.fileExplorer.moveNounTo(noun)
@@ -1322,6 +1369,8 @@ fun FileExplorerDialog(
     showClipboard: Boolean = true,
     allowPhoneTab: Boolean = false,
     initialSide: ExplorerSide = ExplorerSide.BRIDGE,
+    forcePhone: Boolean = false,
+    onFilesChanged: (() -> Unit)? = null,
     onConfirmFolderAt: ((String, ExplorerSide) -> Unit)? = null
 ) {
     Dialog(
@@ -1348,6 +1397,8 @@ fun FileExplorerDialog(
                 showClipboard = showClipboard,
                 allowPhoneTab = allowPhoneTab,
                 initialSide = initialSide,
+                forcePhone = forcePhone,
+                onFilesChanged = onFilesChanged,
                 onConfirmFolderAt = onConfirmFolderAt
             )
         }

@@ -88,7 +88,14 @@ FEATURE_LOCKS = [
     ("voice-directtask", "app/src/main/java/ai/antigem/data/voice/DirectTaskBridge.kt", ("object DirectTaskBridge",)),
     ("voice-prefs", "app/src/main/java/ai/antigem/data/voice/AgyVoicePreferences.kt", ("object AgyVoicePreferences {",)),
     ("android-auto-listener", "app/src/main/java/ai/antigem/data/automation/AutomationNotificationListenerService.kt", ("class AutomationNotificationListenerService",)),
+    ("battery", "app/src/main/java/ai/antigem/data/power/WorkPower.kt", ("PowerOptions(automatic = false, keepDisplay = false)",)),
     ("ux-sidebar-search", "app/src/main/java/ai/antigem/ui/drawer/ChatHistoryDrawer.kt", ("fun startSearch()",)),
+]
+
+# Battery-drain fix: things an upstream import must not bring back.
+FORBIDDEN = [
+    ("app/src/main/java/ai/antigem/data/jarvis/JarvisService.kt", "wakeLock"),
+    ("app/src/main/java/ai/antigem/ui/voice/AgyVoiceBubble.kt", "FLAG_KEEP_SCREEN_ON"),
 ]
 
 
@@ -148,6 +155,11 @@ def main():
         for needle in needles:
             if needle not in text:
                 failures.append(f"[{feature}] {rel}: missing '{needle}' (fork feature lock broken)")
+
+    for rel, needle in FORBIDDEN:
+        text = read(root, rel)
+        if text is not None and needle in text:
+            failures.append(f"{rel}: found '{needle}' (battery-drain fix lost)")
 
     if failures:
         print("Fork locks FAILED:")

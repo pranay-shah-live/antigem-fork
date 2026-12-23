@@ -20,7 +20,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
-import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.animation.*
@@ -158,7 +157,6 @@ import ai.antigem.ui.components.ProjectPickerDialog
 import ai.antigem.ui.components.ToolCallExpansionCache
 import ai.antigem.ui.components.CodeBlockExpansionCache
 import ai.antigem.ui.bubble.FloatingChatActivity
-import android.app.Activity
 import ai.antigem.ui.drawer.ArtifactsDrawerContent
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.ui.unit.LayoutDirection
@@ -541,16 +539,7 @@ fun ChatScreen(
     val hubStatus by viewModel.hubStatus.collectAsState()
     val systemConnectionState by viewModel.systemConnectionState.collectAsState()
     val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsState()
-    val isAnyGenerationOrTaskActive by viewModel.isAnyGenerationOrTaskActive.collectAsState()
     val screenAwakeReasons by viewModel.screenAwakeReasons.collectAsState()
-
-    // Do not force FLAG_KEEP_SCREEN_ON during cloud generation; it held a full
-    // WindowManager wake lock and accounted for most screen-on battery drain.
-    DisposableEffect(Unit) {
-        val window = (context as? Activity)?.window
-        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { }
-    }
 
     // The account refresh only needs a completed opening, not a recomposition of the chat.
     val notifyHistoryOpen by rememberUpdatedState(onHistoryOpenChanged)
@@ -1775,6 +1764,7 @@ fun ChatScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val newChat: () -> Unit = {
+        navigation.rememberMainChat()
         drawerState.closeForChat()
         ai.antigem.ui.teams.TeamsNav.closeMainChat()
         conversationBackStack.clear()
@@ -1812,7 +1802,7 @@ fun ChatScreen(
                     !newChatEmpty && it.id.isNotBlank() && ai.antigem.ui.drawer.conversationHasActions(it)
                 },
                 agents = agentEntries, showStatus = showStatus,
-                awakeReasons = screenAwakeReasons.takeIf { isAnyGenerationOrTaskActive },
+                awakeReasons = screenAwakeReasons.takeIf { it.isNotEmpty() },
                 shortcuts = shortcuts, floating = isInFloatingWindow, telemetry = isDevModeEnabled,
                 drawerOpen = drawerState.revealed, showMenuTip = !isInFloatingWindow && !showSettingsDialog,
                 onBack = navigateBackConversation.takeIf { conversationBackStack.isNotEmpty() },
@@ -1923,15 +1913,7 @@ fun ChatScreen(
             isOpen = drawerState.revealed,
             waitingForUser = waitingForUser,
             loadHistoryMessages = viewModel::loadHistoryMessages,
-            onSelectConversation = { id ->
-                drawerState.closeForChat()
-                Log.d("CHAT_OPEN_DEBUG", "🎯 [ChatScreen] User selected conversation: id=$id")
-                ai.antigem.ui.teams.TeamsNav.closeMainChat()
-                conversationBackStack.clear()
-                if (viewModel.currentConversation.value?.id != id || !conversationError.isNullOrBlank()) {
-                    viewModel.selectConversation(id)
-                }
-            },
+            onSelectConversation = { id -> navigation.selectHistoryChat(id) },
             onNewChat = newChat,
             onDeleteConversation = { id ->
                 FeedWindow.forget(id)

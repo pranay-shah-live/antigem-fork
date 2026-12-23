@@ -2,6 +2,8 @@ package ai.antigem.ui.drawer
 
 import ai.antigem.data.attention.AttentionHub
 import ai.antigem.data.preferences.PinnedChats
+import ai.antigem.data.preferences.NavigationChat
+import ai.antigem.ui.components.LocalChatPinActions
 import ai.antigem.data.teams.ChatKind
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.rememberBouncyLazyScroll
@@ -52,6 +54,8 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AppShortcut
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.BookmarkRemove
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.PushPin
@@ -855,7 +859,7 @@ private fun SessionSurface(
 }
 
 @Composable
-private fun RowScope.SessionTitle(
+internal fun RowScope.SessionTitle(
     title: String, selected: Boolean, subtitle: String?, status: String? = null,
     statusColor: Color = MaterialTheme.colorScheme.primary
 ) {
@@ -915,7 +919,8 @@ private fun ChatHistoryItemRow(
     val menuAnchor = rememberChatAnchor(conv.id)
     val member = if (nested || isJarvis) null else ai.antigem.data.teams.TeamCore.memberOfListedChat(conv.id)
     val agentLabel = conv.agent.label()
-    val title = if (nested) conv.subagentRole?.takeIf { it.isNotBlank() } ?: conv.title else conv.title
+    val title = conv.subagentRole?.takeIf { nested && it.isNotBlank() }
+        ?: conv.title.ifBlank { L.drawer.chatHistoryDrawer.noTitle }
     val rowTitle = if (member != null) "${member.name} · $title" else title
     val time = formatRelativeTime(conv.updatedAt)
     val details = marker != ModernUi.Marker.HIDDEN
@@ -931,7 +936,7 @@ private fun ChatHistoryItemRow(
     val description = listOfNotNull(
         agentLabel, if (isJarvis) L.common.jarvis else null, if (conv.isCloud) L.drawer.chatHistoryDrawer.cloudChat else null,
         if (isPinned) L.drawer.chatHistoryDrawer.pinned else null,
-        conv.title.takeIf { nested && it != title }, project, time.takeIf { !details && it.isNotBlank() },
+        conv.title.takeIf { nested && it.isNotBlank() && it != title }, project, time.takeIf { !details && it.isNotBlank() },
         if (running && status == null) L.common.running else null
     ).joinToString(", ")
     Box {
@@ -983,7 +988,7 @@ private fun ChatHistoryItemRow(
             }
             if (activeInst != null) {
                 Box(
-                    Modifier.clip(CircleShape).clickable(role = Role.Button) { onTerminateInstance(activeInst, conv.title) }
+                    Modifier.clip(CircleShape).clickable(role = Role.Button) { onTerminateInstance(activeInst, rowTitle) }
                         .semantics { contentDescription = L.drawer.chatHistoryDrawer.activeCliProcess }
                         .a11yMinTouchTarget(LocalTalkBackOn.current).size(36.dp),
                     contentAlignment = Alignment.Center
@@ -1056,6 +1061,7 @@ internal fun chatActionGroups(
     val isClaudeConv = conv.agent == ai.antigem.domain.model.AgentKind.CLAUDE
     // Claude Code and OpenCode chats: renamed, exported and shared through claudeActions (routed by agent)
     val isAgentConv = conv.agent != ai.antigem.domain.model.AgentKind.AGY
+    val chatPins = LocalChatPinActions.current
     fun action(icon: ImageVector, label: String, danger: Boolean = false, run: () -> Unit) =
         ChatAction(icon, label, danger) {
             onClose()
@@ -1067,6 +1073,16 @@ internal fun chatActionGroups(
             onTogglePin()
             AppToastHelper.showToast(if (isPinned) L.drawer.chatHistoryDrawer.chatUnpinned else L.drawer.chatHistoryDrawer.chatPinned, ChatToastType.SUCCESS)
         })
+        if (chatPins != null && conv.id.isNotBlank()) {
+            val existing = chatPins.chats[NavigationChat.keyFor(conv.id)]?.takeIf { it.agent == conv.agent }
+            val label = if (existing == null) L.settings.bottomNav.pinChat else L.settings.bottomNav.changeIcon
+            add(action(Icons.Outlined.BookmarkBorder, label) {
+                chatPins.edit(existing?.copy(title = conv.title) ?: NavigationChat(conv.id, conv.title, conv.agent))
+            })
+            if (existing != null) add(action(Icons.Outlined.BookmarkRemove, L.settings.bottomNav.unpinChat) {
+                chatPins.unpin(existing)
+            })
+        }
         // every agent: AGY renames go to the daemon annotations
         if (claudeActions != null) add(action(Icons.Outlined.Edit, L.common.rename, run = onRename))
         if (claudeActions != null && !conv.readOnly) add(action(
@@ -1502,6 +1518,7 @@ private fun TeamChatDrawerRow(
         else -> L.teams.drawer.sideChats
     }
     val muted = chat.mutedUntil > System.currentTimeMillis()
+    val rowTitle = chat.title.ifBlank { L.drawer.chatHistoryDrawer.noTitle }
     var showMenu by remember(chat.id) { mutableStateOf(false) }
     val menuAnchor = rememberChatAnchor(chat.id)
     val hasActions = onTogglePin != null || onToggleMute != null || onRequestDelete != null || onOpenTeamsHub != null
@@ -1519,7 +1536,7 @@ private fun TeamChatDrawerRow(
                 onOpenMenu = if (hasActions) ({ showMenu = true }) else null, onSelect = onSelect
             ) {
                 val details = marker != ModernUi.Marker.HIDDEN
-                SessionTitle(chat.title, isSelected, if (details) formatRelativeTime(chat.updatedAt) else null)
+                SessionTitle(rowTitle, isSelected, if (details) formatRelativeTime(chat.updatedAt) else null)
                 if (details) {
                     TeamMarker(marker, kindLabel) { size ->
                         val faces = remember(chat.memberIds) {
@@ -1539,7 +1556,7 @@ private fun TeamChatDrawerRow(
             ChatContextMenu(
                 anchor = menuAnchor,
                 expanded = showMenu,
-                title = chat.title,
+                title = rowTitle,
                 agentLabel = kindLabel,
                 icon = { TeamsEmblemIcon(16.dp) },
                 onDismiss = { showMenu = false }

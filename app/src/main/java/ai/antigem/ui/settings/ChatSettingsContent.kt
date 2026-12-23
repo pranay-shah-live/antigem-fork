@@ -4,6 +4,7 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.debug.DeveloperOptions
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
 import ai.antigem.theme.AppFontScale
@@ -14,10 +15,9 @@ import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.home.SettingsHome
 import ai.antigem.ui.settings.terminal.*
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.collect
 import ai.antigem.ui.settings.appearance.*
 import androidx.compose.runtime.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.navigation.SettingsAvailability
 import ai.antigem.ui.settings.navigation.SettingsLaunch
@@ -70,6 +70,12 @@ internal fun ChatSettingsContent(
         jarvisEnabled = JarvisPreferences.enabled.state.homeValue(),
         voiceAssistant = JarvisPreferences.voiceAssistant.state.homeValue()
     )
+    val settingsScope = rememberCoroutineScope()
+    val pets = remember(vm) { PetPreferences(vm.authPreferences, settingsScope) }
+    val terminal = remember(vm) { TerminalSettingsState() }
+    if (windowVisible && LocalSettingsPresented.current) LaunchedEffect(vm) {
+        vm.authPreferences.terminalDestination.collect { terminal.destination = it }
+    }
     val jarvisChecks = remember { mutableStateMapOf<ai.antigem.domain.model.AgentKind, Boolean>() }
     var reaPresetVisit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     SettingsScreen(launch, access, {
@@ -86,7 +92,7 @@ internal fun ChatSettingsContent(
         val groups = { nav.openPrerequisite(REA_GROUPS) }
         val adb = { nav.open(ADB_CONNECT) }
         val plugins = { nav.open(WEBVIEW_EXTENSIONS) }
-        SettingsDestination(route, access.remote, reaPresetVisit == visit.id, agentStatuses, nav::openPrerequisite) { destination, chroot ->
+        SettingsDestination(route, vm.authPreferences, access.remote, reaPresetVisit == visit.id, agentStatuses, nav::openPrerequisite) { destination, chroot ->
             when (destination) {
                 TERMUX_ONLY -> if (section == BACKUPS && access.allows(UBUNTU_BACKUP)) {
                     UbuntuBackupLink { nav.open(UBUNTU_BACKUP) }
@@ -103,6 +109,7 @@ internal fun ChatSettingsContent(
                             vm.isDevModeEnabled.homeValue(), vm.floatingSwitcherHandleIcon.homeValue(),
                             vm.floatingSwitcherItems.homeValue(), vm.floatingSwitcherOrientation.homeValue())
                     }
+                BATTERY -> BatteryPage(nav::open)
                 NOTIFICATIONS -> ai.antigem.ui.settings.notifications.NotificationsPage(nav::open)
                 LANGUAGE, LANGUAGE_STORE, LANGUAGE_CREATE -> LanguageScreen(section, nav::open) { nav.open(SettingsRoute.LanguageTexts(it)) }
                 LANGUAGE_TEXTS -> ai.antigem.ui.settings.language.LanguageTextsScreen((route as SettingsRoute.LanguageTexts).id,
@@ -110,7 +117,7 @@ internal fun ChatSettingsContent(
                     nav.open(SettingsRoute.LanguageTexts(it))
                 }
                 PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_STORE, PET_EDIT ->
-                    PetDestination(route, nav::open, { nav.open(SettingsRoute.Pet(it)) }, nav::done,
+                    PetDestination(pets, route, nav::open, { nav.open(SettingsRoute.Pet(it)) }, nav::done,
                         { if (nav.visit.id == visit.id && !nav.searchOpen) nav.back() },
                         { nav.missingEntity(visit.id) })
                 THEMES -> ThemesPage(vm.themeMode.homeValue(), vm::setThemeMode)
@@ -170,12 +177,12 @@ internal fun ChatSettingsContent(
                 TERMINAL, TERMINAL_TEXT, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
                 TERMINAL_CONNECTION, TERMINAL_GESTURES -> TerminalPage(
                     section, remember(visit.id) { terminalDrafts.getOrPut(visit.id) { TerminalDraft() } },
-                    vm.authPreferences, vm.viewModelScope, vm::setUseSshTerminal, nav::open
+                    vm.authPreferences, terminal, installed, vm.viewModelScope, vm::setUseSshTerminal, nav::open
                 ) { if (nav.visit.id == visit.id && !nav.searchOpen) onOpenTerminal() }
-                TERMINAL_LINUX -> LinuxIntegrations(chroot == true, nav::open)
+                TERMINAL_LINUX -> LinuxIntegrations(chroot, nav::open)
                 TERMUX_SUPPORT -> TermuxSupport(nav::open)
-                TERMUX_API -> TermuxApiPage(nav::open)
-                X11_DESKTOP -> X11DesktopPage(nav::open)
+                TERMUX_API -> TermuxApiPage(terminal, nav::open)
+                X11_DESKTOP -> X11DesktopPage(vm.authPreferences, nav::open)
                 BACKUPS -> when {
                     access.allows(BACKUPS) && ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(context) -> BackupsSubScreen({ nav.open(SERVERS) }) { LocalServerManager.stopServer() }
                     access.localInstalled == null && !access.remote && !access.pcActive -> LegacySettingsBody { androidx.compose.material3.Text(L.common.loading) }
@@ -263,28 +270,21 @@ internal fun ChatSettingsContent(
 @Composable
 private fun SettingsDestination(
     route: SettingsRoute,
+    prefs: AuthPreferences,
     remote: Boolean,
     openReaPreset: Boolean,
     statuses: List<AgentStatusEntry>,
     openSetup: (SettingsSection) -> Unit,
-    render: @Composable (SettingsSection, Boolean?) -> Unit
+    render: @Composable (SettingsSection, Boolean) -> Unit
 ) {
     val section = route.section
     val needsRuntime = !remote && ai.antigem.BuildConfig.HAS_CHROOT &&
         (section == TERMINAL_LINUX || section.termuxOnly)
-    var chroot by remember(needsRuntime) { mutableStateOf<Boolean?>(if (needsRuntime) null else false) }
-    if (needsRuntime && LocalSettingsReady.current) LaunchedEffect(section) {
-        chroot = withContext(Dispatchers.IO) { ai.antigem.data.local.chroot.ChrootManager.isActiveNow() }
-    }
-    val target = when {
-        section == TERMINAL_LINUX && chroot != null -> TERMINAL_LINUX
-        chroot == null -> {
-            LegacySettingsBody { androidx.compose.material3.Text(L.common.loading, Modifier.padding(16.dp)) }
-            return
-        }
-        chroot == true -> TERMUX_ONLY
-        else -> section
-    }
+    // Application startup initializes the runtime selection. It is already available
+    // during the slide, including on a restored visit with a saved scroll offset.
+    val chroot = needsRuntime && prefs.isChrootModeSync() && ChrootManager.activePath.homeValue() != null &&
+        ChrootManager.activeInstallNow() != null
+    val target = if (section.termuxOnly && chroot) TERMUX_ONLY else section
     CompositionLocalProvider(
         LocalReaPreset provides openReaPreset,
         LocalToolStatuses provides statuses,
@@ -292,7 +292,7 @@ private fun SettingsDestination(
     ) {
         when (target) {
             SERVER_ADDRESSES, SERVER_SSH, SERVER_CONTROL, SERVER_FORWARDS, SERVER_SECURITY, SERVER_PATHS, UBUNTU_SESSION, UBUNTU_STORAGE, UBUNTU_NETWORK, UBUNTU_PACKAGES, UBUNTU_BACKUP, UBUNTU_MAINTENANCE, GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS, GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS, APP_RESET, CONNECT_PC, UBUNTU_CHROOT, GITHUB, GITLAB,
-            TERMUX_ONLY, MAIN, AGENTS, CONNECTIONS, DEVICE_TOOLS, EXTENSIONS, AGENT_TOOLS, DATA_RECOVERY, ABOUT_HELP, NOTIFICATIONS,
+            TERMUX_ONLY, MAIN, AGENTS, CONNECTIONS, DEVICE_TOOLS, EXTENSIONS, AGENT_TOOLS, DATA_RECOVERY, ABOUT_HELP, BATTERY, NOTIFICATIONS,
             READ_ALOUD, MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR, CHAT_JUMP,
             BOTTOM_NAVIGATION, PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION,
             LANGUAGE_STORE, LANGUAGE_CREATE,

@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -73,11 +72,7 @@ fun AndroidDevScreen(
     val busy = state.busy
 
     // Installs and first builds take minutes: keep the screen on while one runs (the manager also holds a wake lock)
-    val view = LocalView.current
-    if (LocalSettingsPresented.current) DisposableEffect(busy) {
-        view.keepScreenOn = busy
-        onDispose { view.keepScreenOn = false }
-    }
+    ai.antigem.ui.components.KeepScreenOn(LocalSettingsPresented.current && busy)
 
     val scroll = rememberScrollState()
     var confirm by remember(state.source, state.runtimePath, state.containerName, busy) { mutableStateOf<String?>(null) }

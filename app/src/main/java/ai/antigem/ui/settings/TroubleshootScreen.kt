@@ -105,7 +105,14 @@ internal fun TroubleshootScreen(onNavigate: (SettingsSection) -> Unit) {
     var canceled by remember { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(false) }
     var lastRun by remember { mutableIntStateOf(-1) }
-    if (setupForeground() && !canceled && lastRun != runKey) LaunchedEffect(runKey) {
+    val foreground = setupForeground()
+    val unrestricted = ai.antigem.ui.components.rememberBatteryExemption()
+    LaunchedEffect(unrestricted) {
+        if (unrestricted && result?.findings?.any { it.action == Troubleshoot.Action.OPEN_BATTERY } == true) {
+            runKey++
+        }
+    }
+    if (foreground && !canceled && lastRun != runKey) LaunchedEffect(runKey) {
         running = true
         if (waiting) {
             step = T.waitingForServer
@@ -179,6 +186,9 @@ internal fun TroubleshootScreen(onNavigate: (SettingsSection) -> Unit) {
                         Troubleshoot.Action.RESTART_SERVER, Troubleshoot.Action.STOP_AGY_PROCESSES -> pending = f
                         Troubleshoot.Action.OPEN_SERVERS -> onNavigate(SettingsSection.SERVERS)
                         Troubleshoot.Action.OPEN_AGY_CLI -> onNavigate(SettingsSection.AGY_CLI)
+                        Troubleshoot.Action.OPEN_BATTERY -> {
+                            ai.antigem.data.power.BatteryAccess.open(context)
+                        }
                         Troubleshoot.Action.OPEN_AGENTS -> onNavigate(SettingsSection.AGENTS)
                         null -> Unit
                     }
@@ -348,6 +358,7 @@ private fun actionLabel(a: Troubleshoot.Action): String {
         Troubleshoot.Action.OPEN_SERVERS -> T.openWhereAgentsRun
         Troubleshoot.Action.OPEN_AGY_CLI -> T.openAgyCli
         Troubleshoot.Action.OPEN_AGENTS -> T.openAgents
+        Troubleshoot.Action.OPEN_BATTERY -> L.settings.power.unrestricted
     }
 }
 
