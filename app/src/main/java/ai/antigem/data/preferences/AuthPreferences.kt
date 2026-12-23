@@ -61,7 +61,7 @@ internal fun readThemeModeSync(context: Context): String {
     return "SYSTEM"
 }
 
-class AuthPreferences(private val context: Context) {
+class AuthPreferences(val context: Context) {
 
     data class PcOverride(
         val pcId: String,
@@ -196,6 +196,7 @@ class AuthPreferences(private val context: Context) {
         val PET_SETTINGS_JSON = stringPreferencesKey("pet_settings_json")
         val TERMINAL_LAUNCHER_STYLE = stringPreferencesKey("terminal_launcher_style") // "ANTITERM" or "TERMUX"
         val IS_TERMINAL_LAUNCHER_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_terminal_launcher_enabled")
+        val AUTO_START_FOREGROUND_SERVICE = androidx.datastore.preferences.core.booleanPreferencesKey("auto_start_foreground_service")
         val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "TERMUX" or "UBUNTU_CHROOT"
         val CHROOT_USERNAME = stringPreferencesKey("chroot_username")
 
@@ -1312,6 +1313,16 @@ class AuthPreferences(private val context: Context) {
     suspend fun saveFloatingSwitcherEnabled(enabled: Boolean) {
         syncPrefs.edit().putBoolean("is_floating_switcher_enabled", enabled).apply()
         context.dataStore.edit { it[IS_FLOATING_SWITCHER_ENABLED] = enabled }
+    }
+
+    val autoStartForegroundService: Flow<Boolean> = context.dataStore.data
+        .map { it[AUTO_START_FOREGROUND_SERVICE] ?: true }
+
+    fun getAutoStartForegroundServiceSync(): Boolean = syncPrefs.getBoolean("auto_start_foreground_service", true)
+
+    suspend fun saveAutoStartForegroundService(enabled: Boolean) {
+        syncPrefs.edit().putBoolean("auto_start_foreground_service", enabled).apply()
+        context.dataStore.edit { it[AUTO_START_FOREGROUND_SERVICE] = enabled }
     }
 
     val floatingSwitcherOrientation: Flow<String> = context.dataStore.data

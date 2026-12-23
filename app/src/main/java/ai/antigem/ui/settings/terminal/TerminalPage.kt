@@ -61,7 +61,10 @@ internal fun TerminalPage(
             }
             TERMINAL_CONNECTION -> TerminalConnection(editor, prefs, writes, toggle, open)
             TERMINAL_TEXT -> TextAndCursor(prefs, writes, open)
-            TERMINAL_SESSIONS -> SessionPreferences(prefs, writes)
+            TERMINAL_SESSIONS -> {
+                SessionPreferences(prefs, writes)
+                BackgroundServicePreferences(prefs, writes)
+            }
             TERMINAL_KEYBOARD -> KeyboardPreferences(prefs, writes, open)
             TERMINAL_KEYS -> ExtraKeysEditor(editor, prefs, writes)
             TERMINAL_GESTURES -> GesturePreferences(prefs, writes, open)

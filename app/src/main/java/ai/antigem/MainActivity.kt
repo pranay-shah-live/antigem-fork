@@ -144,7 +144,10 @@ class MainActivity : ComponentActivity() {
         // web data in a spare folder because an old AntiGem process is stuck closing: says so once
         ai.antigem.ui.browser.WebViewDataDir.noticeIfSpare(this)
 
-        ai.antigem.data.service.AntiGemService.startForChatScreen(this)
+        // Only auto-start foreground service if enabled in settings (default ON for backward compatibility)
+        if (chatViewModel.authPreferences.getAutoStartForegroundServiceSync()) {
+            ai.antigem.data.service.AntiGemService.startForChatScreen(this)
+        }
         ai.antigem.data.daemon.IdeDaemonManager.init(this)
         ai.antigem.ui.browser.BrowserSessionManager.instance.init(this)
         ai.antigem.data.local.LocalTerminalBridge.instance.init(this)

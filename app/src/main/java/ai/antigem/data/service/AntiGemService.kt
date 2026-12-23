@@ -82,6 +82,7 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         const val ACTION_WAKE_LOCK = "ai.antigem.service_wake_lock"
         const val ACTION_WAKE_UNLOCK = "ai.antigem.service_wake_unlock"
         const val ACTION_STOP_SERVICE = "ai.antigem.service_stop"
+        const val ACTION_STOP_FOREGROUND_ONLY = "ai.antigem.service_stop_foreground"
 
         /** A visible chat needs the bridge even when the foreground service already recovered for the pet. */
         internal fun startForChatScreen(context: Context) {
@@ -154,6 +155,11 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             context.startService(intent)
         }
 
+        fun stopForegroundOnly(context: Context) {
+            val intent = Intent(context, ai.antigem.app.TermuxService::class.java).setAction(ACTION_STOP_FOREGROUND_ONLY)
+            context.startService(intent)
+        }
+
         fun requestDisableBatteryOptimizations(context: Context) {
             try {
                 val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -222,6 +228,11 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             return START_NOT_STICKY
         }
         when {
+            action == ACTION_STOP_FOREGROUND_ONLY || action?.endsWith(".service_stop_foreground") == true -> {
+                Log.d(TAG, "ACTION_STOP_FOREGROUND_ONLY intent received")
+                actionStopForegroundOnly()
+                return START_NOT_STICKY
+            }
             action == ACTION_STOP_SERVICE || action?.endsWith(".service_stop") == true -> {
                 Log.d(TAG, "ACTION_STOP_SERVICE intent received")
                 actionStopService()
@@ -533,6 +544,22 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         Log.d(TAG, "WakeLocks released successfully")
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(this@AntiGemService, L.service.antiGemService.wakeLockReleased, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun actionStopForegroundOnly() {
+        Log.d(TAG, "actionStopForegroundOnly: Stopping foreground service, keeping app alive")
+        actionReleaseWakeLock()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        foreground.compareAndSet(this, null)
+        stopSelf()
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(this@AntiGemService, "Background service stopped", Toast.LENGTH_SHORT).show()
         }
     }
 

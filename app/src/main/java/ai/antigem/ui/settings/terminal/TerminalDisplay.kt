@@ -166,6 +166,41 @@ internal fun SessionPreferences(prefs: AuthPreferences, writes: CoroutineScope) 
 }
 
 @Composable
+internal fun BackgroundServicePreferences(prefs: AuthPreferences, writes: CoroutineScope) {
+    val enabled by prefs.autoStartForegroundService.collectAsState(initial = prefs.getAutoStartForegroundServiceSync())
+    SettingsCardRow {
+        SearchableSetting(SettingsSection.TERMINAL_SESSIONS, "Keep service running in background",
+            hint = "Auto-start foreground service when opening the app (keeps terminal sessions alive)",
+            keywords = "foreground service background battery terminal") {
+            SettingsSwitch("Keep service running in background", enabled,
+                { writes.launch { prefs.saveAutoStartForegroundService(it) } },
+                hint = "Disable to save battery when not using floating chat or WebSync")
+        }
+    }
+    // Button to stop the foreground service while keeping the app running
+    if (enabled) {
+        SettingsCardRow {
+            OutlinedButton(
+                onClick = { writes.launch { ai.antigem.data.service.AntiGemService.stopForegroundOnly(prefs.context) } },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            ) {
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.StopCircle, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                    Column(verticalArrangement = Arrangement.Center) {
+                        Text("Stop background service now", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text("Stops the foreground service (persistent notification) but keeps the app open", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun GesturePreferences(prefs: AuthPreferences, writes: CoroutineScope, open: (SettingsSection) -> Unit) {
     val area by prefs.terminalDrawerSwipeArea.collectAsState(initial = prefs.getTerminalDrawerSwipeAreaSync())
     val show by prefs.terminalDrawerSwipeHint.collectAsState(initial = prefs.getTerminalDrawerSwipeHintSync())
