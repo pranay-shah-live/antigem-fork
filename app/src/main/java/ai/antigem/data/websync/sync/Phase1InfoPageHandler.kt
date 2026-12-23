@@ -1197,7 +1197,8 @@ class Phase1InfoPageHandler(
                             description = "Configure enabled AI agents"
                         )
                     )
-                    null -> Unit
+                    // Web Sync has no Battery page; the finding's text already says what to do on the phone.
+                    Troubleshoot.Action.OPEN_BATTERY, null -> Unit
                 }
             }
         }
