@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -108,6 +111,18 @@ fun JarvisBotIcon(size: Dp, color: Color = AppColors.primary, modifier: Modifier
         Canvas(modifier.size(size)) { drawJarvisBot(Offset(this.size.width / 2, this.size.height / 2), this.size.minDimension, color, visor = visor) }
         return
     }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    if (!resumed) {
+        // paused while the activity is not in the foreground: draw still, no recomposition
+        Canvas(modifier.size(size)) { drawJarvisBot(Offset(this.size.width / 2, this.size.height / 2), this.size.minDimension, color, visor = visor) }
+        return
+    }
+    AnimatedJarvisBot(size, color, modifier, visor)
+}
+
+/** Blinking / glancing robot face. Composed (and animated) only while [animated] and the activity is in the foreground. */
+@Composable
+private fun AnimatedJarvisBot(size: Dp, color: Color, modifier: Modifier, visor: Color) {
     val t = rememberInfiniteTransition(label = "bot")
     val blink by t.animateFloat(
         1f, 1f,

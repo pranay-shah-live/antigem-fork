@@ -7,12 +7,16 @@ import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.components.AppIconImage
 import ai.antigem.ui.components.chatGlass
+import ai.antigem.ui.foundation.LocalReducedMotion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,11 +57,13 @@ import androidx.compose.ui.unit.sp
 /** The original launcher icon floats gently over a breathing glow. */
 @Composable
 internal fun WelcomeLogo() {
-    val motion = rememberInfiniteTransition(label = "logoFloat")
-    val phase by motion.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "logoPhase"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val phase = if (reducedMotion || !resumed) 0f else {
+        val motion = rememberInfiniteTransition(label = "logoFloat")
+        motion.animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "logoPhase").value
+    }
     val primary = MaterialTheme.colorScheme.primary
     Box(Modifier.size(170.dp), contentAlignment = Alignment.Center) {
         Spacer(

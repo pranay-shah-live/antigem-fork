@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.foundation.LocalReducedMotion
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -17,6 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,27 +121,41 @@ fun DrawerEngineWarmingUpView(
 
 @Composable
 fun shimmerBrush(): Brush {
-    val shimmerColors = listOf(
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    )
-    val transition = rememberInfiniteTransition(label = "shimmerTransition")
-    val translateAnim by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1200f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerTranslate"
-    )
+    val reducedMotion = LocalReducedMotion.current
+    val translateAnim = if (reducedMotion) 0f else {
+        val transition = rememberInfiniteTransition(label = "shimmerTransition")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1200f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmerTranslate"
+        ).value
+    }
     return Brush.linearGradient(
-        colors = shimmerColors,
+        colors = shimmerColors(),
         start = Offset(translateAnim - 400f, translateAnim - 400f),
         end = Offset(translateAnim, translateAnim)
     )
 }
+
+/** The shimmer's colors, hoisted so the static (non-animated) fallback can reuse them. */
+private fun shimmerColors() = listOf(
+    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+)
+
+/** Non-animating shimmer brush used while the activity is not in the foreground, so no recomposition runs. */
+@Composable
+fun staticShimmerBrush(): Brush =
+    Brush.linearGradient(
+        colors = shimmerColors(),
+        start = Offset(400f, 400f),
+        end = Offset(1200f, 1200f)
+    )
 
 /**
  * The placeholder of a chat that is opening. With [appearAfterMs], nothing is drawn for that long first: a chat whose
@@ -164,7 +182,8 @@ fun ConversationLoadingSkeleton(
 private fun ConversationLoadingSkeletonBody(
     modifier: Modifier
 ) {
-    val brush = shimmerBrush()
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val brush = if (resumed) shimmerBrush() else staticShimmerBrush()
 
     Column(
         modifier = modifier
@@ -291,7 +310,8 @@ fun SidebarChatListSkeleton(
     modifier: Modifier = Modifier,
     itemCount: Int = 8
 ) {
-    val brush = shimmerBrush()
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val brush = if (resumed) shimmerBrush() else staticShimmerBrush()
     val widths = listOf(0.78f, 0.60f, 0.88f, 0.52f, 0.70f, 0.82f, 0.65f, 0.75f)
 
     Column(

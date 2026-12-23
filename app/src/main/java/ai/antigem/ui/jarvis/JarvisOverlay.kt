@@ -14,6 +14,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -603,7 +606,8 @@ private fun StepsBlock(phase: Phase, steps: List<JarvisController.Step>, big: Bo
 @Composable
 internal fun PulseDot(color: Color, working: Boolean) {
     // nothing animates unless Jarvis is actually working (an infinite transition costs battery even when idle)
-    if (!working) {
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    if (!working || !resumed) {
         Canvas(Modifier.size(10.dp)) {
             drawCircle(color.copy(alpha = 0.6f), radius = size.minDimension / 3.2f, center = Offset(size.width / 2, size.height / 2))
         }
@@ -661,8 +665,9 @@ private fun FullScreenJarvis(
  */
 @Composable
 fun SiriWaves(phase: Phase, level: Float, modifier: Modifier = Modifier) {
-    if (phase == Phase.IDLE || phase == Phase.OFF) {
-        // idle: one still, faint line; no animation runs
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    if (phase == Phase.IDLE || phase == Phase.OFF || !resumed) {
+        // idle or backgrounded: one still, faint line; no animation runs
         Canvas(modifier) {
             val y = size.height / 2f
             drawLine(
@@ -766,7 +771,8 @@ internal fun TaskBadge(orb: Dp, count: Int, attention: Boolean) {
  */
 @Composable
 fun JarvisOrb(phase: Phase, level: Float, size: Dp) {
-    if (phase == Phase.IDLE || phase == Phase.OFF) {
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    if (phase == Phase.IDLE || phase == Phase.OFF || !resumed) {
         IdleOrb(size, 0, false)
         return
     }

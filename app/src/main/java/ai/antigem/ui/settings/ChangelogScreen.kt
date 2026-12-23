@@ -22,6 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -238,8 +241,9 @@ private fun TimelineDot(version: ChangelogVersion, modifier: Modifier) {
     val surface = MaterialTheme.colorScheme.surface
     val context = androidx.compose.ui.platform.LocalContext.current
     val motion = remember(context) { !animationsOff(context) }
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     Box(modifier.size(16.dp), contentAlignment = Alignment.Center) {
-        if (version.isLatest && motion && setupForeground()) {
+        if (version.isLatest && motion && setupForeground() && resumed) {
             val pulse = rememberInfiniteTransition(label = "latestPulse")
             val scale by pulse.animateFloat(1f, 2.1f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "scale")
             val alpha by pulse.animateFloat(0.45f, 0f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Restart), label = "alpha")

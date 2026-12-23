@@ -1,6 +1,7 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.i18n.L
+import ai.antigem.ui.foundation.LocalReducedMotion
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -9,6 +10,9 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -373,9 +377,15 @@ private fun VaultContent(onClose: () -> Unit) {
 
 @Composable
 private fun IntroScreen(best: Int, onStart: () -> Unit) {
-    val pulse = rememberInfiniteTransition(label = "vaultIntro")
-    val glow by pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
-    val spin by pulse.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin")
+    val reducedMotion = LocalReducedMotion.current
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val (glow, spin) = if (reducedMotion || !resumed) {
+        1f to 0f
+    } else {
+        val pulse = rememberInfiniteTransition(label = "vaultIntro")
+        pulse.animateFloat(0.45f, 1f, infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow").value to
+            pulse.animateFloat(0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin").value
+    }
     Box(
         Modifier
             .fillMaxSize()

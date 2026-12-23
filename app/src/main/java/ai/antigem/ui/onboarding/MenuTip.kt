@@ -1,6 +1,7 @@
 package ai.antigem.ui.onboarding
 
 import ai.antigem.i18n.L
+import ai.antigem.ui.foundation.LocalReducedMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
@@ -39,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
@@ -64,6 +68,7 @@ fun MenuTipAnchor(enabled: Boolean, menuOpen: Boolean, content: @Composable () -
     // the chat stays composed under the other pages: the tip (a window of its own) only while the chat is the page shown
     val page by ai.antigem.data.jarvis.JarvisController.screen.collectAsState()
     val onChat = page == "chat"
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(menuOpen) { if (menuOpen) FirstSetup.dismissMenuTip() }
     LaunchedEffect(pending, quiet, enabled, onChat) {
@@ -79,7 +84,7 @@ fun MenuTipAnchor(enabled: Boolean, menuOpen: Boolean, content: @Composable () -
         }
     }
     Box(contentAlignment = Alignment.Center) {
-        if (shown) PulseRing()
+        if (shown && resumed) PulseRing()
         content()
         if (shown) {
             val y = with(LocalDensity.current) { 46.dp.roundToPx() }
@@ -100,8 +105,11 @@ fun MenuTipAnchor(enabled: Boolean, menuOpen: Boolean, content: @Composable () -
 
 @Composable
 private fun PulseRing() {
-    val pulse = rememberInfiniteTransition(label = "menuTipPulse")
-    val p by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1500)), label = "menuTipPulseP")
+    val reducedMotion = LocalReducedMotion.current
+    val p = if (reducedMotion) 0f else {
+        val pulse = rememberInfiniteTransition(label = "menuTipPulse")
+        pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1500)), label = "menuTipPulseP").value
+    }
     Box(
         Modifier
             .size(40.dp)
