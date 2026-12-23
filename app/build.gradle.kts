@@ -1085,8 +1085,9 @@ androidComponents {
         }
         variant.sources.assets?.addGeneratedSourceDirectory(termuxAm, TermuxAmAssetTask::outputDir)
 
+        val bundleChrootBridge = (findProperty("bundleChrootBridge") as String?)?.trim()?.lowercase() != "false"
         // the Ubuntu chroot's Linux bridge: only in the builds with the chroot (the -chroot and x86_64 APKs, debug)
-        if (hasChroot(buildType)) {
+        if (hasChroot(buildType) && bundleChrootBridge) {
             val linuxBridge = tasks.register<LinuxBridgeAssetTask>("linuxBridgeAsset${variant.name.replaceFirstChar { it.uppercase() }}") {
                 dependsOn(buildAgyIdeBridgeLinux)
                 rawBridge.set(agyIdeBridgeLinuxRaw)
@@ -1095,22 +1096,26 @@ androidComponents {
         }
 
         // The remote server bridge: both CPU architectures, so the app can upload the right one.
-        val remoteLinuxAmd64Asset = tasks.register<RemoteLinuxBridgeAssetTask>(
-            "remoteLinuxAmd64Asset${variant.name.replaceFirstChar { it.uppercase() }}"
-        ) {
-            dependsOn(buildAgyIdeBridgeLinuxAmd64)
-            rawBridge.set(agyIdeBridgeLinuxAmd64Raw)
-            assetName.set("agy_ide_bridge_linux_amd64.xz")
-        }
-        variant.sources.assets?.addGeneratedSourceDirectory(remoteLinuxAmd64Asset, RemoteLinuxBridgeAssetTask::outputDir)
+        // Pass -PbundleRemoteBridge=false to omit (~10 MB) when updating the bridge on VMs directly.
+        val bundleRemoteBridge = (findProperty("bundleRemoteBridge") as String?)?.trim()?.lowercase() != "false"
+        if (bundleRemoteBridge) {
+            val remoteLinuxAmd64Asset = tasks.register<RemoteLinuxBridgeAssetTask>(
+                "remoteLinuxAmd64Asset${variant.name.replaceFirstChar { it.uppercase() }}"
+            ) {
+                dependsOn(buildAgyIdeBridgeLinuxAmd64)
+                rawBridge.set(agyIdeBridgeLinuxAmd64Raw)
+                assetName.set("agy_ide_bridge_linux_amd64.xz")
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(remoteLinuxAmd64Asset, RemoteLinuxBridgeAssetTask::outputDir)
 
-        val remoteLinuxArm64Asset = tasks.register<RemoteLinuxBridgeAssetTask>(
-            "remoteLinuxArm64Asset${variant.name.replaceFirstChar { it.uppercase() }}"
-        ) {
-            dependsOn(buildAgyIdeBridgeLinuxArm64)
-            rawBridge.set(agyIdeBridgeLinuxArm64Raw)
-            assetName.set("agy_ide_bridge_linux_arm64.xz")
+            val remoteLinuxArm64Asset = tasks.register<RemoteLinuxBridgeAssetTask>(
+                "remoteLinuxArm64Asset${variant.name.replaceFirstChar { it.uppercase() }}"
+            ) {
+                dependsOn(buildAgyIdeBridgeLinuxArm64)
+                rawBridge.set(agyIdeBridgeLinuxArm64Raw)
+                assetName.set("agy_ide_bridge_linux_arm64.xz")
+            }
+            variant.sources.assets?.addGeneratedSourceDirectory(remoteLinuxArm64Asset, RemoteLinuxBridgeAssetTask::outputDir)
         }
-        variant.sources.assets?.addGeneratedSourceDirectory(remoteLinuxArm64Asset, RemoteLinuxBridgeAssetTask::outputDir)
     }
 }

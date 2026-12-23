@@ -1,5 +1,6 @@
 package ai.antigem.data.remote
 
+import ai.antigem.BuildConfig
 import android.content.Context
 import android.util.Log
 import ai.antigem.data.local.LocalServerManager
@@ -27,6 +28,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.tukaani.xz.XZInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 import ai.antigem.i18n.L
 
@@ -719,6 +723,52 @@ object RemoteServerManager {
      * Replaces the remote bridge with this app's build, restarts it and rolls back to the backup if it does not come up.
      * Holds the same operation lock as start/restart so it cannot race a manual restart.
      */
+    /**
+     * Loads the compressed remote Linux bridge from APK assets when bundled, or downloads the matching
+     * release asset from this fork's GitHub Releases (so debug APKs stay ~10 MB smaller).
+     */
+    private fun readOrDownloadBridgeBytes(context: Context, assetName: String): ByteArray {
+        try {
+            return context.assets.open("bin/$assetName").use { raw ->
+                XZInputStream(raw).use { it.readBytes() }
+            }
+        } catch (_: FileNotFoundException) {
+            Log.i(TAG, "Bridge asset bin/$assetName not bundled; downloading from GitHub Releases")
+        }
+        val base = "https://github.com/pranay-shah-live/antigem-fork/releases"
+        val ver = BuildConfig.VERSION_NAME
+        val candidates = buildList {
+            if (BuildConfig.DEBUG) add("$base/download/v$ver-debug/$assetName")
+            add("$base/download/v$ver/$assetName")
+            add("$base/latest/download/$assetName")
+        }
+        var lastErr: Exception? = null
+        for (url in candidates) {
+            try {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        throw IllegalStateException("HTTP $code for $url")
+                    }
+                    return conn.inputStream.use { raw ->
+                        XZInputStream(raw).use { it.readBytes() }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Bridge download failed from $url: ${e.message}")
+                lastErr = e
+            }
+        }
+        throw IllegalStateException("Could not download $assetName from GitHub Releases", lastErr)
+    }
+
     private suspend fun updateRemoteBridgeInternal(context: Context) = opLock.withLock {
         withContext(Dispatchers.IO) {
             if (AuthPreferences.pcOverride != null) {
@@ -742,9 +792,7 @@ object RemoteServerManager {
                     else -> null
                 } ?: throw IllegalStateException(L.remote.serverManager.remoteBridgeArchitectureUnsupported(arch))
 
-                val newBytes = context.assets.open("bin/$assetName").use { raw ->
-                    XZInputStream(raw).use { it.readBytes() }
-                }
+                val newBytes = readOrDownloadBridgeBytes(context, assetName)
                 val newHash = sha256Hex(newBytes)
                 val (_, exists) = exec(s, "test -e ${q(path)} && echo yes || echo no")
                 val currentHash = if (exists.trim() == "yes") sha256File(s, path) else null

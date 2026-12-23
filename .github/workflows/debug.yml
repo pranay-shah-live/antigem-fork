@@ -67,9 +67,18 @@ jobs:
       - name: Build debug APK (arm64)
         run: |
           ./gradlew assembleDebug \
+            -PbundleRemoteBridge=false \
+            -PbundleChrootBridge=false \
             -PdebugKeystore="$RUNNER_TEMP/release.jks" \
             -PdebugStorePassword=123456 \
             -PdebugKeyAlias=antigem
+
+      - name: Build remote Linux bridge assets
+        run: |
+          ./gradlew :app:buildAgyIdeBridgeLinuxAmd64 :app:buildAgyIdeBridgeLinuxArm64
+          mkdir -p output
+          xz -c -9 app/build/intermediates/agyIdeBridge/linux-amd64/agy_ide_bridge_linux_amd64 > output/agy_ide_bridge_linux_amd64.xz
+          xz -c -9 app/build/intermediates/agyIdeBridge/linux-arm64/agy_ide_bridge_linux_arm64 > output/agy_ide_bridge_linux_arm64.xz
 
       - name: Verify APK Signature Digest
         run: |
@@ -100,14 +109,16 @@ jobs:
           mkdir -p output
           RELEASE_ASSET="output/AntiGem-Fork-${TAG}.apk"
           cp "$APK_FILE" "$RELEASE_ASSET"
+          BRIDGE_AMD64="output/agy_ide_bridge_linux_amd64.xz"
+          BRIDGE_ARM64="output/agy_ide_bridge_linux_arm64.xz"
           
           CHANGELOG=$(python3 scripts/release_version.py changelog)
           
           echo "Publishing release $TAG with asset $RELEASE_ASSET..."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$RELEASE_ASSET" --clobber
+            gh release upload "$TAG" "$RELEASE_ASSET" "$BRIDGE_AMD64" "$BRIDGE_ARM64" --clobber
           else
-            gh release create "$TAG" "$RELEASE_ASSET" \
+            gh release create "$TAG" "$RELEASE_ASSET" "$BRIDGE_AMD64" "$BRIDGE_ARM64" \
               --title "AntiGem Fork $TAG" \
               --notes "$CHANGELOG"
           fi
