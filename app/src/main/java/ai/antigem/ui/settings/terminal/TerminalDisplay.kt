@@ -169,12 +169,12 @@ internal fun SessionPreferences(prefs: AuthPreferences, writes: CoroutineScope) 
 internal fun BackgroundServicePreferences(prefs: AuthPreferences, writes: CoroutineScope) {
     val enabled by prefs.autoStartForegroundService.collectAsState(initial = prefs.getAutoStartForegroundServiceSync())
     SettingsCardRow {
-        SearchableSetting(SettingsSection.TERMINAL_SESSIONS, "Keep service running in background",
-            hint = "Auto-start foreground service when opening the app (keeps terminal sessions alive)",
+        SearchableSetting(SettingsSection.TERMINAL_SESSIONS, L.settings.terminal.keepServiceRunning,
+            hint = L.settings.terminal.keepServiceRunningHint,
             keywords = "foreground service background battery terminal") {
-            SettingsSwitch("Keep service running in background", enabled,
+            SettingsSwitch(L.settings.terminal.keepServiceRunning, enabled,
                 { writes.launch { prefs.saveAutoStartForegroundService(it) } },
-                hint = "Disable to save battery when not using floating chat or WebSync")
+                hint = L.settings.terminal.keepServiceRunningHint)
         }
     }
     // Button to stop the foreground service while keeping the app running
@@ -191,8 +191,8 @@ internal fun BackgroundServicePreferences(prefs: AuthPreferences, writes: Corout
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.StopCircle, null, tint = MaterialTheme.colorScheme.onErrorContainer)
                     Column(verticalArrangement = Arrangement.Center) {
-                        Text("Stop background service now", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text("Stops the foreground service (persistent notification) but keeps the app open", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f))
+                        Text(L.settings.terminal.stopServiceNow, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(L.settings.terminal.stopServiceNowHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.7f))
                     }
                 }
             }
