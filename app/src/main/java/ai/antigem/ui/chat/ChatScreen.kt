@@ -544,16 +544,12 @@ fun ChatScreen(
     val isAnyGenerationOrTaskActive by viewModel.isAnyGenerationOrTaskActive.collectAsState()
     val screenAwakeReasons by viewModel.screenAwakeReasons.collectAsState()
 
-    DisposableEffect(isAnyGenerationOrTaskActive) {
+    // Do not force FLAG_KEEP_SCREEN_ON during cloud generation; it held a full
+    // WindowManager wake lock and accounted for most screen-on battery drain.
+    DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
-        if (isAnyGenerationOrTaskActive) {
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { }
     }
 
     // The account refresh only needs a completed opening, not a recomposition of the chat.

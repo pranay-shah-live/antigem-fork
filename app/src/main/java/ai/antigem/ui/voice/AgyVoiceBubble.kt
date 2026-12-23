@@ -145,7 +145,7 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
             p.x = 0
             p.y = 0
             // Focusable and resize for keyboard so typing works in the floating panel
-            p.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            p.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         } else {
             p.width = WindowManager.LayoutParams.WRAP_CONTENT

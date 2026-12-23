@@ -53,21 +53,15 @@ internal fun Modifier.workConnector(expanded: Boolean): Modifier {
 @Composable
 internal fun Modifier.workShimmer(active: Boolean): Modifier {
     if (!active) return this
-    val highlight = MaterialTheme.colorScheme.onSurface
+    // Avoid CompositingStrategy.Offscreen + BlendMode.SrcAtop every frame on RenderThread.
     val transition = rememberInfiniteTransition(label = "work")
-    val phase = transition.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "shimmer"
+    val pulse by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "shimmer"
     )
-    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-        drawContent()
-        val band = maxOf(size.width * .35f, 72.dp.toPx())
-        val center = -band + (size.width + 2f * band) * phase.value
-        drawRect(
-            brush = Brush.horizontalGradient(listOf(Color.Transparent, highlight, Color.Transparent),
-                startX = center - band, endX = center + band),
-            blendMode = BlendMode.SrcAtop
-        )
-    }
+    return graphicsLayer { alpha = pulse }
 }
 
 @Composable

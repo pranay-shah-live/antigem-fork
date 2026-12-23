@@ -114,9 +114,11 @@ private fun PickerContent(
     }
     DisposableEffect(Unit) { onDispose { AgyVoicePreview.stop() } }
 
-    // a speaking-like level for the orb while its sample plays
+    // a speaking-like level for the orb while its sample plays (idle when no sample is playing)
     var time by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val isPlayingSample = playing != null
+    LaunchedEffect(isPlayingSample) {
+        if (!isPlayingSample) return@LaunchedEffect
         val start = withFrameNanos { it }
         while (true) withFrameNanos { time = (it - start) / 1_000_000_000f }
     }
