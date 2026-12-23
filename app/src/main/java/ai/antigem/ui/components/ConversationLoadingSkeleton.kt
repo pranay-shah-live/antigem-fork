@@ -142,6 +142,7 @@ fun shimmerBrush(): Brush {
 }
 
 /** The shimmer's colors, hoisted so the static (non-animated) fallback can reuse them. */
+@Composable
 private fun shimmerColors() = listOf(
     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
