@@ -181,16 +181,23 @@ class ClaudeChatBackend(
 
     private val _rateLimits = MutableStateFlow<Map<String, ClaudeUnifiedWindow>>(emptyMap())
     val rateLimits: StateFlow<Map<String, ClaudeUnifiedWindow>> = _rateLimits.asStateFlow()
-    /** The stream's windows that a newer usage fetch replaced: not shown again until the stream sends new ones. */
-    @Volatile private var supersededLimits: Map<String, ClaudeUnifiedWindow>? = null
-
     /**
-     * A fresh plan-usage fetch is newer than the windows the last reply carried: drop those so the fetched numbers show
-     * (otherwise they stay up all day until the next message). The next rate-limit event from a reply shows again.
+     * One source for the usage pill, like Codex and Antigravity: a fresh plan-usage fetch replaces it with the fetched
+     * numbers, and the next rate-limit event from a reply replaces them again.
      */
-    fun dropLiveRateLimits() {
-        supersededLimits = transcript.rateLimits
-        _rateLimits.value = emptyMap()
+    fun showFetchedRateLimits(usage: ClaudeUsageInfo?) {
+        val rl = usage?.rate_limits ?: return
+        fun window(w: ClaudeLimitWindow?) = w?.let {
+            ClaudeUnifiedWindow(
+                utilization = (it.utilization ?: 0.0) / 100.0,
+                resetsAt = it.resets_at?.let { s -> runCatching { java.time.Instant.parse(s).epochSecond }.getOrNull() }
+            )
+        }
+        val map = buildMap {
+            window(rl.five_hour)?.let { put("five_hour", it) }
+            window(rl.seven_day)?.let { put("seven_day", it) }
+        }
+        if (map.isNotEmpty()) _rateLimits.value = map
     }
 
     private val _sessionCost = MutableStateFlow(0.0)
@@ -2088,8 +2095,7 @@ class ClaudeChatBackend(
         }?.let { QueueTurn(id, it) }
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo
-        // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden
-        if (transcript.rateLimits.isNotEmpty() && transcript.rateLimits !== supersededLimits) _rateLimits.value = transcript.rateLimits
+        if (transcript.rateLimits.isNotEmpty()) _rateLimits.value = transcript.rateLimits
         if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
         _needsLogin.value = transcript.needsLogin
         transcript.sessionModel?.let { _activeModel.value = it }
