@@ -68,7 +68,7 @@ modifier = Modifier.searchableSetting(SettingsSection.TERMINAL, L.a.b.title)
    - **Cross-Harness Chat Nesting**: `CrossHarnessLinks.kt` (`.antigem/chat-links.json` storage + `hydrate()`), single-point hydration hook in `ChatViewModel.kt` (`allConversations` combining `CrossHarnessLinks.parentByChild` so UI screens stay untouched), `JarvisMcp.kt` (`addLink` on `taskStart`), `AgyChatBackend.kt` (`refresh`). Enforced by `scripts/check_fork_locks.py`.
    - **Android Automation & Shizuku**: `AndroidAutomation.kt` (`android_run_steps`, `maybeWithTree`, 9 one-shot tools) + `AutomationNotificationListenerService.kt`, `ShizukuShell.kt` (universal Shizuku fork detection)
    - **Claude usage pill**: `ClaudeChatBackend.showFetchedRateLimits` (one source for the 5h/7d chip, like Codex and Antigravity: a fresh `/usage` fetch sets it, the next stream `rate_limit_event` replaces it; never cleared by a fetch) wired from `ChatViewModel` (`claudeAccount.onFreshUsage`), read by `ClaudeChatControls.kt`
-  - **UX**: Top-of-page "Restart server" button (`ServersSettingsScreen.kt`), clickable inline code file paths (`MarkdownContent.kt`), user prompts in sidebar inline chat search (`ChatSearchCache.kt`, `ChatHistoryDrawer.kt`)
+   - **UX**: Top-of-page "Restart server" button (`ServersSettingsScreen.kt`), clickable inline code file paths (`MarkdownContent.kt`), user prompts in sidebar inline chat search (`ChatSearchCache.kt`, `ChatHistoryDrawer.kt`)
 
 5. **Conflict Resolution Rule**
    - Whenever any new upstream commit conflicts with or threatens to overwrite any protected fork feature, **inform the user** and find a way to import the new commit without overwriting the fork's feature—combining both so they can coexist.
