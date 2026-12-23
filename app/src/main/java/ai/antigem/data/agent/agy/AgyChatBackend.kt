@@ -2332,12 +2332,16 @@ class AgyChatBackend(
                 ai.antigem.data.remote.SystemStatus.ERROR -> L.agent.agyChatBackend.serverErrorPleaseCheckServerLogs
                 else -> L.agent.agyChatBackend.cannotSendMessageRightNow
             }
+            android.widget.Toast.makeText(application, reason, android.widget.Toast.LENGTH_SHORT).show()
+            delivery?.rejected()
+            return
+        }
 
-            val currentAtts = _attachments.value
-            val finalPrompt = text.ifBlank {
-                if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
-            }
-            _attachments.value = emptyList()
+        val currentAtts = _attachments.value
+        val finalPrompt = text.ifBlank {
+            if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
+        }
+        _attachments.value = emptyList()
         // an edited message's attachments, maybe still being copied (see revertAndEditLastUserMessage)
         val keptEdit = keptEditAttachments
         keptEditAttachments = null
