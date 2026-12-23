@@ -2491,7 +2491,6 @@ class AgyChatBackend(
             )
         }
     }
-    }
 
     /**
      * A file attached by path ([ChatAttachment.reference]) for a cloud chat. The file is on the hub's machine (a copy
