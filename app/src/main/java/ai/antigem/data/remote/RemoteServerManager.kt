@@ -72,6 +72,9 @@ object RemoteServerManager {
     private val opLock = Mutex()
     private val connectLock = Mutex()
 
+    /** Where the phone tools forward goes on the server when the bridge's relay holds the usual port. */
+    private val RELAY_UPSTREAM_PORT get() = AndroidLocalBridgeServer.DEFAULT_PORT + 200
+
     @Volatile private var control: Session? = null
     private var supervisor: Job? = null
     @Volatile private var reverseRetryJob: Job? = null
@@ -261,9 +264,10 @@ object RemoteServerManager {
         syncLocalForwards(s, active)
 
         // reverse: the agents/plugin host on the server reach the phone's MCP server (browser, Android, notes ...)
-        val remotePort = AndroidLocalBridgeServer.DEFAULT_PORT
+        // with a relay on the server, the phone sits behind it and the agents keep using the same address
+        val remotePort = if (relayRunning(s)) RELAY_UPSTREAM_PORT else AndroidLocalBridgeServer.DEFAULT_PORT
         val localPort = AndroidLocalBridgeServer.instance.boundPort
-        try { s.delPortForwardingR("127.0.0.1", remotePort) } catch (_: Exception) {}
+        releasePhoneToolsPort(s)
         try {
             s.setPortForwardingR("127.0.0.1", remotePort, "127.0.0.1", localPort)
             reverseRetryJob?.cancel()
@@ -275,7 +279,7 @@ object RemoteServerManager {
         } catch (e: Exception) {
             Log.w(TAG, "Reverse forward $remotePort failed: ${e.message}")
             active += "port $remotePort not forwarded (${e.message?.take(60)})"
-            scheduleReverseRetry(s)
+            scheduleReverseRetry(s, remotePort)
         }
 
         // local: the app talks to the browser-plugin host that runs on the server
@@ -291,6 +295,19 @@ object RemoteServerManager {
         _tunnels.value = active
     }
 
+    private fun releasePhoneToolsPort(s: Session) {
+        listOf(AndroidLocalBridgeServer.DEFAULT_PORT, RELAY_UPSTREAM_PORT).forEach {
+            try { s.delPortForwardingR("127.0.0.1", it) } catch (_: Exception) {}
+        }
+    }
+
+    /** Whether the bridge's MCP relay answers on the server's phone tools port. */
+    private fun relayRunning(s: Session): Boolean = runCatching {
+        val url = "http://127.0.0.1:${AndroidLocalBridgeServer.DEFAULT_PORT}/.antigem-mcp-relay"
+        exec(s, "curl -s -m 3 $url 2>/dev/null || wget -qO- -T 3 $url 2>/dev/null; true", 8_000).second
+            .trim() == "antigem-mcp-relay $RELAY_UPSTREAM_PORT"
+    }.getOrDefault(false)
+
     /** Whether [port] on the server listens on 0.0.0.0 / [::] / * (not just loopback). False when it can't tell. */
     private fun listensOnAllInterfaces(s: Session, port: Int): Boolean = runCatching {
         val out = exec(s, "(ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null) | grep -E '[:.]$port[[:space:]]' ; true", 8_000).second
@@ -300,15 +317,15 @@ object RemoteServerManager {
         }
     }.getOrDefault(false)
 
-    /** Retries the phone MCP reverse forward every 15s (up to 75s) when an old sshd session still holds the port. */
-    private fun scheduleReverseRetry(s: Session) {
+    /** Retries the phone MCP reverse forward (15s, then every 60s) for as long as this session lives and it fails. */
+    private fun scheduleReverseRetry(s: Session, remotePort: Int) {
         if (reverseRetryJob?.isActive == true && reverseRetrySession === s) return
         reverseRetryJob?.cancel()
         reverseRetrySession = s
         reverseRetryJob = scope.launch {
-            val remotePort = AndroidLocalBridgeServer.DEFAULT_PORT
-            for (attempt in 1..5) {
-                delay(15_000L)
+            var attempt = 0
+            while (isActive) {
+                delay(if (++attempt <= 5) 15_000L else 60_000L)
                 if (!isActive || control !== s || !s.isConnected || !isRemote) return@launch
                 val localPort = AndroidLocalBridgeServer.instance.boundPort
                 val ok = synchronized(this@RemoteServerManager) {
@@ -521,6 +538,8 @@ object RemoteServerManager {
         val claudeEnabled = ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
         val agyEnabled = ai.antigem.domain.model.AgentKind.AGY in enabledAgents
         val core = buildString {
+            // the bridge keeps the phone tools address on the server alive while the phone is away (older ones ignore it)
+            append("env ANTIGEM_MCP_RELAY=").append(AndroidLocalBridgeServer.DEFAULT_PORT).append(':').append(RELAY_UPSTREAM_PORT).append(' ')
             // no --token: other users on the server would see it with `ps`. The bridge reads it from the 0600 file
             // startInternal writes first (~/.antigem_bridge/csrf_token.txt)
             append(q(bin)).append(" -f")
@@ -680,6 +699,7 @@ object RemoteServerManager {
                 stopServerProcesses(s, context, graceful = force)
 
                 _detail.value = L.remote.serverManager.startingTheBridge
+                releasePhoneToolsPort(s)
                 val (code, out) = exec(s, launchScript(context, bin, agyPath, claudePath, openCodePath, codexPath), 30_000)
                 if (code != 0) throw IllegalStateException(L.remote.serverManager.couldNotStartTheBridgeOut(out))
 
@@ -707,6 +727,7 @@ object RemoteServerManager {
                         }
                     }
                     LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(msg))
+                    syncTunnels(s) // the port was released for the relay: put the phone tools back
                 }
                 _detail.value = ""
                 refreshLogInternal(context, s)
@@ -714,6 +735,7 @@ object RemoteServerManager {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "start failed", e)
+                controlSession()?.let { runCatching { syncTunnels(it) } }
                 _detail.value = ""
                 LocalServerManager.publishRemoteStatus(LocalServerStatus.Error(friendly(e)))
             }
@@ -919,6 +941,8 @@ object RemoteServerManager {
                 } else {
                     AgyBridgeService.instance.notifyLocalStopped()
                     LocalServerManager.publishRemoteStatus(LocalServerStatus.Stopped(exitCode = 0))
+                    // the relay stopped with the bridge: forward the phone tools straight again
+                    if (s?.isConnected == true) syncTunnels(s)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

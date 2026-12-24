@@ -1,8 +1,9 @@
 {
-  "version_code": 2700000,
-  "version_name": "F2.7.0",
+  "version_code": 2710000,
+  "version_name": "F2.7.1",
   "min_supported_version_code": 2,
   "changelog": [
+    "Phone tools (MCPs) stay connected through network changes: your server keeps their address up, and a tool used while the phone is offline says so (update the bridge on your server once)",
     "Antigravity: messages send again (a merge fix had blocked every send)",
     "Claude Code: the usage limit pill now stays visible after a usage refresh, a new chat or a restart",
     "Debug APKs no longer include the server bridge; the bridge is downloaded from the release when you update it on your server",

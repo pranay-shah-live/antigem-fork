@@ -34,6 +34,7 @@ import (
 	"gemini-server/pkg/headless"
 	"gemini-server/pkg/hub"
 	"gemini-server/pkg/localllm"
+	"gemini-server/pkg/mcprelay"
 	"gemini-server/pkg/memory"
 	"gemini-server/pkg/nativehost"
 	"gemini-server/pkg/opencode"
@@ -951,6 +952,17 @@ func run(options devicelink.Options, args []string) int {
 		select {
 		case stopChan <- syscall.SIGTERM:
 		default:
+		}
+	}
+
+	// Remote mode (the app sets this): agents keep one MCP address on this server while the phone comes and goes.
+	// Started before the bridge listens, so an app that sees the bridge up also finds the relay.
+	if spec := os.Getenv("ANTIGEM_MCP_RELAY"); spec != "" {
+		_ = os.Unsetenv("ANTIGEM_MCP_RELAY")
+		if relay, err := mcprelay.Start(spec, filepath.Join(cfg.HomeDir, ".antigem_bridge", "mcp_relay_cache.json")); err != nil {
+			log.Printf("[MCP relay] Not started, the phone connects directly: %v", err)
+		} else {
+			defer relay.Close()
 		}
 	}
 

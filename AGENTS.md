@@ -69,6 +69,7 @@ modifier = Modifier.searchableSetting(SettingsSection.TERMINAL, L.a.b.title)
    - **Android Automation & Shizuku**: `AndroidAutomation.kt` (`android_run_steps`, `maybeWithTree`, 9 one-shot tools) + `AutomationNotificationListenerService.kt`, `ShizukuShell.kt` (universal Shizuku fork detection)
    - **Claude usage pill**: `ClaudeChatBackend.showFetchedRateLimits` (one source for the 5h/7d chip, like Codex and Antigravity: a fresh `/usage` fetch sets it, the next stream `rate_limit_event` replaces it; never cleared by a fetch) wired from `ChatViewModel` (`claudeAccount.onFreshUsage`), read by `ClaudeChatControls.kt`
    - **Battery-drain fix**: no automatic wake lock or forced screen-on (`WorkPower.kt` `forkDefaults` keeps automatic and keep-screen-on off, `JarvisService.kt` holds no wake lock, `AgyVoiceBubble.kt` no `FLAG_KEEP_SCREEN_ON`)
+   - **Phone MCP relay (survives network changes)**: `agy_ide_bridge/pkg/mcprelay` (keeps `127.0.0.1:8767` on the server, saved tool lists while the phone is away), started by `main.go` from `ANTIGEM_MCP_RELAY`, set in `RemoteServerManager.launchScript`; the app then forwards to 8967 (`RELAY_UPSTREAM_PORT`) and retries a failed forward without giving up
    - **UX**: Top-of-page "Restart server" button (`ServersSettingsScreen.kt`), clickable inline code file paths (`MarkdownContent.kt`), user prompts in sidebar inline chat search (`ChatSearchCache.kt`, `ChatHistoryDrawer.kt`)
 
 5. **Conflict Resolution Rule**
