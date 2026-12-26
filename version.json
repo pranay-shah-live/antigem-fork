@@ -1,21 +1,12 @@
 {
-  "version_code": 2710000,
-  "version_name": "F2.7.1",
+  "version_code": 2800000,
+  "version_name": "F2.8.0",
   "min_supported_version_code": 2,
   "changelog": [
-    "Phone tools (MCPs) stay connected through network changes: your server keeps their address up, and a tool used while the phone is offline says so (update the bridge on your server once)",
-    "Antigravity: messages send again (a merge fix had blocked every send)",
-    "Claude Code: the usage limit pill now stays visible after a usage refresh, a new chat or a restart",
-    "Debug APKs no longer include the server bridge; the bridge is downloaded from the release when you update it on your server",
-    "Fixed Web Sync startup crash caused by missing @Serializable annotation on QueuedMessage (dropped during v3.0.0-alpha.2 merge)",
-    "Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)",
-    "Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes",
-    "Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type",
-    "OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers",
-    "Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off",
-    "Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired",
-    "Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill",
-    "Codex and Claude Code chats now show when their API is ready to use"
+    "Imported upstream updates: global and per-agent environment variables (with optional encryption), terminal startup commands and shell choice, and quick agent controls with customizable sidebar details",
+    "Agents can now be checked for updates automatically (every 30 days; installing still needs your tap). Turn it off in Settings > Updates",
+    "New Always get beta updates switch under Settings > Updates",
+    "Fixes: Jarvis mode is kept when Codex starts a new thread, the Codex plugin list no longer runs out of memory, Termux package installs no longer stall, and several settings and picker display issues"
   ],
   "is_critical": false,
   "beta": {
