@@ -1,8 +1,9 @@
 {
-  "version_code": 2800001,
-  "version_name": "L2.8.0",
+  "version_code": 2810001,
+  "version_name": "L2.8.1",
   "min_supported_version_code": 2,
   "changelog": [
+    "Chat jump button now reverses to a jump-to-top arrow when scrolling up (works in regular and Team chats), with smooth rotation and a fork lock to preserve it across merges",
     "Re-distilled Antigem Lite on vF2.8.0 (antigem.lt, non-debuggable release with R8 + AOT)",
     "Kept: Netcap, on-device LLM, DeepSeek Harness (DSH), Codex realtime voice, and all Lite core features",
     "Removed: Ubuntu chroot, Pets, Web Sync, REA, androiddev, Mini Apps, STEM rendering, EGM, Private Space, X11, and non-English translation runtime (English only)"
