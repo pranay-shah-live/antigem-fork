@@ -2,6 +2,7 @@
 
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.RefreshIconButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -576,8 +577,8 @@ private fun HeaderCard(
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
             }
-            if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
-            else if (onRefresh != null) IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+            if (onRefresh != null) RefreshIconButton(refreshing, onClick = onRefresh)
+            else if (refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
         }
     }
 }
@@ -603,8 +604,7 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color, cardBorder
                 Text(subtitle, fontSize = 12.sp, fontFamily = if (connected != null) FontFamily.Monospace else null,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
             }
-            if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
-            else IconButton(onClick = { AdbConnectManager.refresh() }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+            RefreshIconButton(state.refreshing) { AdbConnectManager.refresh() }
         }
     }
 }

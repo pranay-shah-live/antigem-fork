@@ -1,6 +1,7 @@
 package ai.antigem.ui.local
 
 import ai.antigem.ui.components.AgentControlMenu
+import ai.antigem.ui.components.ChipOrder
 import ai.antigem.ui.components.ContextDropdown
 import ai.antigem.ui.components.ContextMeter
 import ai.antigem.ui.models.ModelPickerPanel
@@ -132,7 +133,7 @@ fun LocalControlsStrip(backend: LocalChatBackend) {
             Action(
                 L.local.chatUi.context, Icons.Outlined.DataUsage,
                 "${short(used)} / ${short(ctx)} · ${(fraction * 100).toInt()}%",
-                levelColor(fraction, settings.compactAtPercent / 100f)
+                levelColor(fraction, settings.compactAtPercent / 100f), chip = ChipOrder.Context
             ) { contextOpen = true }
         }
         if (messages.size > 1) {
@@ -439,6 +440,7 @@ fun LocalModelPicker(backend: LocalChatBackend, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val status by backend.status.collectAsState()
     val engine by LocalLlmEngine.state.collectAsState()
+    val refreshing by backend.isRefreshingModels.collectAsState()
     LaunchedEffect(Unit) { backend.refreshModels() }
     val search = rememberTextFieldState()
     val term = search.text.toString().trim()
@@ -446,6 +448,7 @@ fun LocalModelPicker(backend: LocalChatBackend, onDismiss: () -> Unit) {
     ModelPickerPanel(
         agent = AgentKind.LOCAL, search = search,
         detail = L.models.quotaGroupUi.countModels(models.size),
+        refreshing = refreshing,
         onRefresh = { backend.refreshModels() }
     ) {
         ModelResults(shown.indexOfFirst { it.id == selected }, term, "", null) {

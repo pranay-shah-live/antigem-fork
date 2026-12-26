@@ -161,6 +161,10 @@ def main():
         if text is not None and needle in text:
             failures.append(f"{rel}: found '{needle}' (battery-drain fix lost)")
 
+    # upstream's update checker reads upstream's feed; the fork keeps its own version.json updater
+    if os.path.exists(os.path.join(root, "app/src/main/java/ai/antigem/data/updater/PublishedUpdates.kt")):
+        failures.append("PublishedUpdates.kt is back: it updates from upstream (fork updater lost)")
+
     if failures:
         print("Fork locks FAILED:")
         for failure in failures:

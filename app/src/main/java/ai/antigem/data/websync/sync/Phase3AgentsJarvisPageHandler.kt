@@ -4032,7 +4032,7 @@ class Phase3AgentsJarvisPageHandler(
 
         override suspend fun refreshAgyCli() = BridgeInfo.refreshAgyCli()
         override suspend fun installAgy() = BridgeInfo.installAgy()
-        override suspend fun updateAgy() = BridgeInfo.updateAgy(application)
+        override suspend fun updateAgy() { BridgeInfo.updateAgy(application) }
 
         override suspend fun agySignIn(): String? {
             val vm = vm()
@@ -4187,7 +4187,7 @@ class Phase3AgentsJarvisPageHandler(
             b.refreshStatus(showProgress = false)
         }
 
-        override suspend fun startOpenCodeCliJob(action: String) = vm().openCodeBackend.startCliJob(action)
+        override suspend fun startOpenCodeCliJob(action: String) { vm().openCodeBackend.startCliJob(action) }
 
         override suspend fun restartOpenCodeServer(): Result<Unit> {
             val b = vm().openCodeBackend
@@ -4389,7 +4389,7 @@ class Phase3AgentsJarvisPageHandler(
             b.refreshStatus(showProgress = false)
         }
 
-        override suspend fun startCodexCliJob(action: String) = vm().codexBackend.startCliJob(action)
+        override suspend fun startCodexCliJob(action: String) { vm().codexBackend.startCliJob(action) }
 
         override suspend fun restartCodexServer(): Result<Unit> {
             val b = vm().codexBackend

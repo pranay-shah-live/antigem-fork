@@ -1,5 +1,8 @@
 package ai.antigem.ui.opencode
 
+import ai.antigem.ui.components.RefreshIconButton
+import ai.antigem.ui.settings.McpEnvironmentPicker
+import ai.antigem.domain.model.AgentKind
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +31,9 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +72,7 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.settings.McpDeviceIdWarning
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.currentMcpDeviceId
+import ai.antigem.ui.settings.search.searchTarget
 import ai.antigem.ui.settings.search.searchableSetting
 
 /** A server being added or edited: remote (URL + headers) or local (a command OpenCode starts). */
@@ -178,7 +180,10 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
         // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.settings.extensions.rea, page = "MCP"),
             L.settings.extensions.rea, L.opencode.mcp.reverseEngineeringApkNative, Icons.Outlined.BugReport, null),
-        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.opencode.mcp.customServer, page = "MCP"),
+        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.opencode.mcp.customServer, page = "MCP")
+            .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.pick, page = "MCP")
+            .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.bearer, page = "MCP")
+            .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.headerName, page = "MCP"),
             L.opencode.mcp.customServer, L.opencode.mcp.anyRemoteHttpOrLocalCommand, Icons.Outlined.Add, McpDraft())
     ).filterNotNull()
     // REA servers: local servers running the rea-mcp launcher (name → env)
@@ -220,8 +225,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                     fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
-            if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-            else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+            RefreshIconButton(loading) { scope.launch { reload() } }
         }
         Spacer(Modifier.height(10.dp))
         ai.antigem.ui.settings.McpPresets(presets, servers.size, serverList, L.common.quickPresets,
@@ -371,12 +375,18 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(d.headers, { d = d.copy(headers = it) }, label = { Text(L.opencode.mcp.headersOnePerLineNameValue) },
                         minLines = 2, modifier = Modifier.fillMaxWidth())
+                    McpEnvironmentPicker(AgentKind.OPENCODE, d.headers,
+                        Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.settings.environment.pick,
+                            hint = L.settings.environment.pickHint, page = "MCP"), endpoint = d.url) { d = d.copy(headers = it) }
                 } else {
                     OutlinedTextField(d.command, { d = d.copy(command = it) }, label = { Text(L.common.command) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("npx -y @modelcontextprotocol/server-filesystem ~/projects") })
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(d.env, { d = d.copy(env = it) }, label = { Text(L.settings.targets.environment) },
                         minLines = 2, modifier = Modifier.fillMaxWidth())
+                    McpEnvironmentPicker(AgentKind.OPENCODE, d.env,
+                        Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.settings.environment.pick,
+                            hint = L.settings.environment.pickHint, page = "MCP")) { d = d.copy(env = it) }
                     Text(L.opencode.mcp.itRunsOnTheServerIn, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                 }
             }

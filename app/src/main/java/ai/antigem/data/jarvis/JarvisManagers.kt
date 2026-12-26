@@ -210,6 +210,7 @@ object JarvisManagers {
     }
 
     /** Makes [chatId] a Jarvis text chat (it is listed under Jarvis and gets the command-center guide). */
+    @Synchronized
     fun registerTextChat(chatId: String, agent: AgentKind, speak: Boolean = JarvisPreferences.managerSpeakDefault.value) {
         if (chatId.isBlank() || chatId == VOICE) return
         JarvisPreferences.addChatId(chatId)
@@ -236,6 +237,18 @@ object JarvisManagers {
     /** The hidden chat the guest answers in (set on its first question). */
     fun setGuestChat(chatId: String, guestChatId: String) = update(guestKey(chatId)) { it.copy(guestChatId = guestChatId) }
 
+    /** Transfer the draft's state before the first turn can call any Jarvis tools. */
+    @Synchronized
+    internal fun adoptCodexDraft(draftId: String, threadId: String) {
+        val manager = get(draftId) ?: return
+        if (manager.agent != AgentKind.CODEX || !draftId.startsWith("codex-new-") ||
+            threadId.isBlank() || threadId.startsWith("codex-new-")) return
+        _managers.value = _managers.value - draftId + (threadId to manager.copy(key = threadId))
+        _status.value[draftId]?.let { _status.value = _status.value - draftId + (threadId to it) }
+        JarvisPreferences.replaceChatId(draftId, threadId)
+        save()
+    }
+
     @Synchronized
     fun remove(key: String) {
         if (!_managers.value.containsKey(key)) return
@@ -248,6 +261,7 @@ object JarvisManagers {
 
     fun markSent(key: String) = update(key) { it.copy(lastSentAt = System.currentTimeMillis()) }
 
+    @Synchronized
     fun setStatus(key: String, text: String?) {
         _status.value = if (text.isNullOrBlank()) _status.value - key else _status.value + (key to text.trim().take(70))
     }
@@ -397,6 +411,7 @@ object JarvisManagers {
     // ------------------------------------------------------------------ storage
 
     private fun save() {
+        val prefs = sp ?: return
         val arr = JSONArray()
         _managers.value.values.forEach { m ->
             arr.put(JSONObject().apply {
@@ -419,7 +434,7 @@ object JarvisManagers {
                 })
             })
         }
-        sp?.edit()?.putString("all", arr.toString())?.apply()
+        prefs.edit().putString("all", arr.toString()).apply()
     }
 
     private fun parse(raw: String?): Map<String, Manager> {

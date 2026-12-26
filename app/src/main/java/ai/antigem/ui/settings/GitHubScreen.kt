@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.ui.settings.connections.*
 import androidx.lifecycle.viewModelScope
 import ai.antigem.ui.components.SettingsClones
@@ -178,8 +179,7 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     account?.plan?.let { Pill(it.uppercase(), MaterialTheme.colorScheme.primary) }
                 }
             }
-            if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
-            else IconButton(onClick = { GitHubManager.refresh() }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+            RefreshIconButton(state.refreshing) { GitHubManager.refresh() }
         }
     }
 }
@@ -195,7 +195,7 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: B
                     if (GitHubManager.chroot) "sudo apt update && sudo apt install gh"
                     else "sudo apt install gh        # Debian / Ubuntu\nsudo dnf install gh        # Fedora\nbrew install gh            # macOS / Homebrew"
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActions {
                     OutlinedButton(onClick = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) }) { Text(L.settings.gitHub.installGuide) }
                     Button(onClick = { GitHubManager.refresh() }) { Text(L.common.refresh) }
                 }
@@ -327,7 +327,7 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
             DetailRow(L.settings.gitHub.gitProtocol, state.gitProtocol, mono = true)
             DetailRow(L.settings.gitHub.githubCli, state.ghVersion?.removePrefix("gh version ")?.substringBefore(' '), mono = true)
             DetailRow(L.settings.gitHub.runsOn, runtimeName())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsActions {
                 account?.let { OutlinedButton(onClick = { openUrl(context, it.htmlUrl) }) { Text(L.settings.gitHub.openProfile, Modifier.searchableSetting(SettingsSection.GITHUB_ACCOUNT, L.settings.gitHub.openProfile)) } }
                 OutlinedButton(
                     enabled = state.busy == null,
@@ -432,8 +432,7 @@ private fun Repositories(state: GitHubManager.State, summary: @Composable () -> 
         item("filter") { ConnectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (state.reposLoaded) L.settings.gitHub.repositoriesCount(state.repos.size) else L.settings.gitHub.repositories, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
-                if (state.reposLoading) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
-                else IconButton(onClick = GitHubManager::loadRepos) { Icon(Icons.Outlined.Refresh, L.settings.gitHub.reloadRepositories, Modifier.size(20.dp)) }
+                RefreshIconButton(state.reposLoading, label = L.settings.gitHub.reloadRepositories, iconSize = 20.dp, onClick = GitHubManager::loadRepos)
             }
             state.reposError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
             if (state.repos.isNotEmpty()) {

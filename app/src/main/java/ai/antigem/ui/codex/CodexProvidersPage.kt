@@ -1,5 +1,7 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.components.RefreshIconButton
+import ai.antigem.ui.settings.components.SettingsActions
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -34,7 +36,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NetworkCheck
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -168,8 +169,7 @@ fun CodexProvidersPage(backend: CodexChatBackend) {
                     Text(L.codex.providers.otherOpenaiCompatibleApis, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(L.codex.providers.pageSubtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = muted)
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
-                else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+                RefreshIconButton(loading) { scope.launch { reload() } }
             }
         }
 
@@ -837,7 +837,7 @@ private fun FetchedModelsDialog(
                 if (models.size > 8) {
                     OutlinedTextField(query, { query = it }, placeholder = { Text(L.common.search) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                Row {
+                SettingsActions {
                     TextButton(onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } }) { Text(L.common.selectAll) }
                     TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text(L.codex.providers.none) }
                 }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.components.SettingsActions
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -296,10 +297,10 @@ private fun HeaderCard(
                     if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsActions {
                 FilledTonalButton(
                     onClick = onRun, enabled = !running,
-                    modifier = Modifier.searchableSetting(SettingsSection.TROUBLESHOOT, L.settings.troubleshoot.runAgain, keywords = "diagnose check problems test").weight(1f)
+                    modifier = Modifier.searchableSetting(SettingsSection.TROUBLESHOOT, L.settings.troubleshoot.runAgain, keywords = "diagnose check problems test")
                 ) {
                     Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(T.runAgain, fontSize = 13.sp)
                 }
@@ -309,7 +310,7 @@ private fun HeaderCard(
                 Button(onClick = { result?.let(onShare) }, enabled = result != null && !running,
                     modifier = Modifier.searchableSetting(
                         SettingsSection.TROUBLESHOOT, L.settings.troubleshoot.share, hint = L.settings.troubleshoot.privacyNote, keywords = "report send diagnostics"
-                    ).weight(1f),
+                    ),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                     Icon(Icons.Outlined.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(T.share, fontSize = 13.sp)
                 }

@@ -23,6 +23,7 @@ private const val TAG = "AppUpdateManager"
 private const val UPDATE_PREFS = "app_update_prefs"
 // the version_code beta updates were turned on at (on a beta build: the beta's own, kept up to date by offNoticeDue)
 private const val KEY_BETA_ON_AT = "beta_updates_on_at"
+private const val KEY_ALWAYS_BETA = "always_beta"
 // the version_code whose "beta updates turned off" notice was shown
 private const val KEY_BETA_OFF_NOTICE = "beta_updates_off_notice"
 // before: a plain on/off kept for good; read once by offNoticeDue, then removed
@@ -37,10 +38,25 @@ private const val KEY_BETA_UPDATES_OLD = "beta_updates"
 object BetaUpdates {
     private fun prefs(context: Context) = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
 
+    internal fun migrateAlways(context: Context, active: Boolean) {
+        val saved = prefs(context)
+        if (!saved.contains(KEY_ALWAYS_BETA)) saved.edit().putBoolean(KEY_ALWAYS_BETA, active).apply()
+    }
+
+    fun isAlwaysEnabled(context: Context): Boolean =
+        !BuildConfig.IS_ALPHA && prefs(context).getBoolean(KEY_ALWAYS_BETA, false)
+
+    fun setAlwaysEnabled(context: Context, enabled: Boolean) {
+        if (BuildConfig.IS_ALPHA) return
+        // Preserve the current beta cycle when switching back to temporary updates.
+        prefs(context).edit().putBoolean(KEY_ALWAYS_BETA, enabled)
+            .putInt(KEY_BETA_ON_AT, BuildConfig.VERSION_CODE).apply()
+    }
+
     fun isEnabled(context: Context): Boolean =
         !BuildConfig.IS_ALPHA && (BuildConfig.IS_BETA ||
             prefs(context).getInt(KEY_BETA_ON_AT, -1) == BuildConfig.VERSION_CODE ||
-            ai.antigem.data.debug.DeveloperOptions.alwaysBeta(context))
+            isAlwaysEnabled(context))
 
     /** Only on a stable build (on a beta the switch is locked on). */
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -52,8 +68,7 @@ object BetaUpdates {
 
     /** Beta updates were on for an older version and turned off by themselves when this stable version was installed. */
     fun turnedOffByStable(context: Context): Boolean {
-        // Developer options → Always get beta updates: nothing turns them off
-        if (BuildConfig.IS_ALPHA || BuildConfig.IS_BETA || ai.antigem.data.debug.DeveloperOptions.alwaysBeta(context)) return false
+        if (BuildConfig.IS_ALPHA || BuildConfig.IS_BETA || isAlwaysEnabled(context)) return false
         val prefs = prefs(context)
         return prefs.contains(KEY_BETA_ON_AT) && prefs.getInt(KEY_BETA_ON_AT, -1) != BuildConfig.VERSION_CODE
     }
@@ -89,7 +104,10 @@ data class AppUpdateInfo(
     val downloadUrl: String,
     val changelog: List<String>,
     val isCritical: Boolean = false
-)
+) {
+    /** Required updates open by themselves and can't be dismissed. */
+    val isRequired: Boolean get() = isCritical
+}
 
 sealed class DownloadState {
     object Idle : DownloadState()
