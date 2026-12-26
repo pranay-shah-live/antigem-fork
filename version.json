@@ -1,12 +1,9 @@
 {
-  "version_code": 2800000,
-  "version_name": "F2.8.0",
+  "version_code": 2810000,
+  "version_name": "F2.8.1",
   "min_supported_version_code": 2,
   "changelog": [
-    "Imported upstream updates: global and per-agent environment variables (with optional encryption), terminal startup commands and shell choice, and quick agent controls with customizable sidebar details",
-    "Agents can now be checked for updates automatically (every 30 days; installing still needs your tap). Turn it off in Settings > Updates",
-    "New Always get beta updates switch under Settings > Updates",
-    "Fixes: Jarvis mode is kept when Codex starts a new thread, the Codex plugin list no longer runs out of memory, Termux package installs no longer stall, and several settings and picker display issues"
+    "Chat jump button now reverses to a jump-to-top arrow when scrolling up (works in regular and Team chats), with smooth rotation and a fork lock to preserve it across merges"
   ],
   "is_critical": false,
   "beta": {

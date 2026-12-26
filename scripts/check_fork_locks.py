@@ -90,6 +90,7 @@ FEATURE_LOCKS = [
     ("android-auto-listener", "app/src/main/java/ai/antigem/data/automation/AutomationNotificationListenerService.kt", ("class AutomationNotificationListenerService",)),
     ("battery", "app/src/main/java/ai/antigem/data/power/WorkPower.kt", ("PowerOptions(automatic = false, keepDisplay = false)",)),
     ("ux-sidebar-search", "app/src/main/java/ai/antigem/ui/drawer/ChatHistoryDrawer.kt", ("fun startSearch()",)),
+    ("ux-jump-direction", "app/src/main/java/ai/antigem/ui/chat/ChatJumpButton.kt", ("lastScrolledBackward", "jumpToTop", "scrollToItem(0)")),
 ]
 
 # Battery-drain fix: things an upstream import must not bring back.
