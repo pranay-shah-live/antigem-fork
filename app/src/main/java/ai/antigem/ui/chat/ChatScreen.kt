@@ -2454,10 +2454,12 @@ fun ChatScreen(
             if (isCodexChat) {
                 ai.antigem.ui.codex.CodexControlsStrip(viewModel.codexBackend)
             }
-            if (ai.antigem.ui.local.isLocalChatOnScreen()) {
+            // Read the same conversation snapshot as the other agents. A separate activeAgent
+            // collector can briefly compose two control rows (or neither) during a switch.
+            if (currentConv?.agent == AgentKind.LOCAL) {
                 ai.antigem.ui.local.LocalControlsStripOnScreen()
             }
-            if (ai.antigem.ui.dsh.isDshChatOnScreen()) {
+            if (currentConv?.agent == AgentKind.DSH) {
                 ai.antigem.ui.dsh.DshControlsStripOnScreen()
             }
             // Antigravity chat: permission preset, thinking level, context window
@@ -2527,6 +2529,7 @@ fun ChatScreen(
             ))
         } else ChatInputBar(
             accessories = chatAccessories,
+            showControlChips = ai.antigem.theme.ModernUi.controlChips,
             pickerVisible = showModelSelector || showAttachmentSelector,
             restoreEditor = windowVisible && !showSettingsDialog && !showAttachFromFiles,
             agent = currentConv?.agent ?: newChatAgent,
@@ -4142,6 +4145,7 @@ fun ChatScreen(
                 onManage = { showProjectPickerDialog = false; showCloudProjects = true }
             )
         }
+        var refreshingProjects by remember { mutableStateOf(false) }
         ProjectPickerDialog(
             projects = usedProjects,
             activeProject = if (chatCloudId != null) null else activeProj,
@@ -4162,9 +4166,11 @@ fun ChatScreen(
                 showProjectPickerDialog = false
                 showGitCloneDialog = true
             },
+            refreshing = refreshingProjects,
             onRefresh = {
                 scope.launch {
-                    IdeDaemonManager.loadProjects()
+                    refreshingProjects = true
+                    try { IdeDaemonManager.loadProjects() } finally { refreshingProjects = false }
                 }
             },
             onDismiss = { showProjectPickerDialog = false }

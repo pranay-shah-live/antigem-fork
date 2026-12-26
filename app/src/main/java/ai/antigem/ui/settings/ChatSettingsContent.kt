@@ -174,7 +174,7 @@ internal fun ChatSettingsContent(
                 WEBVIEW_EXTENSIONS, PLUGIN_REPOSITORIES, PLUGIN_AUTHORS, SLASH_COMMANDS,
                 MCP, AGY_MCP_CATALOG, SKILLS_PLUGINS, AGY_PLUGINS -> ExtensionDestination(vm, nav, section)
                 PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen()
-                TERMINAL, TERMINAL_TEXT, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
+                TERMINAL, TERMINAL_TEXT, TERMINAL_STARTUP, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
                 TERMINAL_CONNECTION, TERMINAL_GESTURES -> TerminalPage(
                     section, remember(visit.id) { terminalDrafts.getOrPut(visit.id) { TerminalDraft() } },
                     vm.authPreferences, terminal, installed, vm.viewModelScope, vm::setUseSshTerminal, nav::open
@@ -197,7 +197,7 @@ internal fun ChatSettingsContent(
                     onToggleFloatingNetworkInspector = vm::setFloatingNetworkInspectorEnabled,
                     onOpenNetworkInspector = onOpenNetworkInspector
                 )
-                AGENT_SELECTION, GLOBAL_CONTEXT, AGENT_MEMORY, MEMORY_LIST, AGENT_HISTORY,
+                AGENT_SELECTION, GLOBAL_CONTEXT, ENVIRONMENT, AGENT_MEMORY, MEMORY_LIST, AGENT_HISTORY,
                 EGM, EGM_SETUP, EGM_REVIEW, EGM_REPORTS, EGM_INSTRUCTIONS,
                 ANTIGRAVITY, AGY_CLI, AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PROVIDER, AGY_PRIVACY, AGY_VOICE, AGY_CLOUD,
                 COMMANDS, AGY_RULES, AGY_PROJECTS, AGY_APPROVAL, LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS,
@@ -251,7 +251,7 @@ internal fun ChatSettingsContent(
                 ABOUT_HELP -> AboutHelp(false, nav::open)
                 ABOUT -> AppInformation()
                 CHANGELOG -> ChangelogScreen()
-                UPDATES -> UpdateSettingsScreen()
+                UPDATES -> UpdateSettingsScreen(agentsFirst = nav.caller(visit.id) == AGENTS)
                 DEVELOPER -> DeveloperOptionsScreen(
                     onNavigate = nav::open,
                     onTurnedOff = { nav.open(MAIN) },
@@ -298,7 +298,7 @@ private fun SettingsDestination(
             LANGUAGE_STORE, LANGUAGE_CREATE,
             HOME_WIDGETS, HOME_LOOK, HOME_CHATS, HOME_MENU, HOME_SCRIPTS, HOME_TERMINAL, HOME_SECURITY,
             STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS, CHAT_NAVIGATION, THEMES, TEXT_SIZE, GLASS_MOTION, CHAT_WALLPAPER, CUSTOM_FONTS, APPEARANCE, FLOATING_PILLS, TERMUX_SUPPORT, TERMUX_API, TERMINAL,
-            TERMINAL_TEXT, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
+            TERMINAL_TEXT, TERMINAL_STARTUP, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
             TERMINAL_CONNECTION, TERMINAL_GESTURES, TERMINAL_LINUX, X11_DESKTOP,
             LANGUAGE, LANGUAGE_TEXTS, PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_EDIT, PET_STORE, REA, REA_GROUPS, ANDROID_DEV, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, ADB_CONNECT, SERVERS, OPENCODE_PAGE,
             JARVIS, JARVIS_AGENT, JARVIS_PERSONALITY, JARVIS_SETUP,
@@ -310,7 +310,7 @@ private fun SettingsDestination(
             JARVIS_VISIBILITY, JARVIS_CONTEXT, JARVIS_FRESH, TEAMS,
             TEAMS_HISTORY, TEAMS_FRESH, TEAMS_NOTIFICATIONS, TEAMS_BUDGET,
             TEAMS_KNOWLEDGE, TEAMS_RULE, TEAMS_CARRY,
-            AGENT_SELECTION, GLOBAL_CONTEXT, AGENT_MEMORY, MEMORY_LIST, AGENT_HISTORY,
+            AGENT_SELECTION, GLOBAL_CONTEXT, ENVIRONMENT, AGENT_MEMORY, MEMORY_LIST, AGENT_HISTORY,
             EGM, EGM_SETUP, EGM_REVIEW, EGM_REPORTS, EGM_INSTRUCTIONS,
             LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS, AGY_ACCOUNT, AGY_ACCOUNTS, AGY_PROVIDER, AGY_PRIVACY,
             AGY_RULES, AGY_PROJECTS, AGY_APPROVAL,

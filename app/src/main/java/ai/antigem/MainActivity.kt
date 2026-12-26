@@ -512,8 +512,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                        // a newer app version during the setup: from the welcome page's card, or at once when it is critical
-                        pendingUpdateInfo?.takeIf { setupUpdateOpen || it.isCritical }?.let { updateInfo ->
+                        // Required updates open immediately. Optional ones open from the welcome card.
+                        pendingUpdateInfo?.takeIf { setupUpdateOpen || it.isRequired }?.let { updateInfo ->
                             ai.antigem.ui.updater.AppUpdateDialog(
                                 updateInfo = updateInfo,
                                 onDismiss = {
@@ -553,6 +553,9 @@ class MainActivity : ComponentActivity() {
                             onLater = { hasSkippedInstaller = true }
                         )
                     } else {
+                        androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            ai.antigem.data.local.LocalTerminalManager.onAppOpened(applicationContext)
+                        }
                         val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                         var hasEverOpenedTerminal by remember { mutableStateOf(false) }
                         if (currentViewMode == AppViewMode.TERMINAL) {
@@ -1259,6 +1262,7 @@ class MainActivity : ComponentActivity() {
                                 SideEffect {
                                     ai.antigem.ui.onboarding.StartupGate.set(appUpdateCheckDone && dueNotice == null && shownNotice == null && !otherDialogOpen)
                                 }
+                                ai.antigem.ui.settings.AgentUpdateHost(chatViewModel)
                                 when (shownNotice) {
                                     "termux_update" -> if (linuxDue && !linuxUpdate.running && !otherDialogOpen) {
                                         TermuxUpdatePrompt(

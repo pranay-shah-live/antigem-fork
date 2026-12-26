@@ -279,6 +279,7 @@ object RunManager {
             id = "run_$id",
             initialTitle = name,
             context = context,
+            useLaunchEnvironment = true,
             forceShell = "bash",
             initialWorkingDir = dir,
             initialCommand = "$cd$header\n$command",

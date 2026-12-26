@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.ui.settings.components.*
 import android.content.Intent
 import android.net.Uri
@@ -18,20 +19,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -168,7 +165,7 @@ fun CodexSettingsScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            SettingsActions {
                 if (state == CodexState.NOT_INSTALLED) {
                     Button(
                         onClick = { backend.startCliJob("install") },
@@ -177,10 +174,17 @@ fun CodexSettingsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                     ) { Text(if (jobRunning) L.common.installing else L.codex.settings.installCodex) }
                 } else {
-                    OutlinedButton(onClick = { backend.startCliJob("update") }, enabled = !jobRunning, shape = RoundedCornerShape(12.dp)) {
-                        Text(if (jobRunning) L.common.checking else L.common.checkForUpdates)
+                    ai.antigem.ui.settings.CliUpdateCheck(
+                        ai.antigem.domain.model.AgentKind.CODEX, jobRunning,
+                        Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.common.checkForUpdates, page = "ACCOUNT"),
+                        Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.common.update, page = "ACCOUNT")
+                    )
+                    if (status?.termux_package == true && ai.antigem.data.preferences.AuthPreferences.pcOverride == null) {
+                        androidx.compose.material3.TextButton(onClick = { backend.startCliJob("update") }, enabled = !jobRunning,
+                            modifier = Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.settings.agentUpdates.repair, page = "ACCOUNT")) {
+                            Text(L.settings.agentUpdates.repair)
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = {
                             restarting = true
@@ -197,7 +201,6 @@ fun CodexSettingsScreen(
                     ) { Text(if (restarting) L.common.restarting else L.common.restart) }
                 }
                 if (jobRunning || restarting) {
-                    Spacer(Modifier.width(10.dp))
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
                 }
             }
@@ -236,8 +239,7 @@ fun CodexSettingsScreen(
                         }
                     )
                 }
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else IconButton(onClick = { scope.launch { reload() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+                RefreshIconButton(loading) { scope.launch { reload() } }
             }
             val l = login
             when {
@@ -252,13 +254,12 @@ fun CodexSettingsScreen(
                     } else {
                         Text(L.codex.settings.finishSigningInInYourBrowser, fontSize = 12.5.sp, lineHeight = 17.sp)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsActions {
                         Button(
                             onClick = { open(l.url) },
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                         ) { Text(L.codex.settings.openSignInPage) }
-                        Spacer(Modifier.width(8.dp))
                         TextButton(onClick = { backend.cancelLogin() }) { Text(L.common.cancel) }
                     }
                     Text(l.url, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -271,7 +272,7 @@ fun CodexSettingsScreen(
                         fontSize = 12.5.sp, lineHeight = 17.sp
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsActions {
                         val signInModifier = if (apiKeyAuth) Modifier.searchableSetting(
                             SettingsSection.CODEX_PAGE, L.codex.settings.switchToChatgpt,
                             keywords = "login subscription switch account api key", page = "ACCOUNT"
@@ -285,7 +286,6 @@ fun CodexSettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)
                         ) { Text(if (apiKeyAuth) L.codex.settings.switchToChatgpt else L.codex.settings.signInWithChatgpt) }
-                        Spacer(Modifier.width(8.dp))
                         if (!remote) TextButton(onClick = { backend.startLogin(deviceCode = true) }) { Text(L.codex.settings.useACode) }
                     }
                     Text(
@@ -336,7 +336,13 @@ fun CodexSettingsScreen(
                                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                         }
                     }
-                    IconButton(onClick = { scope.launch { backend.refreshRateLimits() } }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+                    var refreshingLimits by remember { mutableStateOf(false) }
+                    RefreshIconButton(refreshingLimits) {
+                        scope.launch {
+                            refreshingLimits = true
+                            try { backend.refreshRateLimits() } finally { refreshingLimits = false }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 val lim = limits

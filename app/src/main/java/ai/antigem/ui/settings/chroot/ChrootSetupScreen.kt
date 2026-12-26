@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootConfig
 import ai.antigem.data.local.chroot.ChrootDnsMode
@@ -520,8 +521,8 @@ fun ChrootSetupScreen(
                 ) { Text(L.common.done, fontWeight = FontWeight.SemiBold) }
                 state.running -> {
                     val canCancel = state.step == null || state.step!!.ordinal <= ChrootInstallStep.VERIFY.ordinal
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { memory.forms.remove(formId); onClose() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                    SettingsActions {
+                        OutlinedButton(onClick = { memory.forms.remove(formId); onClose() }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                             Text(L.settings.chrootSetup.continueInBackground)
                         }
                         if (canCancel) OutlinedButton(onClick = { ChrootInstaller.cancel() }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
@@ -529,10 +530,10 @@ fun ChrootSetupScreen(
                         }
                     }
                 }
-                state.error != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { ChrootInstaller.retry(context) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
+                state.error != null -> SettingsActions {
+                    Button(onClick = { ChrootInstaller.retry(context) }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text(L.common.retry) }
-                    OutlinedButton(onClick = { ChrootInstaller.reset() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                    OutlinedButton(onClick = { ChrootInstaller.reset() }, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
                         Text(L.settings.chrootSetup.changeOptions)
                     }
                 }

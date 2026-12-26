@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.components.SettingsDisclosure
+import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.components.settingsScroll
 import ai.antigem.ui.settings.search.searchTarget
 import androidx.compose.ui.focus.FocusRequester
@@ -66,7 +68,7 @@ fun GlobalContextScreen() {
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.searchableSetting(
                 SettingsSection.GLOBAL_CONTEXT, L.settings.alpha.preview, keywords = "prompt first every message"
             )) { Text(L.settings.alpha.preview) }
-            if (expanded) {
+            SettingsDisclosure(expanded, spacing = 8.dp) {
                 if (ai.antigem.data.context.PromptVariables.config.collectAsState().value.enabled) {
                     Text(L.settings.contextVariables.previewHint, style = MaterialTheme.typography.bodySmall, color = muted)
                 }
@@ -302,7 +304,7 @@ private fun EntryEditor(
             ) { Text(L.common.save) }
         },
         dismissButton = {
-            Row {
+            SettingsActions(horizontalArrangement = Arrangement.End) {
                 if (!isNew) TextButton(onClick = { confirmDelete = true }) { Text(L.common.delete, color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = closeEditor) { Text(L.common.cancel) }
             }

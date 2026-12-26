@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.data.clipboard.SafeClipboard
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.gitlab.GitLabManager
@@ -188,8 +189,7 @@ private fun GitLabStatusCard(state: GitLabManager.State, cardBg: Color) {
                     if (state.host != GitLabManager.DEFAULT_HOST) Pill(state.host, MaterialTheme.colorScheme.primary)
                 }
             }
-            if (state.refreshing) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
-            else IconButton(onClick = { GitLabManager.refresh() }) { Icon(Icons.Outlined.Refresh, L.common.refresh) }
+            RefreshIconButton(state.refreshing) { GitLabManager.refresh() }
         }
     }
 }
@@ -205,7 +205,7 @@ private fun InstallCard(state: GitLabManager.State, cardBg: Color, cardBorder: B
                     if (GitLabManager.chroot) "sudo apt update && sudo apt install glab"
                     else "sudo apt install glab      # Debian / Ubuntu\nsudo dnf install glab      # Fedora\nbrew install glab          # macOS / Homebrew"
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActions {
                     OutlinedButton(onClick = { openUrl(context, GitLabManager.INSTALL_DOCS_URL) }) { Text(L.settings.gitLab.installGuide) }
                     Button(onClick = { GitLabManager.refresh() }) { Text(L.common.refresh) }
                 }
@@ -263,7 +263,7 @@ private fun SignInCard(state: GitLabManager.State, cardBg: Color, cardBorder: Bo
                         ).fillMaxWidth()
                     )
                     if (hostDirty || state.host != GitLabManager.DEFAULT_HOST) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsActions {
                             if (hostDirty) {
                                 OutlinedButton(onClick = { GitLabManager.setHost(hostInput) }) {
                                     Text(L.settings.gitLab.applyHost)
@@ -391,7 +391,7 @@ private fun AccountCard(state: GitLabManager.State, cardBg: Color) {
             DetailRow(L.settings.gitHub.gitProtocol, state.gitProtocol, mono = true)
             DetailRow(L.settings.gitLab.gitlabCli, state.glabVersion?.removePrefix("glab ")?.removePrefix("version ")?.substringBefore(' '), mono = true)
             DetailRow(L.settings.gitHub.runsOn, runtimeName())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsActions {
                 account?.let {
                     OutlinedButton(onClick = { openUrl(context, it.htmlUrl) }) {
                         Text(L.settings.gitHub.openProfile, Modifier.searchableSetting(SettingsSection.GITLAB_ACCOUNT, L.settings.gitHub.openProfile))
@@ -531,8 +531,7 @@ private fun Repositories(state: GitLabManager.State, summary: @Composable () -> 
                         if (state.reposLoaded) L.settings.gitHub.repositoriesCount(state.repos.size) else L.settings.gitHub.repositories,
                         fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() }
                     )
-                    if (state.reposLoading) CircularProgressIndicator(Modifier.padding(8.dp).size(18.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
-                    else IconButton(onClick = GitLabManager::loadRepos) { Icon(Icons.Outlined.Refresh, L.settings.gitHub.reloadRepositories, Modifier.size(20.dp)) }
+                    RefreshIconButton(state.reposLoading, label = L.settings.gitHub.reloadRepositories, iconSize = 20.dp, onClick = GitLabManager::loadRepos)
                 }
                 state.reposError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 if (state.repos.isNotEmpty()) {

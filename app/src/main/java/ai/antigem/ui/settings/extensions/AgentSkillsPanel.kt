@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.components.RefreshIconButton
+import ai.antigem.ui.settings.components.SettingsActions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -260,7 +262,7 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsActions {
                     Button(
                         onClick = {
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
@@ -298,7 +300,6 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                             Text(L.settings.agentSkills.adding)
                         } else Text(if (count == 1) L.settings.agentSkills.add1Skill else L.settings.agentSkills.addCountSkills(count))
                     }
-                    Spacer(Modifier.width(8.dp))
                     TextButton(onClick = { found = null }, enabled = !installing) { Text(L.common.cancel) }
                 }
             }
@@ -325,10 +326,7 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                 if (dir.isNotBlank()) Text(dir, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { scope.launch { reload() } }, enabled = !loading) {
-                if (loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
-                else Icon(Icons.Outlined.Refresh, L.common.refresh)
-            }
+            RefreshIconButton(loading) { scope.launch { reload() } }
         }
         loadError?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
         val list = skills?.filter { filter == 0 || it.enabled == (filter == 1) }

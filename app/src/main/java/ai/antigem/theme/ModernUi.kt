@@ -37,6 +37,7 @@ internal object ModernUi {
             .apply()
     }
 
+    /** Enhanced menu expansion only. Basic menu transitions follow the system animation scale. */
     var menuMotion by mutableStateOf(false)
         private set
     val motionSupported get() = shadersAvailable()
@@ -51,14 +52,28 @@ internal object ModernUi {
         prefs.edit().putBoolean("menu_motion", value).apply()
     }
 
-    enum class Marker { MONO, COLOR, NAME, HIDDEN }
+    data class SessionDetails(
+        val icons: Boolean = false,
+        val colorIcons: Boolean = false,
+        val names: Boolean = false,
+        val projects: Boolean = false,
+        val times: Boolean = false
+    )
 
     private lateinit var prefs: SharedPreferences
     var effects by mutableStateOf(false)
         private set
-    var marker by mutableStateOf(Marker.HIDDEN)
+    var details by mutableStateOf(SessionDetails())
+        private set
+    var filterRow by mutableStateOf(false)
+        private set
+    var filterRowColors by mutableStateOf(false)
+        private set
+    var controlChips by mutableStateOf(false)
         private set
     var monochromeFilters by mutableStateOf(false)
+        private set
+    var monochromePicker by mutableStateOf(true)
         private set
     var compact by mutableStateOf(true)
         private set
@@ -86,8 +101,19 @@ internal object ModernUi {
         )
         menuMotion = prefs.getBoolean("menu_motion", Build.VERSION.SDK_INT >= 35 && !economical && motionSupported)
         val savedMarker = prefs.getString("chat_agent_marker", null)
-        marker = Marker.entries.firstOrNull { it.name == savedMarker } ?: Marker.HIDDEN
+        // Preserve the chosen identity, never infer a request for project names or timestamps.
+        details = SessionDetails(
+            icons = prefs.getBoolean("history_icons", savedMarker == "MONO" || savedMarker == "COLOR"),
+            colorIcons = prefs.getBoolean("history_color_icons", savedMarker == "COLOR"),
+            names = prefs.getBoolean("history_names", savedMarker == "NAME"),
+            projects = prefs.getBoolean("history_projects", false),
+            times = prefs.getBoolean("history_times", false)
+        )
+        filterRow = prefs.getBoolean("history_filter_row", false)
+        filterRowColors = prefs.getBoolean("history_filter_row_colors", false)
+        controlChips = prefs.getBoolean("chat_control_chips", false)
         monochromeFilters = prefs.getBoolean("chat_monochrome_filters", false)
+        monochromePicker = prefs.getBoolean("chat_monochrome_picker", true)
         compact = prefs.getBoolean("chat_compact_agents", true)
     }
 
@@ -113,17 +139,40 @@ internal object ModernUi {
         blurPercent = blurPercent,
         menuMotion = menuMotion,
         motionSupported = motionSupported,
+        basicMenuMotion = true,
         liquid = if (effects && available && liquidEnabled) liquid else null,
     )
 
-    fun chooseMarker(value: Marker) {
-        marker = value
-        prefs.edit().putString("chat_agent_marker", value.name).apply()
+    fun showDetails(value: SessionDetails) {
+        details = value
+        prefs.edit().putBoolean("history_icons", value.icons).putBoolean("history_color_icons", value.colorIcons)
+            .putBoolean("history_names", value.names)
+            .putBoolean("history_projects", value.projects).putBoolean("history_times", value.times).apply()
+    }
+
+    fun showFilterRow(value: Boolean) {
+        filterRow = value
+        prefs.edit().putBoolean("history_filter_row", value).apply()
+    }
+
+    fun useFilterRowColors(value: Boolean) {
+        filterRowColors = value
+        prefs.edit().putBoolean("history_filter_row_colors", value).apply()
+    }
+
+    fun showControlChips(value: Boolean) {
+        controlChips = value
+        prefs.edit().putBoolean("chat_control_chips", value).apply()
     }
 
     fun useMonochromeFilters(value: Boolean) {
         monochromeFilters = value
         prefs.edit().putBoolean("chat_monochrome_filters", value).apply()
+    }
+
+    fun useMonochromePicker(value: Boolean) {
+        monochromePicker = value
+        prefs.edit().putBoolean("chat_monochrome_picker", value).apply()
     }
 
     fun useCompactPicker(value: Boolean) {

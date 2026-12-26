@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.i18n.L
 import ai.antigem.data.clipboard.SafeClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -105,11 +106,11 @@ internal fun InstallationLog(
     var expanded by rememberSaveable(run) { mutableStateOf(false) }
     val scroll = key(run) { rememberScrollState() }
     var follow by rememberSaveable(run) { mutableStateOf(true) }
-    Row(Modifier.fillMaxWidth()) {
+    SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         TextButton(onClick = {
             localVisible = !visible
             setHidden?.invoke(visible)
-        }, modifier = Modifier.weight(1f)) {
+        }) {
             Text(if (visible) L.settings.setup.hideLog else L.settings.setup.viewLog)
         }
         if (visible) TextButton(onClick = { expanded = true }) { Text(L.common.expand) }
