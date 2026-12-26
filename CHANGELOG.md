@@ -7,9 +7,92 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
-## F2.0.9-beta.7 · 2026-12-15
+## F2.8.0 · 2026-12-26
 
-1. Message queue: while any agent is replying, follow-up messages now wait in a proper queue (Settings -> Agents -> Message queue). Edit, reorder, pause or delete them, choose the delay before the next one sends, and keep them (with attachments) after a restart - restored queues start paused for your review. Web Sync shows the same queued messages
+1. Imported upstream updates: global and per-agent environment variables (with optional encryption), terminal startup commands and shell choice, and quick agent controls with customizable sidebar details
+2. Agents can now be checked for updates automatically (every 30 days; installing still needs your tap). Turn it off in Settings > Updates
+3. New Always get beta updates switch under Settings > Updates
+4. Fixes: Jarvis mode is kept when Codex starts a new thread, the Codex plugin list no longer runs out of memory, Termux package installs no longer stall, and several settings and picker display issues
+
+## F2.7.1 · 2026-12-24
+
+1. Phone tools (MCPs) stay connected through network changes: your server keeps their address up, and a tool used while the phone is offline says so (update the bridge on your server once)
+2. Antigravity: messages send again (a merge fix had blocked every send)
+3. Claude Code: the usage limit pill now stays visible after a usage refresh, a new chat or a restart
+4. Debug APKs no longer include the server bridge; the bridge is downloaded from the release when you update it on your server
+5. Fixed Web Sync startup crash caused by missing @Serializable annotation on QueuedMessage (dropped during v3.0.0-alpha.2 merge)
+6. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
+7. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
+8. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
+9. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
+10. Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off
+11. Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired
+12. Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill
+13. Codex and Claude Code chats now show when their API is ready to use
+
+## F2.7.0 · 2026-12-23
+
+1. Antigravity: messages send again (a merge fix had blocked every send)
+2. Claude Code: the usage limit pill now stays visible after a usage refresh, a new chat or a restart
+3. Debug APKs no longer include the server bridge; the bridge is downloaded from the release when you update it on your server
+4. Fixed Web Sync startup crash caused by missing @Serializable annotation on QueuedMessage (dropped during v3.0.0-alpha.2 merge)
+5. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
+6. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
+7. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
+8. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
+9. Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off
+10. Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired
+11. Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill
+12. Codex and Claude Code chats now show when their API is ready to use
+
+## F2.6.0 · 2026-12-21
+
+1. Fixed Web Sync startup crash caused by missing @Serializable annotation on QueuedMessage (dropped during v3.0.0-alpha.2 merge)
+2. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
+3. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
+4. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
+5. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
+6. Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off
+7. Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired
+8. Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill
+9. Codex and Claude Code chats now show when their API is ready to use
+
+## F2.5.0 · 2026-12-20
+
+1. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
+2. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
+3. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
+4. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
+5. Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off
+6. Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired
+7. Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill
+8. Codex and Claude Code chats now show when their API is ready to use
+
+## F2.1.0 · 2026-12-20
+
+1. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
+2. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
+3. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
+4. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
+5. Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off
+6. Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired
+7. Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill
+8. Codex and Claude Code chats now show when their API is ready to use
+
+## F2.0.10 · 2026-12-19
+
+1. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
+2. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
+3. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
+4. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
+5. Terminal: preview and choose a custom font in Settings -> Terminal; the terminal also reads ~/.termux/font.ttf and ~/.termux/colors.properties when Use app theme is off
+6. Floating chat and pets: floating pets now recover after the app or phone restarts, agents can be started from the floating chat, and the virtual-screen preview got a draggable button. Note: the floating chat is now a floating window card - the older draggable/resizable overlay window has been retired
+7. Menus and dialogs follow your app language layout direction (not the phone's), fixed crashes in cloud previews and mini apps in some languages, fixed Teams overflow menus, and restyled the token-usage pill
+8. Codex and Claude Code chats now show when their API is ready to use
+
+## F2.0.9-beta.7 · 2026-12-16
+
+1. Removed the app message queue: messages sent while an agent is working now go straight to that agent (each agent's own queue applies; Stop still interrupts the current reply)
 2. Fixed out-of-memory crashes with long Antigravity chats, large images and the browser: chat memory now loads in streamed pages, images load as smaller previews in the background, and previews are freed when a reply finishes
 3. Teams: direct-message chats now show your first message and a working indicator immediately (no more flashes of the previous chat), use the agent and model you pick in New Chat, and members can look up older decisions and exact messages - including earlier DMs and their own work history. Group/team chat got a redesigned picker and more room to type
 4. OpenCode: models now load on their own even when OpenCode is not the selected agent, model switching is synced with the backend and blocked while it is replying, and connected provider accounts can be named or renamed in Custom providers
@@ -40,8 +123,6 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 18. Terminal: fixed crashes on 16 KB page-size Android devices and emulators with 16 KB-aligned Termux native libraries
 19. Fixed crashes when Android restores screens after the app is killed in the background
 20. Added a Support / Donate page in Settings, and removed TelemetryDeck analytics from the app
-
-## 2.0.9-beta.7 (beta) · 2026-12-15
 
 ## 3.0.0-alpha.2 (alpha) · 2026-12-17
 
@@ -94,20 +175,31 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 38. Fixed an error when the connection to the agent bridge closed while a request was finishing
 39. Security hardening: prevented git argument injection and diff path traversal in the bridge, added size limits and staged extraction for archive installs and conversation restores, and updated the bridge and netcap Go toolchain to 1.26.12
 
-## 2.0.9-beta.7 (beta) · 2026-12-17
+## 2.0.9-beta.7 (beta) · 2026-12-26
 
-1. Fixed crashes that could happen when AntiGem ran out of memory while loading long Antigravity chats, displaying large images or using the browser
-2. Chats now load smaller image previews in the background so scrolling stays responsive. Antigravity shows previews of long notices and task results and frees memory when a reply finishes
-3. Your first message and a working indicator now appear while a Teams DM opens. Fixed missing prompts in OpenCode and brief flashes of the previous conversation when starting a new chat
-4. Queue follow-up messages while any agent is replying. Edit, reorder or remove messages, pause the queue, or send each one manually
-5. In Settings → Agents → Message queue, choose how long to wait before sending the next message and whether to keep queued messages and attachments after a restart. Restored queues start paused for review
-6. Teams members can now look up older decisions and exact messages in chats they have access to, including earlier DMs after a fresh start. They can also check their own work history and read the messages around a match
-7. One-to-one Teams chats now use the agent and model you choose in New Chat. Group chats and tasks keep each member's configured agent and model
-8. Group chats have more space around the text you type. Picking an @mention now places the cursor after the name and a space
-9. You can name an OpenCode provider account when connecting it or rename it later in OpenCode settings under Custom providers
-10. Preview and choose a custom font in Settings → Terminal. The terminal also reads ~/.termux/font.ttf and uses ~/.termux/colors.properties when Use app theme is off
-11. Agent Memory now skips unchanged history and saves only new exchanges. Fixed duplicate saves and cases where an older copy could overwrite newer messages
-12. Menus and dialogs now follow the layout direction of your chosen app language even when your phone uses a different direction. Fixed crashes in cloud previews and mini apps in some languages
+1. Removed the app message queue: follow-up messages now go straight to the agent while it is working
+2. Fixed crashes that could happen when AntiGem ran out of memory while loading long Antigravity chats, displaying large images or using the browser
+3. Chats now load smaller image previews in the background so scrolling stays responsive. Antigravity shows previews of long notices and task results and frees memory when a reply finishes
+4. Your first message and a working indicator now appear while a Teams DM opens. Fixed missing prompts in OpenCode and brief flashes of the previous conversation when starting a new chat
+5. Teams members can now look up older decisions and exact messages in chats they have access to, including earlier DMs after a fresh start. They can also check their own work history and read the messages around a match
+6. One-to-one Teams chats now use the agent and model you choose in New Chat. Group chats and tasks keep each member's configured agent and model
+7. Group chats have more space around the text you type. Picking an @mention now places the cursor after the name and a space
+8. You can name an OpenCode provider account when connecting it or rename it later in OpenCode settings under Custom providers
+9. Preview and choose a custom font in Settings → Terminal. The terminal also reads ~/.termux/font.ttf and uses ~/.termux/colors.properties when Use app theme is off
+10. Agent Memory now skips unchanged history and saves only new exchanges. Fixed duplicate saves and cases where an older copy could overwrite newer messages
+11. Menus and dialogs now follow the layout direction of your chosen app language even when your phone uses a different direction. Fixed crashes in cloud previews and mini apps in some languages
+
+## 2.0.9-beta.6 (beta) · 2026-12-13
+
+1. Redesigned group and team chats. They now appear alongside other conversations in the sidebar, and the sidebar and New Chat offer shortcuts to start a group, message a member, or open Teams Hub
+2. Changing a team member's model or provider now takes effect on their next reply in an existing chat. Teams overflow menus now open next to their buttons
+3. Added a draggable button that opens the live Virtual screen preview while the display is running. Minimize the preview to return to the button
+4. The floating pet now comes back after Android closes AntiGem or you swipe the app out of Recents. With Always enabled, it also returns after a reboot. Choosing Exit hides it until you reopen AntiGem
+5. Fixed a startup crash and an issue that prevented agents from starting when you opened AntiGem through a floating chat
+6. Codex and Claude Code now show when a custom API is configured. If your selected model requires sign-in, New Chat offers configured API models and keeps your draft. Codex also shows when you're using an OpenAI API key and offers Switch to ChatGPT in Account & CLI
+7. OpenCode now loads its models automatically, including when you use another agent by default. Model and provider switches take effect before the next message, including after a rate-limit error
+8. You can open the model picker and check usage during a reply, then switch models once the reply finishes or you stop it. Fixed idle chats showing a reply in progress after switching conversations in OpenCode, Codex, or DeepSeek Harness
+9. The token usage pill now has a borderless look and softer colors for input, output, cache hits, cost, and model name
 
 ## 2.0.9-beta.5 (beta) · 2026-12-13
 
@@ -153,7 +245,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 1. Jump-to-bottom button (↓) in chats: now sits on the bottom-right by default with a translucent look, gently fades after 1s while you read, brightens again as soon as you scroll, and stays at full contrast with TalkBack on
 2. Customize the jump-to-bottom button in Settings → Appearance → Jump to Bottom Button: set Left, Center or Right, edge distance, height above the input box, background opacity, idle opacity and fade delay with a live preview
 
-## 2.0.8 · 2026-12-13
+## 2.0.8 · 2026-12-14
 
 1. New way of loading chats, made so long chats open fast and can't crash the app by running out of memory: a chat now opens on its newest messages and loads older ones as you scroll up, for every agent (Antigravity, Claude Code, Codex, OpenCode and DeepSeek Harness). Chats you opened recently show at once while they load, and once you are back at the end of a chat its older part is let go again
 2. Big tool outputs in a chat come in shortened, and the full text loads when you open the tool's card. Opening a chat no longer flashes or jumps up and down while it loads
