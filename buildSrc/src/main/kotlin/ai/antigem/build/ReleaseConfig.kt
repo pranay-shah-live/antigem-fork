@@ -70,7 +70,7 @@ private fun activeRelease(file: File): Release {
     }
     val active = releases.maxBy { it.code }
     if (active != stable) {
-        fun base(r: Release) = r.name.removePrefix("F").substringBefore('-').split('.').map { it.toBigInteger() }
+        fun base(r: Release) = r.name.removePrefix("F").removePrefix("L").substringBefore('-').split('.').map { it.toBigInteger() }
         val comparison = base(active).zip(base(stable)).firstOrNull { (a, b) -> a != b }
         if (comparison == null || comparison.first < comparison.second) {
             versionJsonError("${active.name} has the highest version_code, so its base version must be later than ${stable.name}")
@@ -99,7 +99,7 @@ private fun readRelease(json: Map<*, *>, channel: String): Release {
 
     val name = json["version_name"]
     val suffix = if (stable) "" else """-$channel\.[1-9]\d*"""
-    val pattern = Regex("""F?\d+\.\d+\.\d+$suffix""")
+    val pattern = Regex("""[FL]?\d+\.\d+\.\d+$suffix""")
     if (name !is String || !pattern.matches(name)) versionJsonError(
         if (name == null) "\"version_name\" is missing$where"
         else "\"version_name\"$where must look like ${if (stable) "3.0.0" else "3.0.0-$channel.1"}, not ${shown(name)}")

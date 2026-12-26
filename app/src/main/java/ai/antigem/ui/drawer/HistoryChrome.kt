@@ -119,9 +119,6 @@ internal fun HistoryHeader(state: LazyListState, onNewChat: () -> Unit) {
 internal fun HistoryShortcuts(onAccounts: (() -> Unit)?, pcButton: (@Composable () -> Unit)?) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().squircleSurface(color = historyCardColor(), cornerRadius = 16.dp)) {
-        HistoryShortcut(MiuixIcons.Symbol.GridView, L.drawer.chatHistoryDrawer.miniApps) {
-            context.startActivity(Intent(context, ai.antigem.ui.miniapps.MiniAppsActivity::class.java))
-        }
         if (onAccounts != null) {
             ShortcutDivider()
             HistoryShortcut(MiuixIcons.Symbol.Contacts, L.agents.accountsUi.accounts, onClick = onAccounts)

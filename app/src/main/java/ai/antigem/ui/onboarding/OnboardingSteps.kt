@@ -5,13 +5,11 @@ import ai.antigem.data.updater.AppUpdateInfo
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.i18n.L
 import ai.antigem.i18n.LanguageManager
-import ai.antigem.i18n.LanguageRepo
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.agents.AgentMark
 import ai.antigem.ui.agents.AgentSelector
 import ai.antigem.ui.components.AppPermissionsCard
-import ai.antigem.ui.components.GemmyPreview
 import ai.antigem.ui.components.chatGlass
 import ai.antigem.ui.components.label
 import ai.antigem.ui.components.rememberAppPermissionsState
@@ -97,18 +95,9 @@ internal fun WelcomeStep(updateInfo: AppUpdateInfo?, onOpenUpdate: () -> Unit, o
     val current = LanguageManager.languages.firstOrNull { it.id == LanguageManager.currentId }
     val currentLabel = current?.let { it.nativeName.ifBlank { it.name } } ?: "English"
 
-    // the phone speaks another language: is the app translated into it? (only then is the list fetched)
-    val phoneLanguage = remember { java.util.Locale.getDefault().language.lowercase() }
-    LaunchedEffect(phoneLanguage) {
-        if (phoneLanguage.isNotEmpty() && phoneLanguage != LanguageManager.ENGLISH) LanguageRepo.refresh(maxAgeMs = 10 * 60_000L)
-    }
-    val suggestion = if (phoneLanguage.isEmpty() || phoneLanguage == LanguageManager.ENGLISH || LanguageManager.currentId != LanguageManager.ENGLISH) null
-    else LanguageRepo.packs.filter { it.code.substringBefore('-').substringBefore('_').lowercase() == phoneLanguage }.maxByOrNull { it.percent }
-    var switching by remember { mutableStateOf(false) }
-
     SetupBody(
         centerContent = true,
-        top = { page -> WelcomeLanguageButton(page, currentLabel, onOpenLanguage) },
+        top = { },
         bottom = {
             SetupPrimaryButton(L.settings.fullScreenLocalToolsInstaller.getStarted, onNext, icon = Icons.AutoMirrored.Filled.ArrowForward)
         }
@@ -145,27 +134,6 @@ internal fun WelcomeStep(updateInfo: AppUpdateInfo?, onOpenUpdate: () -> Unit, o
             FeatureRow(Icons.Outlined.Terminal, L.onboarding.steps.featureLinuxTitle, L.onboarding.steps.featureLinuxText)
             Spacer(Modifier.height(14.dp))
             FeatureRow(Icons.Outlined.Tune, L.onboarding.steps.featureChoiceTitle, L.onboarding.steps.featureChoiceText)
-        }
-        AnimatedVisibility(visible = suggestion != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            val pack = suggestion
-            if (pack != null) {
-                SetupCard(Modifier.padding(top = 12.dp), tint = MaterialTheme.colorScheme.primary) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RowIcon(Icons.Outlined.Translate)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(L.onboarding.steps.languageSuggest(pack.label), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onBackground)
-                            Text(L.onboarding.steps.languageSuggestPercent(pack.percent), fontSize = 12.sp, color = AppColors.textSecondary)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        if (switching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else SetupTextButton(L.onboarding.steps.useLanguage, {
-                            switching = true
-                            scope.launch { useLanguagePack(pack); switching = false }
-                        }, Modifier)
-                    }
-                }
-            }
         }
         if (updateInfo != null) {
             SetupCard(Modifier.padding(top = 12.dp).staggerIn(3), tint = AppColors.info) {
@@ -302,9 +270,7 @@ internal fun LookStep(
                 checked = gemmy,
                 onChange = onGemmy,
                 leading = {
-                    Box(Modifier.size(56.dp).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-                        GemmyPreview(zoom = 0.85f, modifier = Modifier.alpha(if (gemmy) 1f else 0.4f))
-                    }
+                    RowIcon(Icons.Outlined.SmartToy)
                 }
             )
             HorizontalDivider(Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))

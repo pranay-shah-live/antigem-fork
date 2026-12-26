@@ -58,8 +58,7 @@ private data class IndexInputs(
     val access: SettingsAvailability,
     val servers: List<String>,
     val chroot: Boolean,
-    val termux: Boolean,
-    val packs: List<ai.antigem.ui.components.pet.pack.PackInfo>
+    val termux: Boolean
 )
 
 internal data class IndexLoad(val index: SettingsSearchIndex? = null, val failed: Boolean = false)
@@ -82,21 +81,18 @@ internal fun rememberSettingsIndex(
     val version = LanguageManager.version
     val languages = LanguageManager.languages
     val servers = if (access.allows(SettingsSection.MCP)) names() else emptyList()
-    val packs by ai.antigem.ui.components.pet.pack.PetPacks.packs.collectAsState()
-    val path by ai.antigem.data.local.chroot.ChrootManager.activePath.collectAsState()
     // Keep one published index for this open search. Input changes restart only the
     // producer so typing can still use the last successful index during a refresh.
-    return produceState(IndexLoad(), language, version, languages, access, servers, path, packs, retry) {
+    return produceState(IndexLoad(), language, version, languages, access, servers, retry) {
         if (value.failed) value = IndexLoad()
         try {
             val input = withContext(Dispatchers.IO) {
                 val installed = languages.ifEmpty { LanguageManager.refreshList() }
-                val chroot = !access.remote && ai.antigem.data.local.chroot.ChrootManager.isActiveNow()
-                IndexInputs(language, version, installed, access, servers, chroot,
-                    ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(app), packs)
+                IndexInputs(language, version, installed, access, servers, false,
+                    ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(app))
             }
             val index = cache?.takeIf { it.first == input }?.second ?: withContext(Dispatchers.Default) {
-                val data = SettingsSearchData.dynamic(servers, input.languages, input.packs)
+                val data = SettingsSearchData.dynamic(servers, input.languages)
                 SettingsSearchData.build({ section ->
                     access.allows(section) && when (section) {
                         SettingsSection.AGY_PROVIDER -> false // Hidden in AgentDirectory, including all search rows.

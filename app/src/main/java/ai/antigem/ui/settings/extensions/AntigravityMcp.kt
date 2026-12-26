@@ -121,11 +121,6 @@ internal fun AntigravityMcp(
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.stitch),
                     L.common.stitch, L.settings.dialog.googleStitchUiDesignApiKey, Icons.Outlined.Palette,
                     McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),
-                // REA runs in the terminal's proot-distro Ubuntu; the tile picks its tool groups
-                McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.settings.extensions.rea),
-                    L.settings.extensions.rea, L.settings.dialog.reverseEngineeringApkNative, Icons.Outlined.BugReport, null,
-                    onClick = { showReaDialog = true },
-                    added = mcpServers.any { it.spec?.serverUrl.isNullOrBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.spec?.command) }),
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.codex.mcp.customServer)
                     .searchTarget(SettingsSection.MCP, L.settings.environment.pick)
                     .searchTarget(SettingsSection.MCP, L.settings.environment.bearer)
@@ -206,26 +201,7 @@ internal fun AntigravityMcp(
         )
     }
 
-    // REA preset (the same in every agent's MCP settings): a stdio server running the rea-mcp launcher
-    if (showReaDialog && !isLoading) {
-        val reaServers = mcpServers.mapNotNull { srv ->
-            srv.spec?.takeIf { it.serverUrl.isBlank() && ai.antigem.data.rea.ReaManager.isReaCommand(it.command) }?.let { srv.name to it }
-        }.toMap()
-        ReaServerDialog(
-            agent = L.common.antigravity,
-            existing = reaServers.mapValues { it.value.env },
-            takenNames = mcpServers.map { it.name }.toSet(),
-            canReplace = true,
-            onDismiss = { showReaDialog = false },
-            onSave = { name, env ->
-                val base = reaServers[name] ?: McpServerSpec(serverName = name)
-                onSaveServer(base.copy(serverName = name, command = ai.antigem.data.rea.ReaManager.LAUNCHER, args = emptyList(), env = env), null)
-                showReaDialog = false
-            },
-            onOpenRea = onOpenRea,
-            onOpenGroups = onOpenReaGroups
-        )
-    }
+
 
     if (choosePlugin) WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { plugin ->
         serverToEdit = antigravityPluginMcpSpec(plugin.id, mcpServers, deviceId)

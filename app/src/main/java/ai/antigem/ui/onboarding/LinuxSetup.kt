@@ -240,13 +240,7 @@ internal fun LinuxSetupStep(
     }
 
     if (showChrootSetup) {
-        ai.antigem.ui.settings.chroot.ChrootSetupDialog(
-            onDismiss = { showChrootSetup = false },
-            onDone = {
-                showChrootSetup = false
-                readyAs = FirstSetup.Linux.CHROOT
-            }
-        )
+        showChrootSetup = false
     }
 
     val state = installerState

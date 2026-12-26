@@ -23,11 +23,10 @@ android {
         targetSdk = 27
         versionCode = 2
         versionName = "0.8.1"
-        buildConfigField("String", "TERMUX_PACKAGE_NAME", "\"antigem.ai\"")
+        buildConfigField("String", "TERMUX_PACKAGE_NAME", "\"antigem.lt\"")
     }
     buildTypes.configureEach {
-        val hostId = releaseConfig.appId(name)
-        buildConfigField("String", "TERMUX_PACKAGE_NAME", "\"$hostId\"")
+        buildConfigField("String", "TERMUX_PACKAGE_NAME", "\"antigem.lt\"")
     }
     buildFeatures {
         buildConfig = true

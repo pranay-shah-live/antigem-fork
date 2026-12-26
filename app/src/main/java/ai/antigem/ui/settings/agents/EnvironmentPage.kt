@@ -2,7 +2,6 @@ package ai.antigem.ui.settings.agents
 
 import ai.antigem.data.local.LaunchEnvironment
 import ai.antigem.data.local.LaunchEnvironment.Entry
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.LocalChatOverlays
 import ai.antigem.ui.settings.SettingsSection
@@ -42,7 +41,7 @@ internal fun environmentScopes() = listOf(LaunchEnvironment.GLOBAL to L.settings
 
 @Composable
 internal fun EnvironmentRestartNotice(mcp: Boolean = false) {
-    val chroot = remember { ChrootManager.isActiveNow() }
+    val chroot = false
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(if (mcp) L.settings.environment.restartMcp else L.settings.environment.restart,
             style = MaterialTheme.typography.bodyMedium)

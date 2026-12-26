@@ -300,8 +300,7 @@ class AgyMcpManager(
                             val envMap = spec.env.toMutableMap()
                             // Ensure Termux stdio binaries (npx, python3, etc.) have proper loader and PATH on Android.
                             // A server runs the MCP on its own Linux: those Termux paths would break it there.
-                            // the Ubuntu chroot is a plain Linux too: no Termux loader or paths there
-                            if (!AuthPreferences.currentRemoteMode && !ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
+                            if (!AuthPreferences.currentRemoteMode) {
                                 val files = LocalEnvironmentManager.termuxFilesDir(appContext).path
                                 envMap.putIfAbsent("LD_PRELOAD", "$files/usr/lib/libtermux-exec.so")
                                 envMap.putIfAbsent("PATH", "$files/home/.local/bin:$files/usr/bin:/system/bin")

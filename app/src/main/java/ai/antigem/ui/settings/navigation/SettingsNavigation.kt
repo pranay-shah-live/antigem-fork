@@ -11,7 +11,7 @@ import androidx.compose.runtime.*
 
 internal data class SettingsVisit(val id: Long, val route: SettingsRoute, val editor: Long = id)
 internal val SettingsSection.serverEditor get() = this == SettingsSection.SERVERS ||
-    (parent == SettingsSection.SERVERS && this != SettingsSection.UBUNTU_CHROOT)
+    parent == SettingsSection.SERVERS
 
 /** The first page is the entry boundary, even when opened directly at an agent subpage.
  * A result marks one edge in this history. Links below it may cross section hierarchies. */
@@ -160,9 +160,7 @@ internal class SettingsNavigation(
 
     fun openResult(route: SettingsRoute?, onOpened: () -> Unit) {
         if (!searchOpen || route == null || !allowed(route.section)) return unavailable()
-        val caller = current
-        val target = if (caller is SettingsRoute.Ubuntu && route is SettingsRoute.Ubuntu && caller.path != null)
-            route.copy(path = caller.path) else route
+        val target = route
         navigate(target) {
             val page = SettingsVisit(next++, target)
             pages.add(page)

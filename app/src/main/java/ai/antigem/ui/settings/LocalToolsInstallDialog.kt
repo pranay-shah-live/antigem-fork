@@ -10,10 +10,10 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.rememberFilePickerLauncher
-import ai.antigem.ui.settings.chroot.ChrootRadioRow
-import ai.antigem.ui.settings.chroot.ChrootSetupDialog
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -32,6 +32,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
+
+@Composable
+private fun ChrootRadioRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
 /** Manager-owned installation. The view only keeps a choice, picker and disclosures. */
 @Composable
@@ -93,15 +117,7 @@ fun LocalToolsInstallDialog(
         return
     }
     if (ubuntu) {
-        ChrootSetupDialog(onDismiss = { ubuntu = false }, activate = !fromSettings) {
-            ubuntu = false
-            if (!fromSettings) ai.antigem.data.local.chroot.ChrootManager.scope.launch {
-                ai.antigem.data.local.LocalServerManager.stopServerCompletely()
-                ai.antigem.data.local.LocalTerminalManager.closeAll()
-                ai.antigem.data.local.LocalServerManager.startServer(context, forceRestart = true)
-            }
-            onDismiss()
-        }
+        ubuntu = false
         return
     }
     if (clean) {
@@ -109,7 +125,7 @@ fun LocalToolsInstallDialog(
             cancel = { clean = false }, remove = {
                 clean = false
                 Environment.launchReset(context.applicationContext) {
-                    ai.antigem.data.local.chroot.ChrootManager.scope.launch { authPreferences.setLocalToolsInstalled(false) }
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { authPreferences.setLocalToolsInstalled(false) }
                 }
                 onDismiss()
             })
@@ -132,7 +148,7 @@ fun LocalToolsInstallDialog(
                             ChrootRadioRow(L.onboarding.packages.official,
                                 L.onboarding.packages.download(Environment.BOOTSTRAP_SIZE_LABEL), source == 0, !unsupported) { source = 0 }
                             ChrootRadioRow(L.settings.localToolsInstall.localZipArchive,
-                                L.settings.localToolsInstall.pickAnExistingBootstrapZipFile, source == 2) { source = 2 }
+                                L.settings.localToolsInstall.pickAnExistingBootstrapZipFile, source == 2, true) { source = 2 }
                         }
                         if (source == 2) TextButton(onClick = { picker.launch("*/*") }) {
                             Text(if (archive == null) L.settings.localToolsInstall.browseSelectZipFile else L.settings.localToolsInstall.changeSelectedZip)

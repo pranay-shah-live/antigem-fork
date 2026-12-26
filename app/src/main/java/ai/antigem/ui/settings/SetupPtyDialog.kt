@@ -16,48 +16,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalPtySession
-import ai.antigem.data.rea.ReaManager
 import ai.antigem.ui.components.LocalTerminalContent
 import ai.antigem.i18n.L
 
 // The terminal emulator can own only one view at a time, including across Settings windows.
 private var terminalOwner by mutableStateOf<Any?>(null)
-
-/**
- * Settings → REA: the setup terminal ([ReaManager.terminal]) over the page, full screen, with what runs (or how it
- * ended) above it. It is the app's own terminal, so the user can type in it, e.g. to fix what made a step fail.
- * Closing it only hides it: the install goes on, and the page's "Show terminal" brings it back.
- */
-@Composable
-fun ReaTerminalDialog(session: LocalPtySession, state: ReaManager.State, onDismiss: () -> Unit) {
-    var valid by remember(session) { mutableStateOf(true) }
-    LaunchedEffect(session) {
-        while (true) {
-            if (!ai.antigem.data.rea.ReaSetupTerminal.matchesRuntime(session)) {
-                valid = false
-                onDismiss()
-                break
-            }
-            kotlinx.coroutines.delay(500)
-        }
-    }
-    if (!valid) return
-    SetupPtyDialog(
-        session = session,
-        title = if (state.chroot) L.settings.setup.rootTerminal else L.settings.setup.phoneTerminal,
-        status = when {
-            state.stopping -> L.settings.setup.stopping
-            state.busy -> state.progress ?: L.common.starting
-            else -> state.message ?: L.settings.reaTerminal.nothingIsRunningYouCan
-        },
-        error = state.isError,
-        onDismiss = onDismiss
-    ) {
-        if (state.busy) TextButton(enabled = !state.stopping, onClick = ReaManager::stop) {
-            Text(L.common.stop, color = MaterialTheme.colorScheme.error)
-        }
-    }
-}
 
 /** One attachment for the lifetime of a visible setup terminal. Hiding it never stops the shell. */
 @Composable

@@ -181,8 +181,8 @@ class LocalPtySession(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
         )
-        val isChroot = !forceTermux && !isSsh && (rawShellArgs != null || ai.antigem.data.local.chroot.ChrootManager.isActive(context))
-        if (isSsh || preparedForChroot != isChroot) prepareRuntime(context, termux = !isSsh && !isChroot)
+        val isChroot = false
+        if (isSsh || preparedForChroot != isChroot) prepareRuntime(context, termux = !isSsh)
         if (isSsh) {
             val safeCwd = context.filesDir.absolutePath
             val dummyBinary = when {
@@ -215,10 +215,7 @@ class LocalPtySession(
                 // a folder inside the chroot (from the bridge: /home/<user>/…); the Termux home is the default, not a chroot path
                 val chrootCwd = workingDirectory.takeIf { it.startsWith("/") && !it.startsWith(termuxHome) && !it.startsWith(context.filesDir.absolutePath) }
                 val cwd = context.filesDir.absolutePath
-                val shellArgs = rawShellArgs ?: ai.antigem.data.local.chroot.ChrootManager.terminalArgs(
-                    context, chrootCwd, initialCommand, execShellAfterCommand, useGlobals = useGlobals,
-                    preferredShell = if (forceShell == "bash") TerminalShell.BASH else preferredShell
-                )
+                val shellArgs = rawShellArgs ?: arrayOf("-c", "exit 0")
                 val envList = arrayOf(
                     // the app's PATH: where this phone's su is (/system/bin, /system/xbin, the root manager's folder)
                     "PATH=${System.getenv("PATH") ?: "/system/bin:/system/xbin"}",
@@ -1412,8 +1409,7 @@ object LocalTerminalManager {
             else -> usesSsh(prefs)
         }
         if (!ssh) {
-            val chroot = ai.antigem.data.local.chroot.ChrootManager
-            return Destination(false, "", 0, "", "", if (chroot.isActiveNow()) chroot.activePath.value else null,
+            return Destination(false, "", 0, "", "", null,
                 shell = prefs.terminalShellSync(remote = false))
         }
         return Destination(true, prefs.termuxSshHost.first(), prefs.termuxSshPort.first(),

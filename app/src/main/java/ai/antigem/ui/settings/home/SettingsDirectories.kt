@@ -61,7 +61,7 @@ internal fun SettingsDirectory(
         CHAT_NAVIGATION -> listOf(
             L.settings.personal.messages to listOf(
                 link(MESSAGE_DETAILS, SettingsHomeIcons.Info), link(AGENT_STEPS, SettingsHomeIcons.Order),
-                link(CHAT_LINKS, SettingsHomeIcons.Link), link(STEM_RENDERING, SettingsHomeIcons.Math),
+                link(CHAT_LINKS, SettingsHomeIcons.Link),
                 link(READ_ALOUD, SettingsHomeIcons.Voice)
             ),
             L.settings.personal.layout to listOf(
@@ -83,13 +83,12 @@ internal fun SettingsDirectory(
             L.settings.home.shared to listOf(
                 link(GLOBAL_CONTEXT, Icons.Outlined.Subject), link(ENVIRONMENT, Icons.Outlined.DataObject),
                 link(AGENT_MEMORY, Icons.Outlined.History),
-                link(EGM, Icons.Outlined.Groups),
                 link(NOTIFICATIONS, SettingsHomeIcons.Alerts)
             )
         )
         CONNECTIONS -> listOf(null to listOf(
             link(SERVERS, Icons.Outlined.Dns), link(CONNECT_PC, Icons.Outlined.Computer),
-            link(GITHUB, Icons.Outlined.AccountTree), link(WEB_SYNC, Icons.Outlined.Devices),
+            link(GITHUB, Icons.Outlined.AccountTree),
             link(GITLAB, Icons.Outlined.AccountTree)
         ), null to listOf(link(ADB_CONNECT, Icons.Outlined.PhonelinkSetup),
             link(TERMINAL_CONNECTION, Icons.Outlined.Terminal)
@@ -97,11 +96,9 @@ internal fun SettingsDirectory(
         DEVICE_TOOLS -> listOf(
             L.settings.setup.usePhone to listOf(link(ADB_CONNECT, Icons.Outlined.PhonelinkSetup),
                 link(ANDROID_AUTOMATION, Icons.Outlined.TouchApp)),
-            L.settings.setup.development to buildList {
-                add(link(REA, Icons.Outlined.BugReport))
-                if (access.allows(ANDROID_DEV)) add(link(ANDROID_DEV, Icons.Outlined.Android))
-                add(link(NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck))
-            }
+            L.settings.setup.development to listOf(
+                link(NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck)
+            )
         )
         EXTENSIONS -> listOf(null to listOf(
             link(SLASH_COMMANDS, SettingsHomeIcons.Slash),
@@ -147,9 +144,9 @@ internal fun DirectoryLinks(vararg destinations: Pair<SettingsSection, ImageVect
 }
 
 private val SettingsSection.accentIndex: Int get() = when (this) {
-    PROJECT_CHECKPOINTS, TERMINAL_CONNECTION, TERMINAL_GESTURES, ANDROID_AUTOMATION, TEXT_SIZE, PILL_PAGES, TEAMS, TEAMS_HISTORY, JARVIS_SETUP, JARVIS_SEND, JARVIS_CONTEXT, PET_ADD, PET_POWER -> 1
-    FILE_PICKER, TERMINAL_SESSIONS, TERMINAL_KEYS, REA, TEAMS_NOTIFICATIONS, JARVIS_WAKE, JARVIS_APPROVALS, JARVIS_FOLLOW_UP, JARVIS_ANNOUNCEMENTS, NOTIFICATIONS, AGENT_STEPS, PILL_POSITION, MY_PETS -> 2
-    DATA_PROTECTION, TERMINAL_LINUX, TERMUX_SUPPORT, ANDROID_DEV, CHAT_SIDEBAR, PET_STORE, SLASH_COMMANDS, CHAT_LINKS, GITLAB -> 3
-    TERMINAL_TEXT, X11_DESKTOP, NETWORK_INTERCEPTOR, CUSTOM_FONTS, STEM_RENDERING, PILL_OVERVIEW, PET_OUTSIDE, JARVIS_TASKS, JARVIS_VOICE, TEAMS_KNOWLEDGE, JARVIS_SHORTCUTS, JARVIS_PERSONALITY, JARVIS_AVATAR -> 4
+    PROJECT_CHECKPOINTS, TERMINAL_CONNECTION, TERMINAL_GESTURES, ANDROID_AUTOMATION, TEXT_SIZE, PILL_PAGES, TEAMS, TEAMS_HISTORY, JARVIS_SETUP, JARVIS_SEND, JARVIS_CONTEXT -> 1
+    FILE_PICKER, TERMINAL_SESSIONS, TERMINAL_KEYS, TEAMS_NOTIFICATIONS, JARVIS_WAKE, JARVIS_APPROVALS, JARVIS_FOLLOW_UP, JARVIS_ANNOUNCEMENTS, NOTIFICATIONS, AGENT_STEPS, PILL_POSITION -> 2
+    DATA_PROTECTION, TERMINAL_LINUX, TERMUX_SUPPORT, CHAT_SIDEBAR, SLASH_COMMANDS, CHAT_LINKS, GITLAB -> 3
+    TERMINAL_TEXT, NETWORK_INTERCEPTOR, CUSTOM_FONTS, PILL_OVERVIEW, JARVIS_TASKS, JARVIS_VOICE, TEAMS_KNOWLEDGE, JARVIS_SHORTCUTS, JARVIS_PERSONALITY, JARVIS_AVATAR -> 4
     else -> 0
 }

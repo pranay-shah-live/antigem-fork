@@ -554,7 +554,6 @@ object PcConnect {
     /** Label of the way back: the server set in Where agents run, or this phone's own runtime (Termux or Ubuntu chroot). */
     fun ownModeLabel(): String = when {
         AuthPreferences.storedRemoteMode -> L.pc.connect.useMyServer
-        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> L.pc.connect.useThisPhoneUbuntuChroot
         appContext?.let { ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(it) } == true -> L.pc.connect.useThisPhoneAntigem
         else -> L.pc.connect.useThisPhone
     }

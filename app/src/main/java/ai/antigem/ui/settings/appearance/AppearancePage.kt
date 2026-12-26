@@ -17,8 +17,7 @@ internal fun AppearancePage(open: (SettingsSection) -> Unit) {
                 SettingsRowItem(Font, violet, CUSTOM_FONTS.title) { open(CUSTOM_FONTS) },
                 SettingsRowItem(Wallpaper, amber, CHAT_WALLPAPER.title) { open(CHAT_WALLPAPER) },
                 SettingsRowItem(Glass, blue, GLASS_MOTION.title) { open(GLASS_MOTION) }
-            ),
-            listOf(SettingsRowItem(Paw, amber, PETS.title) { open(PETS) })
+            )
         ))
     }
 }

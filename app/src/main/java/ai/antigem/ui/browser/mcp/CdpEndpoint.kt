@@ -1,6 +1,5 @@
 package ai.antigem.ui.browser.mcp
 
-import ai.antigem.data.rea.ReaWebBridge
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +54,6 @@ object CdpEndpoint {
         val app = context.applicationContext
         thread(name = "cdp-endpoint-restore", isDaemon = true) {
             load(app)
-            if (_state.value.enabled && !ReaWebBridge.isHeldBy(HOLDER)) ReaWebBridge.open(app, HOLDER)
         }
     }
 
@@ -65,9 +63,6 @@ object CdpEndpoint {
         load(app)
         prefs(app).edit().putBoolean(KEY_ON, on).apply()
         _state.update { it.copy(enabled = on) }
-        thread(name = "cdp-endpoint-switch", isDaemon = true) {
-            if (on) ReaWebBridge.open(app, HOLDER) else ReaWebBridge.close(HOLDER)
-        }
     }
 
     /** A new token: clients that used the old one are disconnected and must copy the endpoint again. */
@@ -77,7 +72,6 @@ object CdpEndpoint {
         val token = newTokenValue()
         prefs(app).edit().putString(KEY_TOKEN, token).apply()
         _state.update { it.copy(token = token) }
-        thread(name = "cdp-endpoint-token", isDaemon = true) { ReaWebBridge.closeTokenClients() }
     }
 
     /** Whether a client's token is the current one (constant-time compare); never true while the endpoint is off. */

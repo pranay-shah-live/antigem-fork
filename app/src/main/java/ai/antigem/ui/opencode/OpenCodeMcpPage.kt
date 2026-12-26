@@ -186,30 +186,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
             .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.headerName, page = "MCP"),
             L.opencode.mcp.customServer, L.opencode.mcp.anyRemoteHttpOrLocalCommand, Icons.Outlined.Add, McpDraft())
     ).filterNotNull()
-    // REA servers: local servers running the rea-mcp launcher (name → env)
-    val reaServers = servers.mapNotNull { srv ->
-        val c = srv.config ?: return@mapNotNull null
-        val command = c.a("command")?.firstOrNull()?.let { (it as? JsonPrimitive)?.content }
-        if (c.str("type") != "local" || !ai.antigem.data.rea.ReaManager.isReaCommand(command)) return@mapNotNull null
-        srv.name to c.o("environment")?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
-    }.toMap()
-    if (showReaDialog && loadedServers && !loading) ai.antigem.ui.settings.ReaServerDialog(
-        agent = SettingsSection.OPENCODE.title,
-        existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
-        canReplace = true,
-        onDismiss = { showReaDialog = false },
-        onSave = { name, env ->
-            showReaDialog = false
-            scope.launch {
-                backend.client.addLocalMcp(name, listOf(ai.antigem.data.rea.ReaManager.LAUNCHER), env)
-                    .onSuccess { AppToastHelper.showToast(L.settings.agents.saved(name), ChatToastType.SUCCESS); reload() }
-                    .onFailure { AppToastHelper.showToast(L.opencode.mcp.couldNotSaveMessage(it.message), ChatToastType.ERROR) }
-            }
-        },
-        onOpenRea = onOpenRea,
-        onOpenGroups = onOpenReaGroups
-    )
+    val reaServers = emptyMap<String, Map<String, String>>()
     if (choosePlugin) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { extension ->
         val m = ai.antigem.ui.browser.BrowserExtensionManager.instance
         draft = McpDraft(name = m.mcpServerName(extension.id), url = m.mcpUrl(extension.id), headers = lines(deviceHeaders))

@@ -1,6 +1,5 @@
 package ai.antigem.ui.components
 
-import ai.antigem.data.render.ChemNotation
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
@@ -169,21 +168,6 @@ class MarkdownParserAndSafetyTest {
         val closedDetails = parseMarkdownBlocks("<details><summary>More</summary>\nHidden body\n</details>").single() as MarkdownBlock.Details
         assertFalse(openDetails.complete)
         assertTrue(closedDetails.complete)
-    }
-
-    @Test
-    fun chemNotationExpandsFormulasAndUnits() {
-        val water = ChemNotation.expand("""\ce{H2O}""")
-        assertTrue(water.contains("H") && water.contains("2") && water.contains("O"))
-        assertFalse(water.contains("\\ce{"))
-
-        val rxn = ChemNotation.expand("""\ce{2 H2 + O2 ->[cat] 2 H2O}""")
-        assertTrue(rxn.contains("\\xrightarrow"))
-        assertFalse(rxn.contains("\\ce{"))
-
-        val unit = ChemNotation.expand("""\pu{9.81 m/s^2}""")
-        assertTrue(unit.contains("9.81"))
-        assertFalse(unit.contains("\\pu{"))
     }
 
     @Test

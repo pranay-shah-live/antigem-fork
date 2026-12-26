@@ -1,7 +1,6 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.x11.X11DesktopManager
 import ai.antigem.i18n.L
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +44,7 @@ internal object TermuxSystemUpdate {
             try {
                 check(available(app, prefs)) { L.settings.terminal.updateUnavailable }
                 LocalEnvironmentManager.awaitDefaultPackages()
-                check(!TermuxApiInstall.state.value.running && X11DesktopManager.state.value.task == null) {
+                check(!TermuxApiInstall.state.value.running) {
                     L.settings.terminal.updateBusy
                 }
                 TermuxPackages.preparePackageManager(app)

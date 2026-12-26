@@ -12,7 +12,7 @@ import ai.antigem.ui.settings.search.SettingsIndexEntry.Kind
 internal object SettingsSearchData {
     /** Not pages to open from search: the main page, notices, and pages that need a choice first (their sub-pages are in). */
     private val NOT_PAGES = setOf(
-        SettingsSection.MAIN, SettingsSection.TERMUX_ONLY, SettingsSection.LANGUAGE_TEXTS, SettingsSection.PET_EDIT,
+        SettingsSection.MAIN, SettingsSection.TERMUX_ONLY,
         SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE,
     )
 
@@ -25,13 +25,9 @@ internal object SettingsSearchData {
         else -> emptyList()
     }
 
-    /** A sub-page's title (a pet's name for a pet's page), null when [page] is none or unknown. */
+    /** A sub-page's title, null when [page] is none or unknown. */
     fun pageTitle(section: SettingsSection, page: String?): String? {
         if (page == null) return null
-        if (section == SettingsSection.PET_EDIT) {
-            if (page.startsWith("pack:")) return ai.antigem.ui.components.pet.pack.PetPacks.info(page.removePrefix("pack:"))?.name
-            return ai.antigem.ui.components.pet.PetKind.entries.firstOrNull { it.id == page }?.displayName
-        }
         return subPages(section).firstOrNull { it.first == page }?.second
     }
 
@@ -70,24 +66,19 @@ internal object SettingsSearchData {
                 SettingsSection.AGY_CLOUD -> "cloud projects repositories github drive connections"
                 SettingsSection.TERMINAL_TEXT -> "terminal customization font appearance look style"
                 SettingsSection.TERMINAL_KEYS -> "keyboard ctrl esc toolbar termux extra keys"
-                SettingsSection.TERMINAL_LINUX -> "termux ubuntu chroot linux desktop X11"
-                SettingsSection.STEM_RENDERING -> "STEM syntax examples guide"
+                SettingsSection.TERMINAL_LINUX -> "termux linux"
                 SettingsSection.CHAT_HEADER -> "chat header icons buttons shortcuts"
-                SettingsSection.LANGUAGE -> "app language installed languages translation locale english"
                 SettingsSection.AGENT_PICKER -> "new chat compact agents row"
                 SettingsSection.FLOATING_PILLS -> "floating switcher"
                 SettingsSection.GLASS_MOTION -> "blur effects dropdown animations"
                 SettingsSection.SLASH_COMMANDS -> "slash commands"
                 SettingsSection.WEBVIEW_EXTENSIONS -> "custom antigem plugins zip"
-                SettingsSection.WEB_SYNC -> "web sync browser desktop connect pair pairing sessions url phone"
                 SettingsSection.PLUGIN_REPOSITORIES -> "github plugin store sdk"
                 SettingsSection.CHAT_JUMP -> "jump to bottom button"
-                SettingsSection.STEM_BUNDLE -> "download remove cache libraries"
                 SettingsSection.GITLAB -> "glab gitlab git clone repo self hosted"
                 else -> ""
             }
-            val jarvis = if (s == SettingsSection.LANGUAGE) "app_language" else null
-            out += SettingsIndexEntry("page:${s.name}", s, null, s.title, s.subtitle, aliases, jarvis, Kind.PAGE, path(s, null, includeSelf = false, chroot = chroot))
+            out += SettingsIndexEntry("page:${s.name}", s, null, s.title, s.subtitle, aliases, null, Kind.PAGE, path(s, null, includeSelf = false, chroot = chroot))
         }
         for (s in listOf(SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE, SettingsSection.DSH_PAGE)) {
             if (!available(s)) continue
@@ -122,29 +113,9 @@ internal object SettingsSearchData {
     fun dynamic(context: android.content.Context, mcpNames: List<String>): List<SettingsIndexEntry> =
         dynamic(mcpNames, LanguageManager.languages)
 
-    /** Things the app has now: languages, pets and the Antigravity MCP servers ([mcpNames]). */
-    fun dynamic(mcpNames: List<String>, languages: List<LanguageManager.Info>,
-        packs: List<ai.antigem.ui.components.pet.pack.PackInfo> = ai.antigem.ui.components.pet.pack.PetPacks.packs.value): List<SettingsIndexEntry> {
+    /** Things the app has now: Antigravity MCP servers ([mcpNames]). */
+    fun dynamic(mcpNames: List<String>, @Suppress("UNUSED_PARAMETER") languages: List<LanguageManager.Info> = emptyList()): List<SettingsIndexEntry> {
         val out = ArrayList<SettingsIndexEntry>()
-        runCatching {
-            for (l in languages) {
-                out += SettingsIndexEntry("lang:${l.id}", SettingsSection.LANGUAGE, null, l.name,
-                    l.nativeName.takeIf { it.isNotBlank() && it != l.name }, "language ${l.code}", null, Kind.ITEM,
-                    path(SettingsSection.LANGUAGE, null))
-            }
-        }
-        runCatching {
-            for (p in ai.antigem.ui.components.pet.PetKind.entries) {
-                if (p == ai.antigem.ui.components.pet.PetKind.PACK) continue
-                out += SettingsIndexEntry("pet:${p.id}", SettingsSection.PET_EDIT, p.id, p.displayName, null, "pet",
-                    null, Kind.ITEM, path(SettingsSection.MY_PETS, null))
-            }
-            for (pack in packs) {
-                out += SettingsIndexEntry("pet:pack:${pack.id}", SettingsSection.PET_EDIT, "pack:${pack.id}",
-                    pack.name, pack.author.takeIf { it.isNotBlank() }, "pet pack", null, Kind.ITEM,
-                    path(SettingsSection.MY_PETS, null))
-            }
-        }
         for (name in mcpNames.distinct()) {
             out += SettingsIndexEntry("mcp:$name", SettingsSection.MCP, null, name, null, "mcp server", null, Kind.ITEM,
                 path(SettingsSection.MCP, null))

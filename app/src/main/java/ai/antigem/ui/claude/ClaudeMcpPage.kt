@@ -158,25 +158,7 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
     var chooseWebViewExtension by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var showReaDialog by ai.antigem.ui.settings.rememberReaEditor()
     // REA servers: stdio servers running the rea-mcp launcher (name → env)
-    val reaServers = servers.mapNotNull { srv ->
-        val config = srv.config ?: return@mapNotNull null
-        val command = (config["command"] as? JsonPrimitive)?.content
-        if (!ai.antigem.data.rea.ReaManager.isReaCommand(command)) return@mapNotNull null
-        srv.name to (config["env"] as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
-    }.toMap()
-    if (showReaDialog && requestedServers && !loading && listError == null) ai.antigem.ui.settings.ReaServerDialog(
-        agent = L.common.claudeCode,
-        existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
-        canReplace = false,
-        onDismiss = { showReaDialog = false },
-        onSave = { name, env ->
-            session.addMcp(ClaudeMcpAddRequest(name = name, transport = "stdio", command = ai.antigem.data.rea.ReaManager.LAUNCHER, env = env), cwd)
-            showReaDialog = false
-        },
-        onOpenRea = onOpenRea,
-        onOpenGroups = onOpenReaGroups
-    )
+    val reaServers = emptyMap<String, Map<String, String>>()
     val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
     if (chooseWebViewExtension) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
         addDraft = ClaudeMcpAddRequest(

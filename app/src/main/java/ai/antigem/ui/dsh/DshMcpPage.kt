@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.dsh.DshMcpServer
 import ai.antigem.data.agent.jev.JevEngine.PRESET_NAME as JEV_PRESET_NAME
 import ai.antigem.data.agent.jev.JevEngine.PRESET_SUBTITLE as JEV_PRESET_SUBTITLE
-import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.remote.McpDeviceId
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.McpDeviceIdWarning
@@ -303,30 +302,7 @@ fun DshMcpPage(backend: ai.antigem.data.agent.dsh.DshChatBackend, onOpenRea: () 
             .searchTarget(SettingsSection.DSH_PAGE, L.settings.environment.headerName, page = "MCP"),
             L.codex.mcp.customServer, L.codex.mcp.anyRemoteHttpOrLocalCommand, Icons.Outlined.Add, DshMcpDraft())
     )
-    // REA servers: local servers running the rea-mcp launcher (name → env)
-    val reaServers = remember(servers) {
-        servers.filter { it.transport == DSH_MCP_STDIO && ReaManager.isReaCommand(it.command) }.associate { it.name to it.env }
-    }
-    if (showReaDialog && loaded && !loading) ai.antigem.ui.settings.ReaServerDialog(
-        agent = L.common.deepseekHarness,
-        existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
-        canReplace = true,
-        onDismiss = { showReaDialog = false },
-        onSave = { name, env ->
-            showReaDialog = false
-            val old = settings.config.value?.mcp?.find { it.name == name }
-            val server = (old ?: DshMcpServer(name = name)).copy(
-                transport = DSH_MCP_STDIO, command = ReaManager.LAUNCHER, args = emptyList(), env = env, url = "", headers = emptyMap()
-            )
-            putServer(server, old?.name) { err ->
-                if (err == null) AppToastHelper.showToast(L.settings.agents.saved(name), ChatToastType.SUCCESS)
-                else AppToastHelper.showToast(L.codex.mcp.couldNotSaveMessage(err), ChatToastType.ERROR)
-            }
-        },
-        onOpenRea = onOpenRea,
-        onOpenGroups = onOpenReaGroups
-    )
+    val reaServers = emptyMap<String, Map<String, String>>()
     if (choosePlugin) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { extension ->
         val m = ai.antigem.ui.browser.BrowserExtensionManager.instance
         draft = DshMcpDraft(name = m.mcpServerName(extension.id), url = m.mcpUrl(extension.id), headers = dshHeaderLines(deviceHeaders))

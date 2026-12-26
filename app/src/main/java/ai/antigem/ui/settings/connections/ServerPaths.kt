@@ -5,7 +5,6 @@ import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.navigation.*
 import ai.antigem.ui.settings.search.SearchableSetting
-import ai.antigem.data.local.chroot.ChrootManager
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import ai.antigem.ui.settings.components.*
@@ -99,7 +98,7 @@ internal fun ServerDraft.Paths() {
                     }
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(chrootBridgeBin, { chrootBridgeBin = it; saveFeedback = null }, label = { Text(L.settings.serversSettings.ideBridge) },
-                        placeholder = { Text(ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_PATHS, L.settings.serversSettings.ideBridge).fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
+                        placeholder = { Text("/usr/local/bin/agy_ide_bridge") }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_PATHS, L.settings.serversSettings.ideBridge).fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(chrootAgyBin, { chrootAgyBin = it; saveFeedback = null }, label = { Text(L.settings.serversSettings.agyHubAgy) },
                         placeholder = { Text(RemoteServerManager.DEFAULT_AGY_BIN) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_PATHS, L.settings.serversSettings.agyHubAgy).fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(10.dp))
@@ -117,7 +116,7 @@ internal fun ServerDraft.Paths() {
                         fontSize = 13.sp, color = subtle)
                     Text(L.settings.serversSettings.installingFromTheAppSettingsEach,
                         fontSize = 13.sp, color = subtle)
-                    Text(L.settings.serversSettings.ideBridgeAntigemPutsThisApp(ai.antigem.data.local.chroot.ChrootManager.BRIDGE_IN_CHROOT),
+                    Text(L.settings.serversSettings.ideBridgeAntigemPutsThisApp("/usr/local/bin/agy_ide_bridge"),
                         fontSize = 13.sp, color = subtle)
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(

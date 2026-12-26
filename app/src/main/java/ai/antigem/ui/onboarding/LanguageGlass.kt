@@ -147,7 +147,7 @@ internal fun LanguagePickerSheet(
                         }
                     }
                 }
-                LanguagePickerContent(onDismiss)
+                Text("English only in Antigem Lite", Modifier.padding(16.dp), color = colors.onSurface)
             }
         }
     }

@@ -190,28 +190,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
             L.codex.mcp.customServer, L.codex.mcp.anyRemoteHttpOrLocalCommand, Icons.Outlined.Add, McpDraft())
     ).filterNotNull()
     // REA servers: local servers running the rea-mcp launcher (name → env)
-    val reaServers = servers.mapNotNull { srv ->
-        val command = srv.config.str("command")
-        if (!ai.antigem.data.rea.ReaManager.isReaCommand(command)) return@mapNotNull null
-        srv.name to stringsOf(srv.config, "env")
-    }.toMap()
-    if (showReaDialog && loadedServers && !loading) ai.antigem.ui.settings.ReaServerDialog(
-        agent = L.common.codex,
-        existing = reaServers,
-        takenNames = servers.map { it.name }.toSet(),
-        canReplace = true,
-        onDismiss = { showReaDialog = false },
-        onSave = { name, env ->
-            showReaDialog = false
-            scope.launch {
-                backend.addLocalMcp(name, listOf(ai.antigem.data.rea.ReaManager.LAUNCHER), env)
-                    .onSuccess { AppToastHelper.showToast(L.settings.agents.saved(name), ChatToastType.SUCCESS); reload() }
-                    .onFailure { AppToastHelper.showToast(L.codex.mcp.couldNotSaveMessage(it.message), ChatToastType.ERROR) }
-            }
-        },
-        onOpenRea = onOpenRea,
-        onOpenGroups = onOpenReaGroups
-    )
+    val reaServers = emptyMap<String, Map<String, String>>()
     if (choosePlugin) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { extension ->
         val m = ai.antigem.ui.browser.BrowserExtensionManager.instance
         draft = McpDraft(name = m.mcpServerName(extension.id), url = m.mcpUrl(extension.id), headers = lines(deviceHeaders))

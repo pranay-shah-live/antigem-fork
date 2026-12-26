@@ -5,8 +5,6 @@ import android.util.Base64
 import android.util.Log
 import ai.antigem.data.local.LocalCommandResult
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.chroot.ChrootManager
-import ai.antigem.data.local.chroot.ChrootSetup
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,21 +227,9 @@ object DeviceAccess {
         }
     }
 
-    /** [path] as a file the app can read; in the Ubuntu chroot it is copied out first (true = a temporary copy). */
     private suspend fun localFile(path: String): Pair<File, Boolean>? = withContext(Dispatchers.IO) {
-        val chroot = ChrootSetup.install()
-        if (chroot != null) {
-            val dest = File(appContext.cacheDir, "device-access/install-${System.nanoTime()}.apk")
-            dest.parentFile?.mkdirs()
-            // relative paths are the chroot user's: start in their home
-            val r = ChrootManager.streamAsRoot(appContext, chroot, "cd ~${chroot.user} 2>/dev/null; exec cat -- ${quote(path)}") { input ->
-                dest.outputStream().use { input.copyTo(it) }
-            }
-            if (r.ok && dest.length() > 0) dest to true else { dest.delete(); null }
-        } else {
-            val f = if (path.startsWith("/")) File(path) else File(LocalEnvironmentManager.getHomeDir(appContext), path)
-            if (f.isFile) f to false else null
-        }
+        val f = if (path.startsWith("/")) File(path) else File(LocalEnvironmentManager.getHomeDir(appContext), path)
+        if (f.isFile) f to false else null
     }
 
     // ---------------- rish / android-su (the app's local server) ----------------
@@ -348,37 +334,7 @@ object DeviceAccess {
         }
     }
 
-    @Volatile private var chrootWritten: String? = null
-
-    /**
-     * Writes `rish` and `android-su` into the Ubuntu chroot (/usr/local/bin) and the settings file into its user's home.
-     * Called when the chroot starts; skipped when this app process already wrote the same files.
-     */
-    suspend fun ensureChrootCommands(context: Context) {
-        if (!::appContext.isInitialized) init(context)
-        val install = ChrootSetup.install() ?: return
-        val rish = clientScript("rish", Mode.SHIZUKU, "/bin/bash")
-        val su = clientScript("android-su", Mode.ROOT, "/bin/bash")
-        val config = configText()
-        val key = "${install.path}|${install.user}|${rish.hashCode()}|${su.hashCode()}|${config.hashCode()}"
-        if (chrootWritten == key) return
-        // commands as root (a rish that isn't AntiGem's stays), the settings file as the user (never through their links as root)
-        val b = { s: String -> Base64.encodeToString(s.toByteArray(), Base64.NO_WRAP) }
-        val rootScript = "set -e\n" +
-            "w() { if [ -e \"\$1\" ] && ! grep -q '$MARKER' \"\$1\"; then return 0; fi; " +
-            "printf '%s' \"\$2\" | base64 -d > \"\$1.tmp\"; chmod 755 \"\$1.tmp\"; mv -f \"\$1.tmp\" \"\$1\"; }\n" +
-            "mkdir -p /usr/local/bin\n" +
-            "w /usr/local/bin/rish '${b(rish)}'\n" +
-            "w /usr/local/bin/android-su '${b(su)}'\n"
-        val userScript = "set -e; umask 077; h=\"\${HOME:-\$(getent passwd \"\$(id -un)\" | cut -d: -f6)}\"; " +
-            "mkdir -p \"\$h/.config/antigem\"; " +
-            "printf '%s' '${b(config)}' | base64 -d > \"\$h/.config/antigem/device-access.tmp\"; " +
-            "mv -f \"\$h/.config/antigem/device-access.tmp\" \"\$h/.config/antigem/device-access\""
-        val r1 = ChrootSetup.asRoot(context, install, rootScript)
-        val r2 = ChrootSetup.asUser(context, install, userScript)
-        if (r1.ok && r2.ok) chrootWritten = key
-        else Log.w(TAG, "Writing rish / android-su into the chroot failed: ${r1.message()} / ${r2.message()}")
-    }
+    suspend fun ensureChrootCommands(@Suppress("UNUSED_PARAMETER") context: Context) = Unit
 
     private fun writeIfChanged(file: File, text: String, executable: Boolean) {
         if (file.isFile && runCatching { file.readText() }.getOrNull() == text) return

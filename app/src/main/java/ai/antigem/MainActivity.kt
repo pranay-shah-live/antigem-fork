@@ -133,7 +133,6 @@ class MainActivity : ComponentActivity() {
         ai.antigem.ui.onboarding.FirstSetup.init(this)
         ai.antigem.data.context.GlobalContext.init(this)
         ai.antigem.data.memory.AgentMemory.init(this)
-        ai.antigem.data.egm.EgmManager.init(this)
         ai.antigem.data.remote.inspector.NetworkInspectorManager.isEnabled =
             chatViewModel.authPreferences.getNetworkInspectorEnabledSync()
         ai.antigem.data.remote.inspector.NetworkInspectorManager.isFloatingBubbleEnabled =
@@ -166,8 +165,6 @@ class MainActivity : ComponentActivity() {
         ai.antigem.data.teams.TeamCore.attach(application, chatViewModel)
         // Jarvis over other apps (Settings → Jarvis → Screen & look → Float over other apps)
         ai.antigem.ui.jarvis.JarvisFloating.attach(this)
-        // the pet over other apps (Settings → Pets → Outside AntiGem)
-        ai.antigem.ui.components.pet.PetFloating.attach(this, chatViewModel)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
         // notifications and the in-app banner when a chat needs you or finishes (Settings → Agents)
         ai.antigem.data.attention.AgentNotifier.start(application, chatViewModel)
@@ -382,12 +379,6 @@ class MainActivity : ComponentActivity() {
                 appUpdateCheckDone = true
             }
 
-            // The app in a community language: its update is looked for in the background each time the app comes to the
-            // foreground (at most every 30 minutes), and offered through the start-up queue below (one dialog at a time)
-            androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
-                ai.antigem.i18n.LanguageUpdateCheck.start(this@MainActivity)
-            }
-            val languageUpdateOffer = ai.antigem.i18n.LanguageUpdateCheck.offer
             // the first-launch setup is done (or was never needed): until then it is the only thing on screen
             val setupDone by ai.antigem.ui.onboarding.FirstSetup.done.collectAsState()
 
@@ -959,19 +950,6 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 // Private Space (passwords, keys, private notes): composed only while it is the page shown, so nothing of
-                                // it exists off screen, and never pictured for the page overview (PageSnapshots skips it)
-                                if (history.activeMode == AppViewMode.PRIVATE_SPACE) {
-                                    // under the page overview: out of TalkBack's and the keyboard's reach
-                                    PaneBox(!showPageOverview, Modifier.fillMaxSize()
-                                        .background(pageSurface)
-                                        .padding(bottom = LocalBottomSpace.current)
-                                        .hiddenWhileOffscreen(!showPageOverview)) {
-                                        ai.antigem.ui.privatespace.PrivateSpaceScreen(
-                                            onClose = { if (history.activeMode == AppViewMode.PRIVATE_SPACE) nav.back(visitId) }
-                                        )
-                                    }
-                                }
-
                                 // Settings owns the whole viewport, including search, forms and previews.
                                 CompositionLocalProvider(LocalBottomBar provides null, LocalBottomSpace provides 0.dp) {
                                     WindowSettingsLayer(chatViewModel, covered = showPageOverview)
@@ -1055,9 +1033,7 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToRun = {
                                         nav.open(AppViewMode.RUN)
                                     },
-                                    onNavigateToPrivateSpace = {
-                                        nav.open(AppViewMode.PRIVATE_SPACE)
-                                    },
+                                    onNavigateToPrivateSpace = { },
                                     onNavigateToNetwork = {
                                         nav.open(AppViewMode.NETWORK)
                                     },
@@ -1184,16 +1160,6 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                // The floating pet (Gemmy and friends: drag/fling, tap, double-tap, long-press menu; reacts to the
-                                // agent working). Shown after its one-time intro was answered and while on in Settings → Pets.
-                                ai.antigem.ui.components.PetOverlay(
-                                    prefs = chatViewModel.authPreferences,
-                                    agentWorking = chatViewModel.isCurrentChatActivelyRunning,
-                                    onOpenSettings = {
-                                        nav.settings(SettingsSection.PETS)
-                                    }
-                                )
-
                                 // another chat needs you or has finished: a small banner at the top
                                 ai.antigem.ui.attention.AttentionBanner()
 
@@ -1240,7 +1206,6 @@ class MainActivity : ComponentActivity() {
                                     pendingUpdateInfo != null -> "update"
                                     showBetaOffNotice -> "beta_off"
                                     settingsResetNotice -> "settings_reset"
-                                    languageUpdateOffer != null -> "language"
                                     !securityReviewDone && "security" !in answeredNotices -> "security"
                                     !launcherQuestionDone && "terminal_icon" !in answeredNotices -> "terminal_icon"
                                     linuxDue && !linuxUpdate.running -> "termux_update"
@@ -1290,14 +1255,6 @@ class MainActivity : ComponentActivity() {
                                     "settings_reset" -> ai.antigem.ui.components.SettingsResetNoticeDialog(onDismiss = {
                                         prefsForNotices.dismissSettingsResetNotice()
                                     })
-                                    // a newer version of the community language on screen
-                                    "language" -> languageUpdateOffer?.let { offer ->
-                                        ai.antigem.ui.updater.LanguageUpdateDialog(
-                                            offer = offer,
-                                            onNotNow = { ai.antigem.i18n.LanguageUpdateCheck.notNow(this@MainActivity) },
-                                            onDone = { ai.antigem.i18n.LanguageUpdateCheck.clear() }
-                                        )
-                                    }
                                     "security" -> ai.antigem.ui.onboarding.SecurityReviewDialog(
                                         onComplete = {
                                             answeredNotices = answeredNotices + "security"
@@ -1367,9 +1324,6 @@ class MainActivity : ComponentActivity() {
             return
         }
         ai.antigem.data.service.AntiGemService.startForChatScreen(this)
-        // the chroot's DNS: a network switch the callback missed while AntiGem was in the background (no root call when unchanged)
-        val chroot = ai.antigem.data.local.chroot.ChrootManager
-        if (chroot.isActiveNow()) chroot.scope.launch { chroot.refreshDns(applicationContext) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1462,15 +1416,6 @@ class MainActivity : ComponentActivity() {
                 val lower = item.name.lowercase()
                 if (lower.endsWith(".antigem")) {
                     chatViewModel.loadSharedConversationFromUri(this@MainActivity, item.uri!!, item.name)
-                    return@launch
-                }
-                // a mini app package opened with / shared to "AntiGem" instead of "Mini app installer": install it
-                if (lower.endsWith(".agapp") || intent.type == ai.antigem.data.miniapps.MiniAppSigning.MIME) {
-                    val install = Intent(this@MainActivity, ai.antigem.ui.miniapps.MiniAppInstallActivity::class.java).setAction(Intent.ACTION_VIEW)
-                        .setDataAndType(item.uri, ai.antigem.data.miniapps.MiniAppSigning.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    // a private uri got here only from AntiGem itself (checked above): the installer may open it too
-                    if (ai.antigem.data.files.IncomingUriGuard.isAntiGemPrivate(this@MainActivity, item.uri!!)) ai.antigem.data.files.IncomingUriGuard.signOwn(this@MainActivity, install)
-                    startActivity(install)
                     return@launch
                 }
                 // exported trajectories can arrive without the .antigem name: peek at the header

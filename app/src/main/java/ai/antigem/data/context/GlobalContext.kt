@@ -58,7 +58,6 @@ object GlobalContext {
         val p = context.applicationContext.getSharedPreferences("global_context", Context.MODE_PRIVATE)
         PromptVariables.init(context, p)
         filesDir = context.applicationContext.filesDir.absolutePath
-        ai.antigem.data.render.RenderBundle.init(context)
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
         _entries.value = runCatching {
             val arr = JSONArray(p.getString("entries", "[]"))
@@ -118,7 +117,6 @@ object GlobalContext {
         get() = when {
             AuthPreferences.pcOverride != null -> RunPlace.PC
             AuthPreferences.isRemoteEndpoint() -> RunPlace.SERVER
-            ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> RunPlace.CHROOT
             else -> RunPlace.ANTIGEM
         }
 
@@ -144,13 +142,7 @@ object GlobalContext {
                 append("- Root & phone access: the phone may be rooted (`su -c '…'`), connected to adb (`adb shell …`) or have Shizuku (`rish -c '…'`). Never use any of them on your own; only when the user asks you to.\n\n")
             }
             RunPlace.CHROOT -> {
-                val inst = ai.antigem.data.local.chroot.ChrootManager.activeInstallNow()
-                val user = inst?.user ?: "ubuntu"
-                append("- An Android phone, inside a rooted Ubuntu chroot (${inst?.os?.takeIf { it.isNotBlank() } ?: "Ubuntu"}): a normal glibc Ubuntu where apt, /tmp, /usr and /etc work. It shares Android's kernel and has no systemd (`systemctl` does not work): start services yourself.\n")
-                append("- You run as user `$user` (home /home/$user). `sudo` (often without a password) gives root of the WHOLE PHONE, not only of Ubuntu.\n")
-                append("- Root: never use `sudo`, `su` or root on your own; only when the user asks you to. A task needs a package? Ask the user before running `sudo apt install <name>`.\n")
-                append("- Phone storage is /sdcard and USB drives are under /storage, when the user shared them into the chroot. Folders shared into the chroot are the phone's real folders: what you delete there is deleted on the phone.\n")
-                append("- Android's own tools (`termux-*`, `am`, `pm`) are not available here. The phone may be reachable through adb (`adb shell …`), Shizuku (`rish -c '…'`) or its root (`android-su -c '…'`): use them only when the user asks you to.\n\n")
+                append("- An Android phone.\n\n")
             }
             RunPlace.SERVER -> {
                 append("- On the user's own server (not the phone): the user reads and answers in the AntiGem app on their phone. Paths are paths on the server.\n")
@@ -193,8 +185,6 @@ object GlobalContext {
 
     private fun firstAppBody(): String = buildList {
         if (_builtInEnabled.value) add(builtInText())
-        // Settings → STEM & diagrams: the extra blocks this chat renders (normal chats only, not Jarvis)
-        ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { add(it) }
         // Settings → Language → AI replies: sent even with the built-in context off
         ai.antigem.i18n.LanguageManager.aiReplyContext()?.let { add(it) }
     }.joinToString("\n\n")

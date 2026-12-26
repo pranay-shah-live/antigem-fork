@@ -39,7 +39,6 @@ internal fun DataRecovery(access: SettingsAvailability, open: (SettingsSection) 
     var analyzer by remember { mutableStateOf(false) }
     val links = buildList {
         if (access.allows(BACKUPS) && termux) add(BACKUPS to Icons.Outlined.Inventory2)
-        if (access.allows(UBUNTU_BACKUP)) add(UBUNTU_BACKUP to Icons.Outlined.Storage)
         add(PROJECT_CHECKPOINTS to Icons.Outlined.History)
         add(FILE_PICKER to Icons.Outlined.FolderShared)
         add(DATA_PROTECTION to Icons.Outlined.Security)

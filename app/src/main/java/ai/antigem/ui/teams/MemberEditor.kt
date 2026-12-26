@@ -2,6 +2,7 @@ package ai.antigem.ui.teams
 
 import ai.antigem.ui.components.pageImePadding
 import ai.antigem.ui.components.AppDropdownMenu
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +50,6 @@ import ai.antigem.data.teams.TeamCore
 import ai.antigem.data.teams.health.MemberHealth
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.chat.ChatViewModel
-import ai.antigem.ui.components.pet.PetKind
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
@@ -93,7 +93,7 @@ fun MemberEditor(vm: ChatViewModel, memberId: String?, onDone: (createdId: Strin
     var workEffort by remember { mutableStateOf(old?.work?.effort.orEmpty()) }
     var access by remember { mutableStateOf(old?.access ?: Access.EDIT) }
     var folder by remember { mutableStateOf(old?.folder.orEmpty()) }
-    var look by remember { mutableStateOf(old?.look ?: MemberLook(pet = MEMBER_PETS[members.size % MEMBER_PETS.size].name, colorSet = members.size % 4)) }
+    var look by remember { mutableStateOf(old?.look ?: MemberLook(kind = "emoji", emoji = "🤖", colorSet = members.size % MEMBER_COLORS.size)) }
     var soul by remember { mutableStateOf(memberId?.let { TeamCore.readFile(it, "SOUL.md") }.orEmpty()) }
     var advanced by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -126,22 +126,17 @@ fun MemberEditor(vm: ChatViewModel, memberId: String?, onDone: (createdId: Strin
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(L.teams.memberEditor.nameOneWord) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Label(L.teams.memberEditor.face)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MEMBER_PETS.forEach { k ->
-                    val selected = look.kind == "pet" && look.pet == k.name
+                MEMBER_COLORS.indices.forEach { i ->
+                    val selected = look.colorSet == i
                     Box(
-                        Modifier.size(52.dp).clip(CircleShape)
+                        Modifier.size(44.dp).clip(CircleShape)
+                            .background(memberColor(i))
                             .border(if (selected) 3.dp else 0.dp, if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, CircleShape)
-                            .selectable(selected = selected, role = Role.RadioButton) { look = look.copy(kind = "pet", pet = k.name) },
+                            .selectable(selected = selected, role = Role.RadioButton) { look = look.copy(kind = "initial", colorSet = i) },
                         contentAlignment = Alignment.Center
                     ) {
-                        FaceArt(MemberLook(kind = "pet", pet = k.name, colorSet = look.colorSet), if (selected) 50.dp else 40.dp, name)
+                        FaceArt(look.copy(colorSet = i), 36.dp, name.ifBlank { "A" })
                     }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(L.teams.memberEditor.colours, style = MaterialTheme.typography.bodySmall)
-                (0..3).forEach { i ->
-                    FilterChip(selected = look.colorSet == i, onClick = { look = look.copy(colorSet = i) }, label = { Text("${i + 1}") })
                 }
             }
             Label(L.teams.memberEditor.role)

@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
 import top.yukonga.miuix.kmp.material.GlassDefaults
@@ -100,22 +101,34 @@ internal fun BoxScope.ChatJumpButton(
                     scaleY = scale.value
                     outsets = shadowOutsets
                 }
+                val showUp by remember(listState) {
+                    derivedStateOf { listState.lastScrolledBackward && listState.canScrollBackward }
+                }
+                val scope = rememberCoroutineScope()
+                val arrowRotation by animateFloatAsState(
+                    if (showUp) 180f else 0f, tween(180), label = "Jump arrow direction"
+                )
+                val onClick: () -> Unit = {
+                    if (showUp) scope.launch { listState.scrollToItem(0) } else onJump()
+                }
                 val arrow: @Composable () -> Unit = {
                     Icon(
-                        rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown), L.chat.screen.jumpToBottom,
-                        Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f)
+                        rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown),
+                        if (showUp) L.chat.screen.jumpToTop else L.chat.screen.jumpToBottom,
+                        Modifier.size(18.dp).graphicsLayer { rotationZ = arrowRotation },
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .85f)
                     )
                 }
                 val page = LocalChatPage.current
                 if (page != null && config.defaultOpacity == 1f) {
                     ChatCircleButton(
-                        onClick = { if (visible) onJump() }, backdrop = page,
+                        onClick = { if (visible) onClick() }, backdrop = page,
                         size = 40.dp, modifier = motion, content = arrow
                     )
                 } else {
                     Box(
                         motion.size(40.dp).chatGlass(CircleShape, ChatSurface.FLOATING, config.defaultOpacity)
-                            .clickable(enabled = visible, role = Role.Button, onClick = onJump),
+                            .clickable(enabled = visible, role = Role.Button, onClick = onClick),
                         contentAlignment = Alignment.Center
                     ) { arrow() }
                 }

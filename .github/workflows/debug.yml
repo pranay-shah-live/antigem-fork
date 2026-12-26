@@ -1,12 +1,8 @@
-name: Debug APK
+name: Lite APK (Manual)
 
-# Debug build of this branch; the persistent keystore lets future antigem.ai builds update in place.
-# Runs on every push to merge-test (development branch) and on manual dispatch; releases are separate
-# (manual tags, see release.yml).
+# Manual non-debuggable build of Antigem Lite (antigem.lt); releases use vL* tags (see release.yml).
 on:
   workflow_dispatch:
-  push:
-    branches: [ merge-test ]
 
 concurrency:
   group: debug-${{ github.ref }}
@@ -50,19 +46,8 @@ jobs:
           test -n "$KEYSTORE_BASE64" || { echo "Missing RELEASE_KEYSTORE_BASE64 secret"; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
 
-      # vite writes into app/src/main/assets/web-sync and Gradle does not build it, so the
-      # APK would otherwise ship whatever bundle happens to be committed.
-      - name: Set up Node 22
-        uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: web-sync-ui/package-lock.json
-
-      - name: Build Web Sync UI bundle
-        run: |
-          npm --prefix web-sync-ui ci
-          npm --prefix web-sync-ui run build
+      - name: Lite static checks
+        run: python3 scripts/lite/check_lite.py
 
       - name: Build debug APK (arm64)
         run: |

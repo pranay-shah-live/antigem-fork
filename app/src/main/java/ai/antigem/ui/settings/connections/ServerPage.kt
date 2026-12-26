@@ -2,7 +2,6 @@ package ai.antigem.ui.settings.connections
 
 import ai.antigem.BuildConfig
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.pc.PcConnect
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
@@ -58,12 +57,10 @@ internal fun runtimeName(): String {
     if (pc == null && AuthPreferences.currentRemoteMode && LocalSettingsReady.current) LaunchedEffect(context) {
         host = AuthPreferences(context).termuxSshHost.first()
     }
-    ChrootManager.activePath.collectAsState().value
     return when {
         pc != null -> pc.name
         AuthPreferences.currentRemoteMode -> host.ifBlank { AuthPreferences.hostOf(AuthPreferences.currentBridgeHttpUrl).takeUnless {
             AuthPreferences.isLoopbackHost(it) } ?: L.common.server }
-        ChrootManager.isActiveNow() -> L.settings.connections.local(ChrootManager.activeInstallNow()?.name ?: L.common.ubuntuChroot)
         else -> L.settings.connections.local(L.settings.shell.antigem)
     }
 }
@@ -84,21 +81,15 @@ internal fun RuntimeSummary(bridge: Boolean?, hub: Boolean?) {
 @Composable
 internal fun ResetPage() {
     val context = LocalContext.current
-    var show by remember { mutableStateOf(false) }
     val eligible = !AuthPreferences.currentRemoteMode && PcConnect.active() == null && LocalEnvironmentManager.isTermuxInstalled(context)
     ConnectionColumn {
         ConnectionCard {
             if (eligible) {
-                Text(L.settings.chrootSettingsScreens.wipesEverythingOfAntigemItsBuilt(ChrootManager.BASE_DIR))
+                Text(L.settings.chrootSettingsScreens.wipesEverythingOfAntigemItsBuilt(""))
                 Text(L.settings.systemPages.outside)
-                TextButton(onClick = { show = true }, modifier = Modifier.searchableSetting(SettingsSection.APP_RESET,
-                    L.settings.chrootSettingsScreens.deleteAllAppDataFactoryReset, keywords = "wipe erase clear everything")) {
-                    Text(L.settings.chrootSettingsScreens.deleteAllAppDataFactoryReset, color = MaterialTheme.colorScheme.error)
-                }
             } else Text(L.settings.dialog.pageUnavailable)
         }
     }
-    if (eligible && LocalSettingsPresented.current) FactoryResetDialogs(show) { show = false }
 }
 
 @Composable
@@ -185,17 +176,18 @@ internal fun ServerPage(vm: ChatViewModel, nav: SettingsNavigation, visit: Setti
                         }
                         Location()
                         Profiles()
-                        if (!remote && phoneChroot) {
-                            ai.antigem.ui.settings.chroot.ChrootRuntimeCard(
-                                selected = ubuntuPath, select = { ubuntuPath = it },
-                                onManage = { nav.open(SettingsRoute.Ubuntu(it)) },
-                                onInstalled = { ubuntuPath = it.path; saveFeedback = L.settings.connections.finish; saveIsError = false })
-                        } else if (!remote) {
+                        if (!remote) {
                             val installer by LocalEnvironmentManager.installerState.collectAsState()
                             val startingState = remember(draft) { installer }
                             if (LocalSettingsReady.current && installer is ai.antigem.data.local.LocalInstallerState.Success && startingState !== installer && !dirty)
                                 LaunchedEffect(installer) { nav.drafts.remove(visit.editor) }
-                            ai.antigem.ui.settings.chroot.TermuxRuntimeCard(onInstall = { nav.guardedAction(install) })
+                            if (!LocalEnvironmentManager.isTermuxInstalled(context)) {
+                                ConnectionCard {
+                                    TextButton(onClick = { nav.guardedAction(install) }) {
+                                        Text(L.settings.chrootSettingsScreens.installAntigemsEnvironment)
+                                    }
+                                }
+                            }
                             if (LocalEnvironmentManager.isTermuxInstalled(context) && !AuthPreferences.currentRemoteMode)
                                 DirectoryLinks(APP_RESET to Icons.Outlined.DeleteOutline, open = nav::open)
                         }

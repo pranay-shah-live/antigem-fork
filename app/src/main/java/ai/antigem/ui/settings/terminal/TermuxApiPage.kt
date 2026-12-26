@@ -8,7 +8,9 @@ import ai.antigem.ui.settings.connections.ConnectionCard
 import ai.antigem.ui.settings.connections.ConnectionColumn
 import ai.antigem.ui.settings.home.DirectoryLinks
 import ai.antigem.ui.settings.search.SearchableSetting
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -19,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import ai.antigem.data.local.LocalEnvironmentManager as Env
 import ai.antigem.data.local.TermuxApiInstall
-import ai.antigem.ui.settings.chroot.ChrootRadioRow
 import ai.antigem.ui.settings.search.searchDependency
 import android.content.Intent
 import android.net.Uri
@@ -35,7 +36,7 @@ internal fun TermuxSupport(open: (SettingsSection) -> Unit) {
     val foreground = setupForeground(waitForTransition = false)
     val provider = remember(app, foreground) { Env.getTermuxApiProvider(app) }
     ConnectionColumn {
-        DirectoryLinks(TERMUX_API to Icons.Outlined.Api, X11_DESKTOP to Icons.Outlined.DesktopWindows, open = open)
+        DirectoryLinks(TERMUX_API to Icons.Outlined.Api, open = open)
         ConnectionCard {
             Text(L.settings.terminal.handler(when (provider) {
                 Env.TERMUX_API_PROVIDER_EXTERNAL -> L.settings.dialog.antigemsTermuxApiApp
@@ -58,6 +59,30 @@ internal fun DownloadLink(label: String, url: String) {
         if (failed) {
             Text(L.settings.terminal.browserFailed, color = MaterialTheme.colorScheme.error)
             androidx.compose.foundation.text.selection.SelectionContainer { Text(url) }
+        }
+    }
+}
+
+@Composable
+private fun ChrootRadioRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

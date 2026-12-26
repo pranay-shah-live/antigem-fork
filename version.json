@@ -1,12 +1,11 @@
 {
-  "version_code": 2800000,
-  "version_name": "F2.8.0",
+  "version_code": 2800001,
+  "version_name": "L2.8.0",
   "min_supported_version_code": 2,
   "changelog": [
-    "Imported upstream updates: global and per-agent environment variables (with optional encryption), terminal startup commands and shell choice, and quick agent controls with customizable sidebar details",
-    "Agents can now be checked for updates automatically (every 30 days; installing still needs your tap). Turn it off in Settings > Updates",
-    "New Always get beta updates switch under Settings > Updates",
-    "Fixes: Jarvis mode is kept when Codex starts a new thread, the Codex plugin list no longer runs out of memory, Termux package installs no longer stall, and several settings and picker display issues"
+    "Re-distilled Antigem Lite on vF2.8.0 (antigem.lt, non-debuggable release with R8 + AOT)",
+    "Kept: Netcap, on-device LLM, DeepSeek Harness (DSH), Codex realtime voice, and all Lite core features",
+    "Removed: Ubuntu chroot, Pets, Web Sync, REA, androiddev, Mini Apps, STEM rendering, EGM, Private Space, X11, and non-English translation runtime (English only)"
   ],
   "is_critical": false,
   "beta": {

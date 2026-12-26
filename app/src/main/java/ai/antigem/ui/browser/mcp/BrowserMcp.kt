@@ -321,16 +321,7 @@ object BrowserMcp {
             } else null
             when (name) {
                 "browser_list_tabs" -> out.text(withContext(Dispatchers.Main) { manager.listTabsJson() }.toString(2))
-                "browser_rea_connect" -> {
-                    if (!ai.antigem.data.rea.ReaManager.isWebEnabled(context)) {
-                        out.text("Website analysis with REA is off in AntiGem (Settings → REA → Websites): ask the user to turn it on.")
-                    } else {
-                        ai.antigem.data.rea.ReaWebBridge.start(context)
-                        val st = ai.antigem.data.rea.ReaWebBridge.state.value
-                        out.text(if (st.reaOn && st.reaEndpoint != null) "REA's DevTools connection is on. cdp_endpoint for REA's website tools " +
-                            "(a secret: pass it exactly, never show it): ${st.reaEndpoint}" else "Could not start it: ${st.error}")
-                    }
-                }
+                "browser_rea_connect" -> out.text("REA is not included in Antigem Lite.")
                 "browser_open_url" -> openUrl(context, args, out)
                 "browser_switch_tab" -> {
                     val id = args.optString("tab_id")

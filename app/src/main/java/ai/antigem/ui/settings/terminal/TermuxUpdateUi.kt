@@ -2,7 +2,6 @@ package ai.antigem.ui.settings.terminal
 
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.TermuxSystemUpdate
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.pc.PcConnect
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
@@ -63,9 +62,8 @@ internal fun dueTermuxUpdatePeriod(prefs: AuthPreferences): Long? {
     val app = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val pc by PcConnect.activeId.collectAsState()
-    val path by ChrootManager.activePath.collectAsState()
-    var due by remember(prefs, pc, path) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(prefs, lifecycle, pc, path) {
+    var due by remember(prefs, pc) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(prefs, lifecycle, pc) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             prefs.termuxReminderBase.distinctUntilChanged().collectLatest { base ->
                 due = null
@@ -85,7 +83,7 @@ internal fun dueTermuxUpdatePeriod(prefs: AuthPreferences): Long? {
             }
         }
     }
-    return if (AuthPreferences.currentRemoteMode || prefs.isChrootModeSync()) null else due
+    return if (AuthPreferences.currentRemoteMode) null else due
 }
 
 /** The same consent and terminal are used by the scheduled reminder and the manual Settings action. */
@@ -272,11 +270,10 @@ private fun TermuxUpdateBubble(
 internal fun TermuxUpdateAction(prefs: AuthPreferences, terminal: TerminalSettingsState, installed: Boolean?) {
     val app = LocalContext.current.applicationContext
     val installer by LocalEnvironmentManager.installerState.collectAsState()
-    val path by ChrootManager.activePath.collectAsState()
     val pc by PcConnect.activeId.collectAsState()
     if (!TermuxSystemUpdate.supported(prefs, installer)) return
     // Keep the last file check through navigation. The manager checks again before upgrading.
-    if (setupForeground(waitForTransition = false)) LaunchedEffect(app, installer, installed, path, pc) {
+    if (setupForeground(waitForTransition = false)) LaunchedEffect(app, installer, installed, pc) {
         terminal.termuxInstalled = withContext(Dispatchers.IO) { LocalEnvironmentManager.isTermuxInstalled(app) }
     }
     if ((terminal.termuxInstalled ?: installed) != true) return

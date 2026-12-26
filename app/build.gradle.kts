@@ -81,7 +81,7 @@ android {
     compileSdkMinor = 2
     ndkVersion = libs.versions.androidNdk.get()
     defaultConfig {
-        applicationId = "antigem.ai"
+        applicationId = "antigem.lt"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 28
@@ -106,11 +106,7 @@ android {
         // standalone builds read standalone (so the debug and release tracks never cross-update).
         // GITHUB_REF_NAME is set by GitHub Actions on every CI run; reading it is configuration-cache safe
         // (no external process), unlike ProcessBuilder/git which Gradle's configuration cache rejects.
-        val updateVersionUrl = when (System.getenv("GITHUB_REF_NAME")) {
-            "merge-test" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/merge-test/version.json"
-            "standalone" -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
-            else -> "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/standalone/version.json"
-        }
+        val updateVersionUrl = "https://raw.githubusercontent.com/pranay-shah-live/antigem-fork/antigem-lite/version.json"
         buildConfigField("String", "UPDATE_VERSION_URL", "\"$updateVersionUrl\"")
     }
 
@@ -136,26 +132,24 @@ android {
         }
     }
 
-    // Local ports keep Termux, the release variant and the debug variant isolated; the fork uses antigem.ai for both.
-    val sideBySide = releaseConfig.appId("release") != ReleaseConfig.STABLE_APP_ID
+    // Antigem Lite uses isolated ports so it installs and runs beside antigem.ai without collisions.
     buildTypes {
         debug {
             if (persistentDebugKeystore != null) {
                 signingConfig = signingConfigs.getByName("persistentDebug")
             }
-            // Keep merge-test debug builds debuggable; standalone release builds remain non-debuggable.
-            isDebuggable = true
-            buildConfigField("int", "BRIDGE_PORT", "1238")
-            buildConfigField("int", "HUB_PORT", "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", "8767")
-            // the Linux bridge for the Ubuntu chroot is packed (see hasChroot)
-            buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
+            // Antigem Lite is always non-debuggable for full AOT + battery savings.
+            isDebuggable = false
+            buildConfigField("int", "BRIDGE_PORT", "1248")
+            buildConfigField("int", "HUB_PORT", "1249")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8778")
+            buildConfigField("boolean", "HAS_CHROOT", "false")
         }
         release {
-            buildConfigField("int", "BRIDGE_PORT", if (sideBySide) "1240" else "1238")
-            buildConfigField("int", "HUB_PORT", if (sideBySide) "1241" else "1239")
-            buildConfigField("int", "BROWSER_MCP_PORT", if (sideBySide) "8769" else "8767")
-            buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
+            buildConfigField("int", "BRIDGE_PORT", "1246")
+            buildConfigField("int", "HUB_PORT", "1247")
+            buildConfigField("int", "BROWSER_MCP_PORT", "8777")
+            buildConfigField("boolean", "HAS_CHROOT", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
@@ -557,17 +551,9 @@ val bundleExtensionDocs by tasks.registering(Sync::class) {
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/extensionDocAssets").get().asFile)
 tasks.named("preBuild").configure { dependsOn(bundleExtensionDocs) }
 
-// The mini app guide: served by the Mini App Developer MCP (miniapp_guide) and copied to ~/mini-apps/docs on the phone.
-val bundleMiniAppDocs by tasks.registering(Sync::class) {
-    from(rootProject.file("mini_app_docs"))
-    into(layout.buildDirectory.dir("generated/miniAppDocAssets/mini-app-docs"))
-}
-android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/miniAppDocAssets").get().asFile)
-tasks.named("preBuild").configure { dependsOn(bundleMiniAppDocs) }
-
 /**
  * am.apk: the Java code of the Linux system's `am` command (termux-am), built from the termux-am submodule
- * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as antigem.ai. Termux's own one says
+ * (termux/TermuxAm, see termux-am-build/build.gradle.kts) so that it sends intents as antigem.lt. Termux's own one says
  * com.termux, which Android refuses for this app; TermuxRelocation puts ours in place of it. Each app variant gets the
  * same build type of it (debug app: debug am.apk, release app: release am.apk) as assets/bin/am.apk, from its own
  * generated folder so variants built together can't mix them up.
@@ -1071,11 +1057,9 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(generateSettingsIndex, GenerateSettingsIndexTask::guideAssets)
 
         val buildType = variant.buildType ?: "release"
-        // Every fork build uses antigem.ai, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
-        variant.applicationId.set("antigem.ai")
-        // Escape Android resource string syntax so overrides such as "Sam's Alpha" stay literal.
-        val label = releaseConfig.appName(buildType).replace("\\", "\\\\").replace("\"", "\\\"").replace("'", "\\'")
-        variant.resValues.put(variant.makeResValueKey("string", "app_name"), ResValue(label, null))
+        // Antigem Lite uses antigem.lt, a distinct same-length app ID for Termux's byte-for-byte package rewrite.
+        variant.applicationId.set("antigem.lt")
+        variant.resValues.put(variant.makeResValueKey("string", "app_name"), ResValue("Antigem Lite", null))
 
         val termuxAm = tasks.register<TermuxAmAssetTask>("termuxAm${variant.name.replaceFirstChar { it.uppercase() }}") {
             dependsOn(":termux-am:assemble${buildType.replaceFirstChar { it.uppercase() }}")

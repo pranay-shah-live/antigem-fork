@@ -39,7 +39,6 @@ import ai.antigem.ui.chat.ChatScreen
 import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.chat.ChatViewModelHolder
 import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.components.pet.PetFloating
 import ai.antigem.ui.ide.IdeScreen
 
 class FloatingChatActivity : SafeComponentActivity() {
@@ -75,7 +74,6 @@ class FloatingChatActivity : SafeComponentActivity() {
         BackgroundRecovery.onUserOpened(this)
         IdeDaemonManager.init(this)
         if (savedInstanceState == null) openRequestedChat(intent)
-        PetFloating.attach(this, chatViewModel)
         enableEdgeToEdge()
         overridePendingTransition(0, 0)
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)

@@ -23,10 +23,11 @@ os.chdir(ROOT)
 
 # Kotlin packages/modules that are not part of Lite.
 REMOVED = [
-    "data.agent.dsh", "data.localllm", "data.egm", "data.miniapps", "data.privatespace",
-    "data.rea", "data.x11", "ui.dsh", "ui.local", "ui.miniapps",
-    "ui.netcap", "ui.privatespace", "ui.components.pet",
-    "data.androiddev", "ui.settings.chroot", "data.local.chroot",
+    "data.egm", "data.miniapps", "data.privatespace",
+    "data.rea", "data.render", "data.websync", "data.x11",
+    "data.androiddev", "data.local.chroot",
+    "ui.miniapps", "ui.privatespace", "ui.websync",
+    "ui.components.pet", "ui.settings.chroot",
 ]
 
 # A trailing method call after an L accessor (L.x.y.takeIf { ... }).
@@ -58,7 +59,7 @@ for f in kotlin_files("app/src/main/java", "app/src/test"):
             errors.append(f"removed package ai.antigem.{pkg} referenced in {f}")
 
 # ---- SettingsSection --------------------------------------------------------------------------
-dialog = open("app/src/main/java/ai/antigem/ui/settings/SettingsDialog.kt", encoding="utf-8").read()
+dialog = open("app/src/main/java/ai/antigem/ui/settings/SettingsSection.kt", encoding="utf-8").read()
 enum_body = dialog.split("enum class SettingsSection", 1)[1].split("\n}", 1)[0]
 declared = set(re.findall(r"^\s{4}([A-Z0-9_]+)\s*[({]", enum_body, flags=re.M))
 used = set()

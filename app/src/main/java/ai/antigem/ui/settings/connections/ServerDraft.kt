@@ -1,7 +1,6 @@
 package ai.antigem.ui.settings.connections
 
 import ai.antigem.BuildConfig
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.i18n.L
@@ -34,7 +33,7 @@ internal class ServerDraft(
         markSaved()
     }
 
-    var ubuntuPath by mutableStateOf(ChrootManager.activePath.value)
+    var ubuntuPath by mutableStateOf<String?>(null)
     var saving by mutableStateOf(false)
     var invalid by mutableStateOf<String?>(null)
     var review by mutableStateOf(false)
@@ -185,7 +184,7 @@ internal class ServerDraft(
         } else {
             phoneChroot = BuildConfig.HAS_CHROOT && o.optBoolean("ubuntu", false)
             if (phoneChroot) {
-                ubuntuPath = o.optString("ubuntuPath").takeIf { it.isNotBlank() } ?: ChrootManager.activePath.value
+                ubuntuPath = o.optString("ubuntuPath").takeIf { it.isNotBlank() }
                 chrootBridgeBin = o.optString("ubuntuBridge", chrootBridgeBin)
                 chrootAgyBin = o.optString("ubuntuHub", chrootAgyBin)
                 chrootClaudeBin = o.optString("ubuntuClaude", chrootClaudeBin)
@@ -272,18 +271,11 @@ internal class ServerDraft(
         invalid = null
     }
 
-    suspend fun persist(context: android.content.Context) {
-        val selected = if (!remote && phoneChroot) ChrootManager.installs.value.first { it.path == ubuntuPath } else null
+    suspend fun persist(@Suppress("UNUSED_PARAMETER") context: android.content.Context) {
         val tokenToSave = securityToken
         authPrefs.saveSecurityToken(tokenToSave)
-        val wasChroot = authPrefs.isChrootModeSync()
         authPrefs.saveRemoteModeSync(remote)
         authPrefs.saveRemoteTunnelSync(remote && tunnel)
-        if (!remote) {
-            if (selected != null) ChrootManager.activate(context, selected) else ChrootManager.useTermux(context)
-        }
-        // the chroot's bridge outlives the app: stop it when the agents no longer run there
-        if (wasChroot && (remote || !phoneChroot)) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
         if (remote) {
             authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
             authPrefs.saveSshKeySync(sshKey, sshPassphrase)

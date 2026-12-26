@@ -23,8 +23,8 @@ internal fun AgentDestination(
 ) {
     val route = visit.route
     val section = route.section
-    val rea = { nav.openPrerequisite(REA) }
-    val groups = { nav.openPrerequisite(REA_GROUPS) }
+    val rea = { }
+    val groups = { }
     val owner = remember(visit.id, nav) { AgentEditor(visit.id, nav) }
     CompositionLocalProvider(LocalAgentEditor provides owner) {
         when (section) {
@@ -34,7 +34,6 @@ internal fun AgentDestination(
             AGENT_MEMORY -> AgentMemoryScreen(nav::open)
             MEMORY_LIST -> ManageMemories()
             AGENT_HISTORY -> AgentHistoryScreen()
-            EGM, EGM_SETUP, EGM_REPORTS, EGM_REVIEW, EGM_INSTRUCTIONS -> EgmScreen(section, nav::open)
             ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, DSH, LOCAL -> AgentDirectory(section, statuses, if (section == LOCAL) vm.localBackend.state.homeValue() else null, nav::open)
             LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS ->
                 ai.antigem.ui.local.LocalAgentSettingsScreen(section, nav::open) { vm.localBackend.refreshModels() }

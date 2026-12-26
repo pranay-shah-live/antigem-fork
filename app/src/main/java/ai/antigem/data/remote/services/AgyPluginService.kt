@@ -197,7 +197,7 @@ class AgyPluginService(
                     val isAndroidTermux = preload.exists() ||
                                           System.getenv("PREFIX") != null ||
                                           (System.getProperty("java.vendor")?.contains("Android", ignoreCase = true) == true)
-                    if (isAndroidTermux && !AuthPreferences.currentRemoteMode && !ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
+                    if (isAndroidTermux && !AuthPreferences.currentRemoteMode) {
                         if (preload.exists()) envMap.putIfAbsent("LD_PRELOAD", preload.path)
                         envMap.putIfAbsent("PATH", "$files/home/.local/bin:$files/usr/bin:/system/bin")
                     }

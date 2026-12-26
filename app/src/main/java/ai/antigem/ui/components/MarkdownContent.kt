@@ -680,12 +680,8 @@ fun NativeMathView(
             .removePrefix("$").removeSuffix("$")
             .trim()
     }
-    // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams → Chemical equations)
-    val chemOn = ai.antigem.data.render.RenderComponent.CHEM in ai.antigem.data.render.RenderBundle.active.collectAsState().value
-    val texLatex = remember(cleanLatex, chemOn) {
-        if (chemOn) ai.antigem.data.render.ChemNotation.expand(cleanLatex) else cleanLatex
-    }
-    val isChem = texLatex != cleanLatex
+    val texLatex = cleanLatex
+    val isChem = false
 
     val cacheKey = remember(texLatex, textColor, textSizePx) { "$textColor|${textSizePx.toInt()}|$texLatex" }
     val jLatexDrawable = remember(texLatex, textColor, textSizePx, isDark) {
@@ -793,12 +789,7 @@ fun MermaidDiagramView(
     }
 
     val mermaidTheme = if (isDark) "dark" else "default"
-    // the bundled copy when installed and switched on (Settings → STEM & diagrams), else the CDN
-    remember { ai.antigem.data.render.RenderBundle.init(context) }
-    val renderActive by ai.antigem.data.render.RenderBundle.active.collectAsState()
-    val mermaidSrc = if (ai.antigem.data.render.RenderComponent.MERMAID in renderActive)
-        "${ai.antigem.data.render.RenderBundle.BASE_URL}mermaid/mermaid.min.js"
-    else ai.antigem.data.render.RenderBundle.MERMAID_CDN
+    val mermaidSrc = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"
     val htmlContent = remember(safeCode, mermaidTheme, mermaidSrc) {
         """
         <!DOCTYPE html>
@@ -998,7 +989,7 @@ fun MermaidDiagramView(
                                 settings.useWideViewPort = true
                                 settings.builtInZoomControls = true
                                 settings.displayZoomControls = false
-                                webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true, navigate = false)
+                                webViewClient = android.webkit.WebViewClient()
                                 tag = htmlContent
                                 loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                             }
@@ -1231,7 +1222,7 @@ fun MermaidFullscreenDialog(
                                     settings.setSupportZoom(true)
                                     settings.builtInZoomControls = true
                                     settings.displayZoomControls = false
-                                    webViewClient = ai.antigem.data.render.RenderBundle.webViewClient(allowNetwork = true, navigate = false)
+                                    webViewClient = android.webkit.WebViewClient()
                                     webViewRef = this
                                     loadDataWithBaseURL("https://cdn.jsdelivr.net", htmlContent, "text/html", "UTF-8", null)
                                 }
@@ -2670,9 +2661,7 @@ private fun buildRichAnnotatedString(
             val textSizePx = if (density != null) with(density) { 14.5.sp.toPx() } else 38f
             val baseColor = if (isDark) android.graphics.Color.parseColor("#F59E0B") else android.graphics.Color.parseColor("#C2410C")
 
-            // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams), kept one colour
-            val texMath = if (ai.antigem.data.render.RenderBundle.isActive(ai.antigem.data.render.RenderComponent.CHEM))
-                ai.antigem.data.render.ChemNotation.expand(mathContent) else mathContent
+            val texMath = mathContent
             val colorizedMath = if (texMath != mathContent) texMath else colorizeLatexEquation(mathContent, isDark)
             // Throwable: a recursive \newcommand overflows the stack (an Error), see above
             val drawable = if (latexTooHeavy(texMath)) null else try {

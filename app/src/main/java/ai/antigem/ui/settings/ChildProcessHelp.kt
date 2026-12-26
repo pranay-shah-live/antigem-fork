@@ -34,11 +34,8 @@ internal fun ChildProcessHelp(open: (SettingsSection) -> Unit, x11: Boolean = fa
     }
     searchDependency(!supported, key, title) { it == "settings.power.openDeveloper" || it == "settings.setup.checkAdb" }
     ConnectionCard {
-        if (x11) SearchableSetting(SettingsSection.X11_DESKTOP, L.settings.x11Desktop.ifTheDesktopClosesByItself,
-            hint = L.settings.x11Desktop.android12AndNewerStopThe, keywords = "phantom process limit killed crash") {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-        } else SearchableSetting(SettingsSection.BATTERY, L.settings.power.children,
-            hint = L.settings.power.childGuide, keywords = "phantom processes killed signal 9 terminal x11") {
+        SearchableSetting(SettingsSection.BATTERY, L.settings.power.children,
+            hint = L.settings.power.childGuide, keywords = "phantom processes killed signal 9 terminal") {
             Text(title, style = MaterialTheme.typography.titleMedium)
         }
         if (!supported) {
@@ -70,13 +67,8 @@ internal fun ChildProcessHelp(open: (SettingsSection) -> Unit, x11: Boolean = fa
             val reset: @Composable () -> Unit = {
                 TextButton({ restore = true }, enabled = ready) { Text(t.restore) }
             }
-            if (x11) {
-                SearchableSetting(SettingsSection.X11_DESKTOP, L.settings.x11Desktop.turnOffTheLimit) { disable() }
-                SearchableSetting(SettingsSection.X11_DESKTOP, L.settings.power.restore) { reset() }
-            } else {
-                SearchableSetting(SettingsSection.BATTERY, L.settings.x11Desktop.turnOffTheLimit, keywords = "adb phantom process") { disable() }
-                SearchableSetting(SettingsSection.BATTERY, L.settings.power.restore) { reset() }
-            }
+            SearchableSetting(SettingsSection.BATTERY, L.settings.x11Desktop.turnOffTheLimit, keywords = "adb phantom process") { disable() }
+            SearchableSetting(SettingsSection.BATTERY, L.settings.power.restore) { reset() }
         }
         result?.takeIf { it.serial == serial }?.let {
             if (it.busy) {

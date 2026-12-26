@@ -19,10 +19,6 @@ internal fun SettingsRoute.saveRoute() = Bundle().apply {
         is SettingsRoute.Codex -> route.page.name
         is SettingsRoute.OpenCode -> route.page.name
         is SettingsRoute.Dsh -> route.page.name
-        is SettingsRoute.LanguageTexts -> route.id
-        is SettingsRoute.Pet -> route.id
-        is SettingsRoute.ReaGroup -> route.id
-        is SettingsRoute.Ubuntu -> route.path
         else -> null
     }
     putString("arg", argument)
@@ -31,13 +27,7 @@ internal fun SettingsRoute.saveRoute() = Bundle().apply {
 internal fun Bundle.restoreRoute(): SettingsRoute? {
     val section = SettingsSection.entries.find { it.name == getString("section") } ?: return null
     val argument = getString("arg")
-    return when (section) {
-        SettingsSection.LANGUAGE_TEXTS -> argument?.let { SettingsRoute.LanguageTexts(it) }
-        SettingsSection.REA_GROUPS -> argument?.let { SettingsRoute.ReaGroup(it) } ?: SettingsRoute.of(section)
-        SettingsSection.PET_EDIT -> argument?.let { SettingsRoute.Pet(it) }
-        SettingsSection.UBUNTU_CHROOT, SettingsSection.UBUNTU_SESSION, SettingsSection.UBUNTU_STORAGE, SettingsSection.UBUNTU_NETWORK, SettingsSection.UBUNTU_PACKAGES, SettingsSection.UBUNTU_BACKUP, SettingsSection.UBUNTU_MAINTENANCE -> SettingsRoute.Ubuntu(argument, section)
-        else -> SettingsRoute.fromSearch(section, argument)
-    }
+    return SettingsRoute.fromSearch(section, argument)
 }
 
 private fun WindowVisit.saveVisit() = Bundle().apply {

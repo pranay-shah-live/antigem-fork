@@ -1,7 +1,6 @@
 package ai.antigem.data.files
 
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.ComponentName
 import android.content.Context
@@ -60,13 +59,9 @@ import ai.antigem.i18n.L
  *
  * - "AntiGem": the built-in environment's home (files/home), read and written directly. Its `storage` folder (links
  *   to the shared storage, which the picker lists already) is left out.
- * - "AntiGem Ubuntu": the rooted Ubuntu chroot's home (/home/<user>). The app cannot read the rootfs (root-owned
- *   folders under /data/local, SELinux), so everything goes through the chroot's IDE bridge on this phone, which runs
- *   inside Ubuntu as its user: Linux paths, links and owners stay right. It works while that bridge runs; otherwise
- *   the picker shows a message instead of the files.
  *
  * Only the system picker (MANAGE_DOCUMENTS) can browse this provider; other apps get the files or folder the user
- * picks and nothing else. Settings → Files in other apps turns it off (the component is disabled) or hides Ubuntu.
+ * picks and nothing else. Settings → Files in other apps turns it off (the component is disabled).
  *
  * Nothing here may crash the app: provider calls only throw the exception types a client understands, and the
  * threads it starts (file reads, uploads after a save) catch everything.
@@ -77,10 +72,8 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         private const val TAG = "AntiGemDocs"
 
         const val ROOT_HOME = "antigem"
-        const val ROOT_CHROOT = "ubuntu"
 
         private const val PREFS = "file_picker"
-        private const val KEY_SHOW_CHROOT = "show_chroot"
         private const val KEY_SHOW_HIDDEN = "show_hidden"
 
         // AuthPreferences' plain SharedPreferences (read directly: creating an AuthPreferences reloads app-wide state)
@@ -124,14 +117,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
             }.onFailure { Log.w(TAG, "Could not switch the file picker provider: ${it.message}") }
         }
 
-        fun isChrootShown(context: Context): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_CHROOT, true)
-
-        fun setChrootShown(context: Context, on: Boolean) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHOW_CHROOT, on).apply()
-            notifyRootsChanged(context)
-        }
-
         /**
          * Dot files and folders (~/.ssh, ~/.claude, ~/.bashrc…): off by default. Then they are not listed, can't be
          * opened by id (an app with a folder grant could build one), and no new file may get a dot name.
@@ -144,13 +129,10 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
             notifyRootsChanged(context)
         }
 
-        /** The picker caches the locations: tells it they changed (chroot installed, removed or switched). */
+        /** The picker caches the locations: tells it they changed. */
         fun notifyRootsChanged(context: Context) {
             runCatching { context.contentResolver.notifyChange(DocumentsContract.buildRootsUri(authority(context)), null) }
         }
-
-        /** The Ubuntu chroot's home folder for its user. */
-        fun chrootHome(user: String): String = if (user == "root") "/root" else "/home/$user"
 
         /**
          * Opens Android's Files app at one of the locations. False when no app on this phone can show it (some phone
@@ -227,30 +209,8 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     }
 
-    /** The Ubuntu chroot's bridge: where it listens and what it needs to let the app in. */
-    private data class Chroot(val home: String, val baseUrl: String, val token: String)
-
-    /** One file or folder as the chroot's bridge lists it. */
-    private data class RemoteEntry(val name: String, val path: String, val isDir: Boolean, val size: Long, val modTime: Long)
-
-    private val http: OkHttpClient by lazy {
-        OkHttpClient.Builder().proxySelector(ai.antigem.data.remote.core.LocalDirectProxySelector)
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.MINUTES)
-            .build()
-    }
-
-    /** Uploads of files saved into Ubuntu (after the app that wrote them closed them). */
-    private val uploads by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "picker-upload").apply { isDaemon = true } } }
-
     /** Runs the close listeners of the files this provider hands out. */
     private val closeHandler: Handler by lazy { Handler(HandlerThread("picker-close").apply { start() }.looper) }
-
-    /** Folder listings of the chroot, kept a few seconds: the picker asks for the same folder several times in a row. */
-    private val listCache = object : LinkedHashMap<String, Pair<Long, List<RemoteEntry>>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<RemoteEntry>>>?) = size > 32
-    }
 
     override fun onCreate(): Boolean = true
 
@@ -284,7 +244,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         val context = context ?: return c
         try {
             val flags = Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_LOCAL_ONLY
-            // the chroot's rootfs is on /data too (chrootctl only installs there)
             val free = runCatching { Environment.getDataDirectory().usableSpace }.getOrDefault(0L)
             val icon = context.applicationInfo.icon
             if (homeDir(context).isDirectory) {
@@ -293,17 +252,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
                     .add(Root.COLUMN_DOCUMENT_ID, "$ROOT_HOME:")
                     .add(Root.COLUMN_TITLE, "AntiGem")
                     .add(Root.COLUMN_SUMMARY, L.files.antiGemDocumentsProvider.homeFolder)
-                    .add(Root.COLUMN_FLAGS, flags)
-                    .add(Root.COLUMN_ICON, icon)
-                    .add(Root.COLUMN_AVAILABLE_BYTES, free)
-                    .add(Root.COLUMN_MIME_TYPES, "*/*")
-            }
-            chrootOrNull(context)?.let { ch ->
-                c.newRow()
-                    .add(Root.COLUMN_ROOT_ID, ROOT_CHROOT)
-                    .add(Root.COLUMN_DOCUMENT_ID, "$ROOT_CHROOT:${ch.home}")
-                    .add(Root.COLUMN_TITLE, "AntiGem Ubuntu")
-                    .add(Root.COLUMN_SUMMARY, ch.home)
                     .add(Root.COLUMN_FLAGS, flags)
                     .add(Root.COLUMN_ICON, icon)
                     .add(Root.COLUMN_AVAILABLE_BYTES, free)
@@ -321,24 +269,8 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
     override fun queryDocument(documentId: String?, projection: Array<out String>?): Cursor = guard("queryDocument") {
         val id = documentId ?: throw FileNotFoundException("No document")
         val c = MatrixCursor(projection ?: DOCUMENT_PROJECTION)
-        when (rootOf(id)) {
-            ROOT_HOME -> {
-                val rel = localRel(id)
-                addLocalRow(c, rel, localFile(rel))
-            }
-            else -> {
-                val ch = chroot()
-                val path = chrootPath(id, ch)
-                if (path == ch.home) addRemoteRow(c, RemoteEntry(L.files.antiGemDocumentsProvider.ubuntuHome, path, true, 0, 0), ch)
-                else {
-                    val parent = parentOf(path)
-                    val name = path.substringAfterLast('/')
-                    val entry = listRemote(ch, parent, cached = true).firstOrNull { it.name == name }
-                        ?: throw FileNotFoundException("$path not found")
-                    addRemoteRow(c, entry, ch)
-                }
-            }
-        }
+        val rel = localRel(id)
+        addLocalRow(c, rel, localFile(rel))
         c
     }
 
@@ -347,29 +279,14 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
             val id = parentDocumentId ?: throw FileNotFoundException("No folder")
             val context = ctx()
             val c = MatrixCursor(projection ?: DOCUMENT_PROJECTION)
-            when (rootOf(id)) {
-                ROOT_HOME -> {
-                    val rel = localRel(id)
-                    val dir = localFile(rel)
-                    val children = dir.listFiles() ?: throw FileNotFoundException("Cannot open ${dir.name}")
-                    val hidden = isHiddenShown(context)
-                    for (f in children) {
-                        if (rel.isEmpty() && f.name == "storage") continue
-                        if (!hidden && f.name.startsWith(".")) continue
-                        addLocalRow(c, join(rel, f.name), f)
-                    }
-                }
-                else -> {
-                    val ch = chroot()
-                    val dir = chrootPath(id, ch)
-                    try {
-                        val hidden = isHiddenShown(context)
-                        listRemote(ch, dir, cached = false).forEach { if (hidden || !it.name.startsWith(".")) addRemoteRow(c, it, ch) }
-                    } catch (e: FileNotFoundException) {
-                        // the picker shows this text in place of the files
-                        c.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, e.message) }
-                    }
-                }
+            val rel = localRel(id)
+            val dir = localFile(rel)
+            val children = dir.listFiles() ?: throw FileNotFoundException("Cannot open ${dir.name}")
+            val hidden = isHiddenShown(context)
+            for (f in children) {
+                if (rel.isEmpty() && f.name == "storage") continue
+                if (!hidden && f.name.startsWith(".")) continue
+                addLocalRow(c, join(rel, f.name), f)
             }
             c.setNotificationUri(context.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(context), id))
             c
@@ -380,19 +297,7 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
             val c = MatrixCursor(projection ?: DOCUMENT_PROJECTION)
             val q = query?.trim()?.lowercase(Locale.ROOT).orEmpty()
             if (q.isEmpty()) return@guard c
-            when (rootId) {
-                ROOT_HOME -> searchLocal(q, c)
-                ROOT_CHROOT -> {
-                    val ch = chroot()
-                    val hidden = if (q.startsWith(".")) 1 else 0
-                    val o = bridgeGet(ch, "/api/fs/search?dir=${enc(ch.home)}&q=${enc(q)}&hidden=$hidden&limit=$SEARCH_LIMIT")
-                    val arr = o.optJSONArray("items") ?: JSONArray()
-                    for (i in 0 until arr.length()) {
-                        val e = parseRemote(arr.getJSONObject(i))
-                        if (inside(e.path, ch.home) && e.path != ch.home) addRemoteRow(c, e, ch)
-                    }
-                }
-            }
+            if (rootId == ROOT_HOME) searchLocal(q, c)
             c
         }
 
@@ -400,19 +305,9 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         val parent = parentDocumentId ?: return false
         val child = documentId ?: return false
         return try {
-            when {
-                rootOf(parent) != rootOf(child) -> false
-                rootOf(parent) == ROOT_HOME -> {
-                    val p = localRel(parent)
-                    val c = localRel(child)
-                    p.isEmpty() || c == p || c.startsWith("$p/")
-                }
-                else -> {
-                    val p = parent.substringAfter(':').let { segments(it)?.joinToString("/", prefix = "/") } ?: return false
-                    val c = child.substringAfter(':').let { segments(it)?.joinToString("/", prefix = "/") } ?: return false
-                    inside(c, p)
-                }
-            }
+            val p = localRel(parent)
+            val c = localRel(child)
+            p.isEmpty() || c == p || c.startsWith("$p/")
         } catch (_: Exception) {
             false
         }
@@ -423,21 +318,9 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         val child = childDocumentId ?: throw FileNotFoundException("No document")
         val root = rootOf(child)
         val ids = mutableListOf<String>()
-        if (root == ROOT_HOME) {
-            val parts = segments(localRel(child)).orEmpty()
-            ids += "$ROOT_HOME:"
-            for (i in parts.indices) ids += "$ROOT_HOME:" + parts.subList(0, i + 1).joinToString("/")
-        } else {
-            val ch = chroot()
-            val path = chrootPath(child, ch)
-            ids += "$ROOT_CHROOT:${ch.home}"
-            val below = path.removePrefix(ch.home).trim('/')
-            var cur = ch.home
-            if (below.isNotEmpty()) for (name in below.split('/')) {
-                cur = "$cur/$name"
-                ids += "$ROOT_CHROOT:$cur"
-            }
-        }
+        val parts = segments(localRel(child)).orEmpty()
+        ids += "$ROOT_HOME:"
+        for (i in parts.indices) ids += "$ROOT_HOME:" + parts.subList(0, i + 1).joinToString("/")
         if (parentDocumentId != null) {
             val at = ids.indexOf(parentDocumentId)
             if (at < 0) throw FileNotFoundException("$childDocumentId is not inside $parentDocumentId")
@@ -452,24 +335,15 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
     override fun openDocument(documentId: String?, mode: String?, signal: CancellationSignal?): ParcelFileDescriptor = guard("openDocument") {
         val id = documentId ?: throw FileNotFoundException("No document")
         val m = (mode ?: "r").lowercase(Locale.ROOT)
-        when (rootOf(id)) {
-            ROOT_HOME -> {
-                val rel = localRel(id)
-                val file = localFile(rel)
-                if (file.isDirectory) throw FileNotFoundException("${file.name} is a folder")
-                val pfdMode = ParcelFileDescriptor.parseMode(m)
-                if (m == "r") ParcelFileDescriptor.open(file, pfdMode)
-                else {
-                    val context = ctx()
-                    // tells the picker (and an open folder in it) that the file changed
-                    ParcelFileDescriptor.open(file, pfdMode, closeHandler) { notifyChildren(context, "$ROOT_HOME:${parentRel(rel)}") }
-                }
-            }
-            else -> {
-                val ch = chroot()
-                val path = chrootPath(id, ch)
-                if (m == "r") openRemoteRead(ch, path) else openRemoteWrite(ch, path, m, id)
-            }
+        val rel = localRel(id)
+        val file = localFile(rel)
+        if (file.isDirectory) throw FileNotFoundException("${file.name} is a folder")
+        val pfdMode = ParcelFileDescriptor.parseMode(m)
+        if (m == "r") ParcelFileDescriptor.open(file, pfdMode)
+        else {
+            val context = ctx()
+            // tells the picker (and an open folder in it) that the file changed
+            ParcelFileDescriptor.open(file, pfdMode, closeHandler) { notifyChildren(context, "$ROOT_HOME:${parentRel(rel)}") }
         }
     }
 
@@ -507,8 +381,7 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         val mime = mimeType ?: "application/octet-stream"
         val isDir = mime == Document.MIME_TYPE_DIR
         val context = ctx()
-        val newId = when (rootOf(parentId)) {
-            ROOT_HOME -> {
+        val newId = run {
                 val rel = localRel(parentId)
                 val dir = localFile(rel)
                 if (!dir.isDirectory) throw FileNotFoundException("${dir.name} is not a folder")
@@ -518,17 +391,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
                 val ok = if (isDir) f.mkdir() else f.createNewFile()
                 if (!ok) throw IllegalStateException("Could not create $name")
                 "$ROOT_HOME:${join(rel, name)}"
-            }
-            else -> {
-                val ch = chroot()
-                val dir = chrootPath(parentId, ch)
-                val existing = listRemote(ch, dir, cached = false).map { it.name }.toSet()
-                val name = uniqueName(cleanName(displayName, mime), isDir) { it in existing }
-                requireVisibleName(name)
-                val o = bridgePost(ch, "/api/fs/new", JSONObject().put("dir", dir).put("name", name).put("isDir", isDir))
-                forget(dir)
-                "$ROOT_CHROOT:" + o.optString("path").ifBlank { "$dir/$name" }
-            }
         }
         notifyChildren(context, parentId)
         newId
@@ -537,8 +399,7 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
     override fun renameDocument(documentId: String?, displayName: String?): String? = guard("renameDocument") {
         val id = documentId ?: throw FileNotFoundException("No document")
         val context = ctx()
-        when (rootOf(id)) {
-            ROOT_HOME -> {
+        run {
                 val rel = localRel(id)
                 if (rel.isEmpty()) throw UnsupportedOperationException("The home folder cannot be renamed")
                 val file = localFile(rel)
@@ -552,41 +413,17 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
                 if (!file.renameTo(target)) throw IllegalStateException("Could not rename ${file.name}")
                 notifyChildren(context, "$ROOT_HOME:${parentRel(rel)}")
                 "$ROOT_HOME:${join(parentRel(rel), name)}"
-            }
-            else -> {
-                val ch = chroot()
-                val path = chrootPath(id, ch)
-                if (path == ch.home) throw UnsupportedOperationException("The home folder cannot be renamed")
-                val name = (displayName ?: "").replace('/', '_').trim()
-                if (name.isEmpty() || name == path.substringAfterLast('/')) return@guard null
-                requireVisibleName(name)
-                val o = bridgePost(ch, "/api/fs/rename", JSONObject().put("path", path).put("newName", name))
-                forget(parentOf(path))
-                notifyChildren(context, "$ROOT_CHROOT:${parentOf(path)}")
-                "$ROOT_CHROOT:" + o.optString("path").ifBlank { parentOf(path) + "/" + name }
-            }
         }
     }
 
     override fun deleteDocument(documentId: String?) = guard("deleteDocument") {
         val id = documentId ?: throw FileNotFoundException("No document")
         val context = ctx()
-        when (rootOf(id)) {
-            ROOT_HOME -> {
+        run {
                 val rel = localRel(id)
                 if (rel.isEmpty()) throw UnsupportedOperationException("The home folder cannot be deleted")
                 deleteLocal(localFile(rel))
                 notifyChildren(context, "$ROOT_HOME:${parentRel(rel)}")
-            }
-            else -> {
-                val ch = chroot()
-                val path = chrootPath(id, ch)
-                if (path == ch.home) throw UnsupportedOperationException("The home folder cannot be deleted")
-                val o = bridgePost(ch, "/api/fs/delete", JSONObject().put("paths", JSONArray(listOf(path))))
-                firstError(o)?.let { throw IllegalStateException(it) }
-                forget(parentOf(path))
-                notifyChildren(context, "$ROOT_CHROOT:${parentOf(path)}")
-            }
         }
         revokeDocumentPermission(id)
     }
@@ -603,14 +440,13 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
     override fun moveDocument(sourceDocumentId: String?, sourceParentDocumentId: String?, targetParentDocumentId: String?): String =
         transfer(sourceDocumentId, targetParentDocumentId, move = true)
 
-    /** Copies or moves inside one location; between AntiGem and Ubuntu the picker copies the bytes itself. */
+    /** Copies or moves inside one location. */
     private fun transfer(sourceId: String?, targetParentId: String?, move: Boolean): String = guard(if (move) "moveDocument" else "copyDocument") {
         val src = sourceId ?: throw FileNotFoundException("No document")
         val dst = targetParentId ?: throw FileNotFoundException("No folder")
         if (rootOf(src) != rootOf(dst)) throw UnsupportedOperationException("Between locations the picker copies the file itself")
         val context = ctx()
-        val newId = when (rootOf(src)) {
-            ROOT_HOME -> {
+        val newId = run {
                 val srcRel = localRel(src)
                 val dstRel = localRel(dst)
                 if (srcRel.isEmpty()) throw UnsupportedOperationException("The home folder cannot be moved")
@@ -630,26 +466,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
                     copyLocal(from, to)
                 }
                 "$ROOT_HOME:${join(dstRel, name)}"
-            }
-            else -> {
-                val ch = chroot()
-                val from = chrootPath(src, ch)
-                val dir = chrootPath(dst, ch)
-                if (from == ch.home) throw UnsupportedOperationException("The home folder cannot be moved")
-                if (inside(dir, from)) throw IllegalArgumentException("A folder cannot go inside itself")
-                val o = bridgePost(
-                    ch, "/api/fs/transfer",
-                    JSONObject().put("sources", JSONArray(listOf(from))).put("targetDir", dir).put("move", move).put("conflict", "rename")
-                )
-                firstError(o)?.let { throw IllegalStateException(it) }
-                val target = o.optJSONArray("results")?.optJSONObject(0)?.optString("target").orEmpty()
-                forget(dir)
-                if (move) {
-                    forget(parentOf(from))
-                    notifyChildren(context, "$ROOT_CHROOT:${parentOf(from)}")
-                }
-                "$ROOT_CHROOT:" + target.ifBlank { dir + "/" + from.substringAfterLast('/') }
-            }
         }
         notifyChildren(context, dst)
         newId
@@ -661,7 +477,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
 
     private fun rootOf(documentId: String): String = when (documentId.substringBefore(':', "")) {
         ROOT_HOME -> ROOT_HOME
-        ROOT_CHROOT -> ROOT_CHROOT
         else -> throw FileNotFoundException("Unknown document $documentId")
     }
 
@@ -806,322 +621,6 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    // =================================================================== Ubuntu chroot (through its bridge)
-
-    /** The chroot shown in the picker, or null when there is none or the user hid it. */
-    private fun chrootOrNull(context: Context): Chroot? {
-        // the normal build can't run the chroot's bridge, which these files come through
-        if (!ai.antigem.BuildConfig.HAS_CHROOT || !isChrootShown(context)) return null
-        val install = runCatching { ChrootManager.activeInstall(context) }.getOrNull() ?: return null
-        val sync = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
-        // with the chroot as the phone's runtime, a bridge address the user set on this phone is the chroot's
-        val chrootMode = sync.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
-        val saved = sync.getString("agy_bridge_http_url", null)?.trim().orEmpty()
-        val savedIsLocal = runCatching { AuthPreferences.isLoopbackHost(java.net.URI(saved).host ?: "") }.getOrDefault(false)
-        val base = if (chrootMode && savedIsLocal) saved else AuthPreferences.DEFAULT_CHROOT_BRIDGE_HTTP_URL
-        val token = sync.getString("security_token", null).orEmpty()
-        return Chroot(chrootHome(install.user.ifBlank { "ubuntu" }), base.trimEnd('/'), token)
-    }
-
-    private fun chroot(): Chroot =
-        chrootOrNull(ctx()) ?: throw FileNotFoundException("The Ubuntu chroot is not set up in AntiGem (or hidden in its settings)")
-
-    /** The Linux path of a chroot document; only the home folder and what is below it. */
-    private fun chrootPath(documentId: String, ch: Chroot): String {
-        val parts = segments(documentId.substringAfter(':', "")) ?: throw FileNotFoundException("Bad path in $documentId")
-        if (hiddenBlocked(parts)) throw FileNotFoundException("Hidden files are not shown here")
-        val path = parts.joinToString("/", prefix = "/")
-        if (!inside(path, ch.home)) throw FileNotFoundException("$path is outside the Ubuntu home folder")
-        return path
-    }
-
-    private fun inside(path: String, base: String) = path == base || path.startsWith("$base/")
-
-    private fun parentOf(path: String) = path.substringBeforeLast('/', "").ifEmpty { "/" }
-
-    private fun request(ch: Chroot, path: String): Request.Builder =
-        Request.Builder().url(ch.baseUrl + path).header(AuthPreferences.buildFramedHeader(ch.token), "true")
-
-    private fun notRunning() = FileNotFoundException(
-        "Ubuntu is not running. Open AntiGem and start the Ubuntu chroot, then come back here."
-    )
-
-    private fun execute(ch: Chroot, req: Request, client: OkHttpClient = http): JSONObject {
-        val resp = try {
-            client.newCall(req).execute()
-        } catch (e: IOException) {
-            throw notRunning()
-        }
-        return resp.use { r ->
-            val raw = r.body?.string().orEmpty()
-            val o = runCatching { JSONObject(raw) }.getOrNull()
-            when {
-                r.code == 401 || r.code == 403 -> throw FileNotFoundException("Ubuntu's IDE bridge refused AntiGem (security token). Restart it from AntiGem.")
-                r.code != 200 -> throw FileNotFoundException(o?.optString("error")?.ifBlank { null } ?: "Ubuntu's IDE bridge answered ${r.code}")
-                o == null -> throw FileNotFoundException("Ubuntu's IDE bridge sent an unexpected answer")
-                else -> o
-            }
-        }
-    }
-
-    private fun bridgeGet(ch: Chroot, path: String): JSONObject = execute(ch, request(ch, path).get().build())
-
-    private fun bridgePost(ch: Chroot, path: String, body: JSONObject): JSONObject {
-        val o = execute(ch, request(ch, path).post(body.toString().toRequestBody(JSON)).build())
-        if (o.has("success") && !o.optBoolean("success") && !o.has("results")) {
-            throw IllegalStateException(o.optString("error").ifBlank { L.files.antiGemDocumentsProvider.ubuntusIdeBridgeCouldNotDo })
-        }
-        return o
-    }
-
-    /** The first failure of a batch answer (delete, transfer), or null. */
-    private fun firstError(o: JSONObject): String? {
-        val results = o.optJSONArray("results") ?: return o.optString("error").ifBlank { null }
-        for (i in 0 until results.length()) {
-            val e = results.optJSONObject(i)?.optString("error").orEmpty()
-            if (e.isNotBlank()) return e
-        }
-        return null
-    }
-
-    private fun parseRemote(o: JSONObject) = RemoteEntry(
-        name = o.optString("name"), path = o.optString("path"), isDir = o.optBoolean("isDir"),
-        size = o.optLong("size"), modTime = o.optLong("modTime")
-    )
-
-    private fun listRemote(ch: Chroot, dir: String, cached: Boolean): List<RemoteEntry> {
-        if (cached) synchronized(listCache) {
-            listCache[dir]?.let { (at, list) -> if (System.currentTimeMillis() - at < LIST_CACHE_MILLIS) return list }
-        }
-        val o = bridgeGet(ch, "/api/fs/browse?dir=${enc(dir)}")
-        // a bridge whose home is under /data is AntiGem's own (Termux), not Ubuntu's
-        if (o.optString("homePath").startsWith("/data/")) {
-            throw FileNotFoundException("Ubuntu is not running (AntiGem's own bridge answered). Start the Ubuntu chroot in AntiGem.")
-        }
-        val arr = o.optJSONArray("items") ?: JSONArray()
-        val list = (0 until arr.length()).map { parseRemote(arr.getJSONObject(it)) }.filter { it.name.isNotEmpty() }
-        synchronized(listCache) { listCache[dir] = System.currentTimeMillis() to list }
-        return list
-    }
-
-    private fun forget(dir: String) = synchronized(listCache) { listCache.remove(dir) }
-
-    private fun addRemoteRow(c: MatrixCursor, e: RemoteEntry, ch: Chroot) {
-        val isRoot = e.path == ch.home
-        val mime = if (e.isDir) Document.MIME_TYPE_DIR else mimeOf(e.name)
-        var flags = if (e.isDir) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE
-        if (!isRoot) {
-            flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_COPY or
-                Document.FLAG_SUPPORTS_MOVE or Document.FLAG_SUPPORTS_REMOVE
-        }
-        c.newRow()
-            .add(Document.COLUMN_DOCUMENT_ID, "$ROOT_CHROOT:${e.path}")
-            .add(Document.COLUMN_DISPLAY_NAME, e.name)
-            .add(Document.COLUMN_MIME_TYPE, mime)
-            .add(Document.COLUMN_SIZE, if (e.isDir) null else e.size)
-            .add(Document.COLUMN_LAST_MODIFIED, if (e.modTime > 0) e.modTime else null)
-            .add(Document.COLUMN_FLAGS, flags)
-    }
-
-    /** Reading a chroot file: streamed from the bridge with seeking (Android 8+), or copied to the cache first. */
-    private fun openRemoteRead(ch: Chroot, path: String): ParcelFileDescriptor {
-        val st = bridgeGet(ch, "/api/fs/stat?path=${enc(path)}")
-        if (st.optBoolean("isDir")) throw FileNotFoundException("${path.substringAfterLast('/')} is a folder")
-        val size = st.optLong("size").coerceAtLeast(0L)
-        val context = ctx()
-        if (Build.VERSION.SDK_INT >= 26) {
-            val thread = HandlerThread("picker-read").apply { start() }
-            try {
-                val sm = context.getSystemService(StorageManager::class.java) ?: throw IOException("No storage service")
-                return sm.openProxyFileDescriptor(
-                    ParcelFileDescriptor.MODE_READ_ONLY, RemoteReader(ch, path, size, thread), Handler(thread.looper)
-                )
-            } catch (e: Exception) {
-                // Android could not set the stream up: a copy in the cache works as well (only slower for big files)
-                thread.quitSafely()
-                Log.w(TAG, "Streaming $path failed, copying it instead: ${e.message}")
-            }
-        }
-        val tmp = File(transferDir(context), UUID.randomUUID().toString())
-        try {
-            download(ch, path, tmp)
-            return ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY, closeHandler) { tmp.delete() }
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
-        }
-    }
-
-    /**
-     * Writing a chroot file: the app writes a file in AntiGem's cache (seeking works, which many apps need), and once
-     * it closes it the file goes to Ubuntu. A failed upload shows a message, since the app that saved has moved on.
-     */
-    private fun openRemoteWrite(ch: Chroot, path: String, mode: String, documentId: String): ParcelFileDescriptor {
-        val context = ctx()
-        // Ubuntu must be running now: the app would otherwise write the whole file before learning it cannot be saved
-        listRemote(ch, parentOf(path), cached = true)
-        val tmp = File(transferDir(context), UUID.randomUUID().toString())
-        // "rw" and "wa" keep what is in the file; "w", "wt" and "rwt" start empty
-        val keep = mode.contains('a') || mode == "rw"
-        try {
-            if (keep) download(ch, path, tmp) else if (!tmp.createNewFile()) throw IOException("Could not create a temporary file")
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
-        }
-        val before = tmp.lastModified() to tmp.length()
-        return try {
-            ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.parseMode(mode), closeHandler) { error ->
-                try {
-                    // the app died while writing: keep Ubuntu's file as it was rather than save half of it
-                    val abandoned = error != null && error !is ParcelFileDescriptor.FileDescriptorDetachedException
-                    val unchanged = keep && (tmp.lastModified() to tmp.length()) == before
-                    if (abandoned || unchanged) {
-                        tmp.delete()
-                    } else {
-                        uploads.execute { uploadSaved(context, ch, path, tmp, documentId) }
-                    }
-                } catch (e: Throwable) {
-                    Log.w(TAG, "Saving $path into Ubuntu failed", e)
-                    tmp.delete()
-                }
-            }
-        } catch (e: Exception) {
-            tmp.delete()
-            throw e
-        }
-    }
-
-    private fun uploadSaved(context: Context, ch: Chroot, path: String, tmp: File, documentId: String) {
-        try {
-            val req = request(ch, "/api/fs/upload?path=${enc(path)}&conflict=overwrite").post(tmp.asRequestBody(OCTET)).build()
-            execute(ch, req)
-            forget(parentOf(path))
-            notifyChildren(context, "$ROOT_CHROOT:${parentOf(path)}")
-            runCatching { context.contentResolver.notifyChange(DocumentsContract.buildDocumentUri(authority(context), documentId), null) }
-        } catch (e: Throwable) {
-            Log.w(TAG, "Saving $path into Ubuntu failed", e)
-            toast(context, L.files.antiGemDocumentsProvider.couldNotSaveNameIntoUbuntu(path.substringAfterLast('/'), e.message ?: L.files.antiGemDocumentsProvider.unknownError))
-        } finally {
-            tmp.delete()
-        }
-    }
-
-    private fun download(ch: Chroot, path: String, dest: File) {
-        val resp = try {
-            transferClient.newCall(request(ch, "/api/fs/raw?path=${enc(path)}").get().build()).execute()
-        } catch (e: IOException) {
-            throw notRunning()
-        }
-        resp.use { r ->
-            if (r.code == 404) throw FileNotFoundException("${path.substringAfterLast('/')} not found")
-            if (!r.isSuccessful) throw FileNotFoundException("Ubuntu's IDE bridge answered ${r.code}")
-            val body = r.body ?: throw FileNotFoundException("Empty answer")
-            body.byteStream().use { input -> dest.outputStream().use { input.copyTo(it, 64 * 1024) } }
-        }
-    }
-
-    /** No read timeout between chunks of a big file the app reads slowly. */
-    private val transferClient: OkHttpClient by lazy {
-        http.newBuilder().readTimeout(10, TimeUnit.MINUTES).build()
-    }
-
-    private fun transferDir(context: Context): File {
-        val dir = File(context.cacheDir, "picker-transfer")
-        dir.mkdirs()
-        // what an earlier run left (the app was killed during a save): files older than a day
-        runCatching {
-            val old = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-            dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
-        }
-        return dir
-    }
-
-    /**
-     * Serves reads of a chroot file from one HTTP stream that keeps going while the app reads in order; a jump
-     * (seek) starts a new ranged request. Runs on its own thread, which ends when the app closes the file.
-     */
-    @RequiresApi(26)
-    private inner class RemoteReader(
-        private val ch: Chroot,
-        private val path: String,
-        private val fileSize: Long,
-        private val thread: HandlerThread
-    ) : ProxyFileDescriptorCallback() {
-        private var response: Response? = null
-        private var stream: InputStream? = null
-        private var position = -1L
-
-        override fun onGetSize(): Long = fileSize
-
-        override fun onRead(offset: Long, size: Int, data: ByteArray): Int {
-            try {
-                if (offset >= fileSize || size <= 0) return 0
-                if (stream == null || offset != position) reopen(offset)
-                val input = stream ?: throw ErrnoException("read", OsConstants.EIO)
-                val want = minOf(size.toLong(), data.size.toLong(), fileSize - offset).toInt()
-                var done = 0
-                while (done < want) {
-                    val n = input.read(data, done, want - done)
-                    if (n < 0) break
-                    done += n
-                }
-                position = offset + done
-                return done
-            } catch (e: ErrnoException) {
-                closeStream()
-                throw e
-            } catch (e: Throwable) {
-                Log.w(TAG, "Reading $path from Ubuntu failed: ${e.message}")
-                closeStream()
-                throw ErrnoException("read", OsConstants.EIO)
-            }
-        }
-
-        private fun reopen(offset: Long) {
-            closeStream()
-            val req = request(ch, "/api/fs/raw?path=${enc(path)}").header("Range", "bytes=$offset-").get().build()
-            val r = transferClient.newCall(req).execute()
-            if (r.code != 206 && r.code != 200) {
-                r.close()
-                throw ErrnoException("open", if (r.code == 404) OsConstants.ENOENT else OsConstants.EIO)
-            }
-            val input = r.body?.byteStream() ?: run { r.close(); throw ErrnoException("open", OsConstants.EIO) }
-            // a server that ignores Range sends the whole file: skip to the offset
-            if (r.code == 200 && offset > 0) {
-                var left = offset
-                while (left > 0) {
-                    val skipped = input.skip(left)
-                    if (skipped <= 0) {
-                        if (input.read() < 0) break
-                        left--
-                    } else {
-                        left -= skipped
-                    }
-                }
-            }
-            response = r
-            stream = input
-            position = offset
-        }
-
-        private fun closeStream() {
-            runCatching { stream?.close() }
-            runCatching { response?.close() }
-            stream = null
-            response = null
-            position = -1L
-        }
-
-        override fun onRelease() {
-            try {
-                closeStream()
-            } finally {
-                thread.quitSafely()
-            }
-        }
-    }
-
     // =================================================================== helpers
 
     private fun notifyChildren(context: Context, folderId: String) {
@@ -1130,9 +629,4 @@ class AntiGemDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    private fun toast(context: Context, text: String) {
-        Handler(Looper.getMainLooper()).post {
-            runCatching { Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show() }
-        }
-    }
 }

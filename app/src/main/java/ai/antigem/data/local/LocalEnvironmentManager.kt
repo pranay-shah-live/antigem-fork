@@ -265,7 +265,7 @@ object LocalEnvironmentManager {
     /** The phone's runtime is installed: the Ubuntu chroot when it is the chosen one, else the Termux environment. */
     fun isInstalled(context: Context): Boolean {
         if (AuthPreferences(context).isChrootModeSync()) {
-            return ai.antigem.data.local.chroot.ChrootManager.activeInstall(context) != null
+            return false
         }
         return isTermuxInstalled(context)
     }
@@ -1551,16 +1551,8 @@ object LocalEnvironmentManager {
     private suspend fun finishInstallation(appContext: Context, authPreferences: AuthPreferences, version: String) {
         // Save installation state in preferences; the environment just installed becomes the phone's runtime
         // (an Ubuntu chroot stays installed and can be chosen again in Settings → Where agents run).
-        // Coming from the chroot: its bridge outlives the app, so it is stopped (and its terminals closed) first
-        val wasChroot = authPreferences.isChrootModeSync()
-        if (wasChroot) {
-            log("Stopping the Ubuntu chroot's bridge: the agents move to AntiGem's built-in environment…")
-            runCatching { LocalServerManager.stopServerCompletely() }
-            runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext) }
-            runCatching { LocalTerminalManager.closeAll() }
-        }
         val usage = getFormattedDiskSpace(appContext)
-        authPreferences.setEnvironmentType(ai.antigem.data.local.chroot.ChrootManager.ENV_TERMUX)
+        authPreferences.setEnvironmentType("termux")
         authPreferences.applyLocalRuntimeUrls(chroot = false)
         authPreferences.setLocalToolsEnabled(true)
         authPreferences.setTerminalToolEnabled(true)
@@ -1575,7 +1567,7 @@ object LocalEnvironmentManager {
         updateInstallNotification(appContext, L.local.environmentManager.installationComplete, L.local.environmentManager.termuxLinuxEnvironmentIsVerifiedAnd, 100, ongoing = false, force = true)
         log("✓ Local environment ready")
         runCatching {
-            if (wasChroot && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
+            if (false) {
                 LocalServerManager.startServer(appContext, forceRestart = true)
             } else {
                 LocalTerminalManager.autoLaunchServerIfReady(appContext)
@@ -2449,10 +2441,6 @@ All files created here persist inside the application.
         Log.d(TAG, "[Reset] Triggering Android OS application data wipe...")
         try {
             LocalServerManager.forceKillAll()
-        } catch (_: Exception) {}
-        // nothing of an Ubuntu chroot may run (or stay mounted) while Android deletes the app's data
-        try {
-            ai.antigem.data.local.chroot.ChrootManager.stopAllBlocking(context)
         } catch (_: Exception) {}
 
         try {

@@ -30,7 +30,6 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalTerminalManager
 import ai.antigem.ui.bubble.FloatingChatActivity
 import ai.antigem.ui.components.PermissionUtils
-import ai.antigem.ui.components.pet.PetFloating
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -167,14 +166,12 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         // A restart after a Recents swipe can deliver onTaskRemoved without onStartCommand.
-        serviceScope.launch { PetFloating.attach(this@AntiGemService) }
         WorkPower.serviceStarted(true)
         serviceScope.launch { WorkPower.status.collect { updateNotification() } }
         observeTerminalSessions()
         observeWorkingChats()
         observeTeams()
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
-        ai.antigem.data.websync.WebSyncManager.startIfEnabled(this)
     }
 
     /** Teams' line: only its text changes this notification (no sound, no new notification), and only when it differs. */
@@ -241,7 +238,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        ai.antigem.data.websync.WebSyncManager.stop()
         serviceScope.cancel()
         if (foreground.compareAndSet(this, null)) WorkPower.serviceStarted(false)
 
@@ -400,10 +396,8 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
     private fun buildNotification(): Notification {
         val wakeLockHeld = WorkPower.manualHeld
 
-        val webClients = ai.antigem.data.websync.server.WebSyncServer.peekInstance()?.activeClientCount?.value ?: 0
         val sessionText = "$currentSessionCount " + (if (currentSessionCount == 1) "session" else "sessions") +
-            (if (currentRunCount > 0) " · $currentRunCount running" else "") +
-            (if (webClients > 0) " · $webClients web" else "")
+            (if (currentRunCount > 0) " · $currentRunCount running" else "")
         val baseText = if (wakeLockHeld) L.service.antiGemService.sessiontextWakeLockHeld(sessionText) else sessionText
         val automatic = L.settings.power.automaticActive.takeIf { WorkPower.status.value.automatic }
         val notificationText = listOfNotNull(workingLine, teamsLine, automatic, baseText).joinToString(" · ")
@@ -505,12 +499,6 @@ open class AntiGemService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             LocalTerminalManager.closeAll()
         } catch (e: Exception) {
             Log.w(TAG, "Error closing terminal sessions: ${e.message}")
-        }
-        // the Ubuntu chroot runs outside the app's processes: Settings → Ubuntu chroot says what happens to it now
-        try {
-            ai.antigem.data.local.chroot.ChrootManager.onAppExit(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "Error applying the chroot exit setting: ${e.message}")
         }
         try {
             // An Exit from the notification can happen while an AntiGem activity is on screen.

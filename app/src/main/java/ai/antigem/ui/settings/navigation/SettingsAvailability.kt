@@ -29,8 +29,6 @@ internal data class SettingsAvailability(
         SettingsSection.DEVELOPER, SettingsSection.DIAGNOSTICS,
         SettingsSection.DEV_LOGS, SettingsSection.DEV_RUNTIME -> developer
         SettingsSection.DONATE -> false
-        SettingsSection.ANDROID_DEV -> BuildConfig.TARGET_ABI != "x86_64"
-        SettingsSection.UBUNTU_CHROOT, SettingsSection.UBUNTU_SESSION, SettingsSection.UBUNTU_STORAGE, SettingsSection.UBUNTU_NETWORK, SettingsSection.UBUNTU_PACKAGES, SettingsSection.UBUNTU_BACKUP, SettingsSection.UBUNTU_MAINTENANCE -> BuildConfig.HAS_CHROOT && !pcActive
         SettingsSection.SERVER_ADDRESSES, SettingsSection.SERVER_SSH, SettingsSection.SERVER_CONTROL, SettingsSection.SERVER_FORWARDS, SettingsSection.SERVER_SECURITY, SettingsSection.SERVER_PATHS -> !pcActive
         SettingsSection.BACKUPS -> !remote && !pcActive && localInstalled == true
         SettingsSection.APP_RESET -> !remote && !pcActive
@@ -58,6 +56,6 @@ internal fun jarvisSettingsPages(includeDefaults: Boolean = false): List<Setting
     )
     val parameterized = setOf(
         SettingsSection.CLAUDE_PAGE, SettingsSection.OPENCODE_PAGE, SettingsSection.CODEX_PAGE,
-        SettingsSection.DSH_PAGE, SettingsSection.PET_EDIT, SettingsSection.LANGUAGE_TEXTS)
+        SettingsSection.DSH_PAGE)
     return SettingsSection.entries.filter { access.allows(it) && (includeDefaults || it !in parameterized) }
 }

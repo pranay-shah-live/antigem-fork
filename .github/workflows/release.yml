@@ -1,25 +1,23 @@
-name: Build & Publish Release
+name: Build & Publish Antigem Lite Release
 
-# Builds and publishes release APKs when a release tag is pushed from the standalone final branch
-# (after promoting a QC-passed merge-test commit), using RELEASE_KEYSTORE_BASE64. Tags are manual:
-# pushing merge-test only builds debug APKs (debug.yml) and never releases.
+# Builds and publishes non-debuggable Antigem Lite release APKs (antigem.lt) when a vL* tag is pushed
+# on antigem-lite, using RELEASE_KEYSTORE_BASE64.
 on:
   workflow_dispatch:
   push:
     tags:
-      - 'v*'
-      - '!v*-debug'
+      - 'vL*'
 
 permissions:
   contents: write
 
 concurrency:
-  group: release
+  group: lite-release
   cancel-in-progress: false
 
 env:
-  ALPHA_APP_ID: antigem.ai
-  ALPHA_APP_NAME: Alpha
+  ALPHA_APP_ID: antigem.lt
+  ALPHA_APP_NAME: Antigem Lite
 
 jobs:
   build-and-release:
@@ -32,7 +30,10 @@ jobs:
           # full history: the app's "What's new" page is generated from every commit of version.json
           fetch-depth: 0
 
-      # The Gradle wrappers build am.apk (for antigem.ai) and the 16 KB-aligned terminal JNI library from these
+      - name: Lite static checks
+        run: python3 scripts/lite/check_lite.py
+
+      # The Gradle wrappers build am.apk (for antigem.lt) and the 16 KB-aligned terminal JNI library from these
       # pinned sources.
       - name: Fetch Termux build submodules
         run: git submodule update --init --depth 1 termux-am termux-terminal-emulator
@@ -52,8 +53,6 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
-        with:
-          cache: true
 
       # Gradle and release_version.py both select the highest version_code.
       # Only stable releases can replace GitHub's Latest release.
@@ -126,7 +125,19 @@ jobs:
 
       # R8 mapping of the arm64 APK, to decode its crash stack traces (retrace).
       - name: Save arm64 R8 mapping
-        run: zip -j "output/AntiGem-Fork-${{ steps.version.outputs.tag }}-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+        run: zip -j "output/AntiGem-Lite-${{ steps.version.outputs.tag }}-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+
+      - name: Verify APK Signature Digest
+        run: |
+          APK_FILE=$(ls output/AntiGem-Lite-*.apk | head -n 1)
+          test -f "$APK_FILE" || { echo "No Lite APK built"; exit 1; }
+          echo "Built APK: $APK_FILE"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || which apksigner || true)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_FILE"
+          else
+            echo "apksigner not found on PATH, skipping certificate print."
+          fi
 
       - name: Remove Keystore
         if: always()
@@ -145,23 +156,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # CHANGELOG.md: every change of every version (version.json keeps only the current one), rebuilt from the
-      # history of version.json, for people and AI tools. The commit lands on merge-test (development), never on
-      # standalone, so the final branch stays a pure fast-forward mirror; a push with this token starts no workflow.
+      # CHANGELOG.md: every change of every version, rebuilt from version.json history onto antigem-lite.
       - name: Update CHANGELOG.md
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          # This run was triggered by a tag, so land the changelog commit on the development branch
-          # explicitly — never push to the tag ref or to standalone (that would break its fast-forward).
-          git fetch origin merge-test
-          git checkout -B merge-test origin/merge-test
+          git fetch origin antigem-lite
+          git checkout -B antigem-lite origin/antigem-lite
           python3 scripts/changelog_history.py
           git add CHANGELOG.md
           if git diff --cached --quiet; then echo "CHANGELOG.md is up to date"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Update CHANGELOG.md for ${RELEASE_TAG}"
-          # another commit may have landed during the build
-          git pull --rebase --autostash origin merge-test
-          git push origin merge-test
+          git pull --rebase --autostash origin antigem-lite
+          git push origin antigem-lite

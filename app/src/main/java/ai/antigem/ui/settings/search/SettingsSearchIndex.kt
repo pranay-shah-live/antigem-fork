@@ -50,8 +50,8 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
     private val sharedTitles = setOf(SettingsSection.JARVIS_AVATAR, SettingsSection.JARVIS_SHORTCUTS, SettingsSection.JARVIS_COMMAND_CENTER,
         SettingsSection.TEAMS_FRESH, SettingsSection.TEAMS_NOTIFICATIONS, SettingsSection.TEAMS_KNOWLEDGE,
         SettingsSection.AGY_ACCOUNTS, SettingsSection.AGY_CLOUD,
-        SettingsSection.LOCAL_RUNTIME, SettingsSection.LOCAL_MODELS, SettingsSection.EGM_INSTRUCTIONS,
-        SettingsSection.SERVER_ADDRESSES, SettingsSection.SERVER_SSH, SettingsSection.SERVER_CONTROL, SettingsSection.SERVER_FORWARDS, SettingsSection.SERVER_SECURITY, SettingsSection.SERVER_PATHS, SettingsSection.UBUNTU_SESSION, SettingsSection.UBUNTU_STORAGE, SettingsSection.UBUNTU_NETWORK, SettingsSection.UBUNTU_PACKAGES, SettingsSection.UBUNTU_BACKUP, SettingsSection.UBUNTU_MAINTENANCE, SettingsSection.GITHUB_ACCOUNT, SettingsSection.GITHUB_IDENTITY, SettingsSection.GITHUB_REPOS, SettingsSection.GITLAB_ACCOUNT, SettingsSection.GITLAB_IDENTITY, SettingsSection.GITLAB_REPOS, SettingsSection.STEM_BUNDLE, SettingsSection.AGENT_PICKER, SettingsSection.PILL_OVERVIEW, SettingsSection.LANGUAGE_STORE, SettingsSection.HOME_WIDGETS,
+        SettingsSection.LOCAL_RUNTIME, SettingsSection.LOCAL_MODELS,
+        SettingsSection.SERVER_ADDRESSES, SettingsSection.SERVER_SSH, SettingsSection.SERVER_CONTROL, SettingsSection.SERVER_FORWARDS, SettingsSection.SERVER_SECURITY, SettingsSection.SERVER_PATHS, SettingsSection.GITHUB_ACCOUNT, SettingsSection.GITHUB_IDENTITY, SettingsSection.GITHUB_REPOS, SettingsSection.GITLAB_ACCOUNT, SettingsSection.GITLAB_IDENTITY, SettingsSection.GITLAB_REPOS, SettingsSection.AGENT_PICKER, SettingsSection.PILL_OVERVIEW, SettingsSection.HOME_WIDGETS,
         SettingsSection.HOME_LOOK, SettingsSection.HOME_MENU)
     private val pageTitles = entries.filter { it.kind == SettingsIndexEntry.Kind.PAGE && it.page == null }
         .associate { it.section to it.title }

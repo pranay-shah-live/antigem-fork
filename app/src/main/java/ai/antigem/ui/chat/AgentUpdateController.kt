@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import ai.antigem.data.context.GlobalContext
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.BridgeInfo
@@ -65,10 +64,7 @@ internal class AgentUpdateController(
         val (id, name) = when (place) {
             GlobalContext.RunPlace.PC -> return null
             GlobalContext.RunPlace.ANTIGEM -> "termux" to "Termux"
-            GlobalContext.RunPlace.CHROOT -> {
-                val root = ChrootManager.activeInstallNow() ?: return null
-                "chroot/${root.path}/${root.user}" to root.name
-            }
+            GlobalContext.RunPlace.CHROOT -> return null
             GlobalContext.RunPlace.SERVER -> {
                 val host = auth.termuxSshHost.first()
                 val identity = "${auth.termuxSshUser.first()}@$host:${auth.termuxSshPort.first()}"

@@ -16,7 +16,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
-import ai.antigem.data.local.chroot.ChrootManager
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
@@ -54,8 +53,7 @@ object LocalServerManager {
     private var localContext: Context? = null
     @Volatile private var recoveryEnabled = false
 
-    private fun stopKey(context: Context) =
-        if (ChrootManager.isActive(context)) "chroot_manually_stopped" else "manually_stopped"
+    private fun stopKey(@Suppress("UNUSED_PARAMETER") context: Context) = "manually_stopped"
 
     private fun manuallyStopped(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(stopKey(context), false)
@@ -97,8 +95,6 @@ object LocalServerManager {
     private const val KEY_CHROOT_BRIDGE_COMMAND = "chroot_bridge_command"
 
     fun hasServerScript(context: Context): Boolean {
-        // the chroot gets this app's Linux bridge at every start (ChrootManager.start)
-        if (ChrootManager.isActive(context)) return true
         val binBridge = File(LocalEnvironmentManager.getBinDir(context), "agy_ide_bridge")
         if (binBridge.exists()) return true
         return try {
@@ -182,7 +178,6 @@ object LocalServerManager {
         return try {
             LinkOwner.bind(binding, current, {
                 linkWindow = window
-                if (ChrootManager.isActive(app)) throw LinkFailure(LinkFault.UNSUPPORTED)
                 if (activeJob?.isActive == true || _serverSession.value?.isExited?.value == false ||
                     _status.value is LocalServerStatus.Starting || _status.value is LocalServerStatus.Running
                 ) throw LinkFailure(LinkFault.BUSY)
@@ -339,14 +334,8 @@ object LocalServerManager {
         val authPrefs = AuthPreferences(context)
         // the chroot is a plain Linux system with its own agent paths (Where agents run → Agent paths); blank = where
         // each agent's own installer puts it in the chroot's home
-        val isChroot = ChrootManager.isActive(context)
-        val bridgeCmd = if (isChroot) {
-            authPrefs.getChrootBridgeBinSync().trim().ifBlank { ChrootManager.BRIDGE_IN_CHROOT }
-        } else {
-            authPrefs.getAgyBridgeBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_BRIDGE_BINARY_PATH }
-        }
-        val agyCmd = if (isChroot) authPrefs.getChrootAgyBinSync().trim().ifBlank { ai.antigem.data.remote.RemoteServerManager.DEFAULT_AGY_BIN }
-            else authPrefs.getAgyBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_AGY_BINARY_PATH }
+        val bridgeCmd = authPrefs.getAgyBridgeBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_BRIDGE_BINARY_PATH }
+        val agyCmd = authPrefs.getAgyBinaryPathSync().trim().ifBlank { AuthPreferences.DEFAULT_AGY_BINARY_PATH }
 
         val token = authPrefs.getSecurityTokenSync()
         val bridgePort = try {
@@ -366,24 +355,21 @@ object LocalServerManager {
         } else {
             ""
         }
-        val claudeCmd = if (isChroot) authPrefs.getChrootClaudeBinSync().trim().ifBlank { ai.antigem.data.remote.RemoteServerManager.DEFAULT_CLAUDE_BIN }
-            else authPrefs.getClaudeBinaryPathSync().trim()
+        val claudeCmd = authPrefs.getClaudeBinaryPathSync().trim()
         val claudeBinParam = if (claudeCmd.isNotBlank() && AgentKind.CLAUDE in AgentPreferences.enabledSync(context)) {
             " --claude-bin \"$claudeCmd\""
         } else {
             ""
         }
 
-        val openCodeCmd = if (isChroot) authPrefs.getChrootOpenCodeBinSync().trim().ifBlank { ai.antigem.data.remote.RemoteServerManager.DEFAULT_OPENCODE_BIN }
-            else authPrefs.getOpenCodeBinaryPathSync().trim()
+        val openCodeCmd = authPrefs.getOpenCodeBinaryPathSync().trim()
         val openCodeBinParam = if (openCodeCmd.isNotBlank() && AgentKind.OPENCODE in AgentPreferences.enabledSync(context)) {
             " --opencode-bin \"$openCodeCmd\""
         } else {
             ""
         }
 
-        val codexCmd = if (isChroot) authPrefs.getChrootCodexBinSync().trim().ifBlank { ai.antigem.data.remote.RemoteServerManager.DEFAULT_CODEX_BIN }
-            else authPrefs.getCodexBinaryPathSync().trim()
+        val codexCmd = authPrefs.getCodexBinaryPathSync().trim()
         val codexBinParam = if (codexCmd.isNotBlank() && AgentKind.CODEX in AgentPreferences.enabledSync(context)) {
             " --codex-bin \"$codexCmd\""
         } else {
@@ -495,7 +481,7 @@ object LocalServerManager {
         submitLocal {
             fun stillLocal() = recoveryEnabled && !AuthPreferences.isRemoteEndpoint() &&
                 url == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') && session === _serverSession.value &&
-                linkWindow == null && chrootBridgeMode == ChrootManager.isActive(app) && !manuallyStopped(app)
+                linkWindow == null && !manuallyStopped(app)
 
             val checkHub = !chrootBridgeMode && AgentKind.AGY in AgentPreferences.enabledSync(app)
             if (hubOnly && !checkHub) return@submitLocal
@@ -558,11 +544,6 @@ object LocalServerManager {
         exitObserverJob?.cancelAndJoin()
         exitObserverJob = null
         _status.value = LocalServerStatus.Starting
-        if (ChrootManager.isActive(appContext)) {
-            startChrootServer(appContext, forceRestart, existingSession)
-            recoveryEnabled = _status.value is LocalServerStatus.Running
-            return
-        }
 
         chrootBridgeMode = false
         val processes = LocalServerProcesses(appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
@@ -648,103 +629,9 @@ object LocalServerManager {
      * "Keep running") is kept when it is this app's bridge, so agents at work are not interrupted.
      * The Server Runner terminal follows the bridge's log.
      */
-    private suspend fun startChrootServer(context: Context, forceRestart: Boolean, existingSession: LocalPtySession?) {
-        _status.value = LocalServerStatus.Starting
-        chrootContext = context
-        val start = ChrootManager.start(context, withBridge = true)
-        if (!start.ok) {
-            Log.e(TAG, "[ServerManager] Ubuntu chroot start failed: ${start.message}")
-            _status.value = LocalServerStatus.Error("Ubuntu chroot: ${start.message}")
-            return
-        }
-        // `rish` and `android-su` in the chroot (and the port/key they read), off the start path
-        managerScope.launch { runCatching { ai.antigem.data.adb.DeviceAccess.ensureChrootCommands(context) } }
-        // the chroot's own ports (an install from before they existed still had the Termux defaults; set ones stay)
-        AuthPreferences(context).applyLocalRuntimeUrls(chroot = true)
-        val healthUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health"
-        val command = resolveServerCommand(context)
-        if (command == null) {
-            _status.value = LocalServerStatus.Error("No bridge command")
-            return
-        }
-        // the running bridge is kept only when it is this app's binary started with the same command (token, ports,
-        // agents): a changed setting must reach the bridge
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val reuse = !forceRestart && !start.bridgeUpdated && start.bridgePid != null &&
-            prefs.getString(KEY_CHROOT_BRIDGE_COMMAND, null) == command && bridgeHealthy(healthUrl)
-        if (!reuse) {
-            if (start.bridgePid != null) {
-                // let it stop its agents cleanly; bridge-start ends whatever is left
-                requestBridgeShutdown()
-                withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
-            }
-            val r = ChrootManager.startBridge(context, command)
-            if (!r.ok) {
-                Log.e(TAG, "[ServerManager] Ubuntu chroot bridge start failed: ${r.message()}")
-                _status.value = LocalServerStatus.Error("Ubuntu chroot bridge: ${r.message()}")
-                return
-            }
-            prefs.edit().putString(KEY_CHROOT_BRIDGE_COMMAND, command).apply()
-        } else {
-            Log.d(TAG, "[ServerManager] Reusing the bridge already running in the Ubuntu chroot (pid ${start.bridgePid})")
-        }
-        chrootBridgeMode = true
-        existingSession?.let { runCatching { it.close() } }
-        val session = withContext(Dispatchers.Main) {
-            LocalPtySession(
-                id = "server-runner-pty",
-                initialTitle = "Server Runner",
-                context = context,
-                isSsh = false,
-                initialCols = 80,
-                initialRows = 24,
-                rawShellArgs = ChrootManager.bridgeLogArgs(context)
-            )
-        }
-        _serverSession.value = session
-        _status.value = LocalServerStatus.Running()
-        // the status follows the bridge (closing the log view does not stop it)
-        exitObserverJob?.cancel()
-        exitObserverJob = managerScope.launch {
-            delay(15_000L)
-            var misses = 0
-            while (isActive && chrootBridgeMode) {
-                misses = if (bridgeStillUp(healthUrl)) 0 else misses + 1
-                if (misses >= 3) {
-                    _status.value = LocalServerStatus.Stopped(exitCode = null)
-                    break
-                }
-                delay(10_000L)
-            }
-        }
-    }
+    fun onChrootStopped() = Unit
 
-    /**
-     * The Ubuntu chroot was stopped on its page (its bridge went with it): the server shows stopped at once, without
-     * the shutdown request and waits of a normal stop.
-     */
-    fun onChrootStopped() {
-        if (!chrootBridgeMode) return
-        recoveryEnabled = false
-        chrootContext?.let { rememberStop(it, true) }
-        activeJob?.cancel()
-        exitObserverJob?.cancel()
-        exitObserverJob = null
-        AgyBridgeService.instance.notifyLocalStopped()
-        _status.value = LocalServerStatus.Stopped(exitCode = 0)
-    }
-
-    private suspend fun stopChrootServer() {
-        exitObserverJob?.cancel()
-        exitObserverJob = null
-        val healthUrl = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/health"
-        requestBridgeShutdown()
-        withTimeoutOrNull(5_000L) { while (bridgeStillUp(healthUrl)) delay(250) }
-        chrootContext?.let { ChrootManager.stopBridge(it) }
-        AgyBridgeService.instance.notifyLocalStopped()
-        // the log session stays, so its last lines remain readable
-        _status.value = LocalServerStatus.Stopped(exitCode = 0)
-    }
+    private suspend fun stopChrootServer() = Unit
 
     private suspend fun requestBridgeShutdown() = withContext(Dispatchers.IO) {
         try {

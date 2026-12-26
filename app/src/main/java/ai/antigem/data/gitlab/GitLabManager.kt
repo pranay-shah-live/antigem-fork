@@ -4,8 +4,6 @@ import android.content.Context
 import android.util.Log
 import ai.antigem.data.local.LocalCommandResult
 import ai.antigem.data.local.LocalEnvironmentManager
-import ai.antigem.data.local.chroot.ChrootInstall
-import ai.antigem.data.local.chroot.ChrootSetup
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.i18n.L
@@ -152,16 +150,11 @@ object GitLabManager {
     /** In server mode GitLab means the SERVER's glab and git: everything runs there, over the app's SSH connection. */
     val remote: Boolean get() = AuthPreferences.currentRemoteMode
 
-    /** When Ubuntu chroot is this phone's runtime (not server mode), commands run inside the chroot as its user. */
-    val chroot: Boolean get() = !remote && ChrootSetup.install() != null
+    val chroot: Boolean = false
 
-    /** Only Termux offers one-tap `pkg install glab-cli`; in chroot and server mode the user installs `glab` themselves. */
-    val manualInstall: Boolean get() = remote || chroot
+    val manualInstall: Boolean get() = remote
 
-    private fun runtimeKey(): String = when {
-        remote -> "remote"
-        else -> ChrootSetup.install()?.let { "chroot:${it.path}:${it.user}" } ?: "termux"
-    }
+    private fun runtimeKey(): String = if (remote) "remote" else "termux"
 
     private fun loadSavedHost(runtime: String): String? {
         if (!::appContext.isInitialized) return null
@@ -230,7 +223,6 @@ object GitLabManager {
         onLine: ((String) -> Unit)? = null
     ): LocalCommandResult {
         if (remote) return serverShell(command, timeoutSeconds, stdin, onLine)
-        ChrootSetup.install()?.let { return chrootShell(it, command, timeoutSeconds, stdin, onLine) }
         // Local commands take no stdin: [stdin] goes through a private temp file instead of the command line
         var stdinFile: File? = null
         val redirect = if (stdin != null) {
@@ -314,34 +306,6 @@ object GitLabManager {
         } finally {
             channel.disconnect()
         }
-    }
-
-    /** Runs [command] as the Ubuntu chroot's user, with streaming output and optional stdin. */
-    private suspend fun chrootShell(
-        install: ChrootInstall,
-        command: String,
-        timeoutSeconds: Long,
-        stdin: String?,
-        onLine: ((String) -> Unit)?
-    ): LocalCommandResult {
-        val started = System.currentTimeMillis()
-        val env = glabEnv.entries.joinToString(" ") { "${it.key}=${q(it.value)}" }
-        val script = "export $env PATH=\"\$HOME/.local/bin:\$HOME/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:\$PATH\"; $command"
-        val r = ChrootSetup.asUser(
-            appContext, install, "sh -c ${q(script)}",
-            stdin = stdin?.toByteArray(Charsets.UTF_8),
-            timeoutMs = timeoutSeconds * 1000L,
-            onLine = onLine
-        )
-        val combined = buildString {
-            if (r.out.isNotEmpty()) append(r.out.joinToString("\n"))
-            if (r.err.isNotBlank()) {
-                if (isNotEmpty()) append('\n')
-                append(r.err)
-            }
-        }.trim()
-        val exit = if (r.exitCode == -2) 124 else r.exitCode
-        return LocalCommandResult(exit, combined, System.currentTimeMillis() - started)
     }
 
     private fun q(value: String) = "'" + value.replace("'", "'\\''") + "'"
@@ -796,7 +760,7 @@ object GitLabManager {
             if (line.startsWith("ANTIGEM_CLONED_PATH=")) path = line.removePrefix("ANTIGEM_CLONED_PATH=").trim()
             else if (line.isNotBlank() && !line.contains('%')) log += line
         }
-        val exit = if (remote || ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
+        val exit = if (remote) {
             ai.antigem.data.remote.AgyBridgeService.instance.cloneRepository(url, folder.orEmpty(), onLine = sink)
         } else {
             LocalEnvironmentManager.executeScriptLive(context, "git_clone", listOfNotNull(url, folder?.takeIf { it.isNotBlank() }), sink).exitCode

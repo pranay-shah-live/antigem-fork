@@ -41,12 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 @Composable
-internal fun UbuntuBackupLink(open: () -> Unit) {
-    ConnectionColumn {
-        ConnectionCard { Text(L.settings.systemPages.ubuntu) }
-        DirectoryLinks(SettingsSection.UBUNTU_BACKUP to Icons.Outlined.Storage) { open() }
-    }
-}
+internal fun UbuntuBackupLink(open: () -> Unit) = Unit
 
 @Composable
 internal fun BackupUnavailable(open: () -> Unit) {

@@ -1,6 +1,5 @@
 package ai.antigem.data.automation
 
-import ai.antigem.ui.components.pet.PetFloating
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
@@ -42,7 +41,6 @@ class AutomationAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         instance = this
-        PetFloating.attach(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

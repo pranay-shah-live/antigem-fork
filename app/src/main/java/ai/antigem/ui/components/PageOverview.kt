@@ -934,18 +934,5 @@ private fun pageStatus(
             else -> PageStatus(L.components.pageOverview.nothingRunning)
         }
     }
-    "private" -> {
-        // read before the page was ever opened: whether a space exists comes from its file
-        val ctx = androidx.compose.ui.platform.LocalContext.current
-        remember { ai.antigem.data.privatespace.PrivateSpace.init(ctx) }
-        val status by ai.antigem.data.privatespace.PrivateSpace.status.collectAsState()
-        PageStatus(
-            when (status) {
-                ai.antigem.data.privatespace.SpaceStatus.UNLOCKED -> L.privateSpace.overview.open
-                ai.antigem.data.privatespace.SpaceStatus.LOCKED -> L.privateSpace.overview.locked
-                ai.antigem.data.privatespace.SpaceStatus.NOT_SET_UP -> L.privateSpace.overview.notSetUp
-            }
-        )
-    }
     else -> PageStatus("")
 }

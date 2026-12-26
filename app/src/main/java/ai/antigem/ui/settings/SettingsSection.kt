@@ -36,8 +36,6 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     PILL_PAGES({ L.settings.dialog.pillGroupPages }, { L.settings.personal.pillPagesHint }),
     PILL_OVERVIEW({ L.settings.personal.pillAction }, { L.settings.personal.pillOverviewHint }),
     PILL_POSITION({ L.settings.personal.pillPosition }, { L.settings.personal.pillPositionHint }),
-    LANGUAGE_STORE({ L.settings.language.getMore }, { L.settings.language.getMoreAbout }),
-    LANGUAGE_CREATE({ L.settings.personal.languageCreate }, { L.settings.personal.languageCreateHint }),
     HOME_WIDGETS({ L.homescreen.settings.widgets }, { L.homescreen.settings.liveAntigemOnYourHomeScreen }),
     HOME_LOOK({ L.homescreen.settings.widgetLook }, { L.settings.personal.homeLookHint }),
     HOME_CHATS({ L.settings.personal.homeChats }, { L.settings.personal.homeChatsHint }),
@@ -58,26 +56,10 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     THEMES({ L.settings.eta.colors }, { L.settings.dialog.lightAndDarkModeAndThe }),
     CUSTOM_FONTS({ L.settings.fonts.title }, { L.settings.fonts.hint }),
     TEXT_SIZE({ L.settings.eta.textSize }, { L.settings.eta.textHint }),
-    LANGUAGE({ L.common.language }, { L.settings.dialog.theAppsLanguageYourOwnTranslations }),
-    /** The texts of one language (which one: language ID). */
-    LANGUAGE_TEXTS({ L.settings.dialog.languageTexts }, { L.settings.dialog.everyTextOfTheAppWith }),
     APPEARANCE({ L.settings.dialog.appearance }, { L.settings.dialog.appearanceSubtitle }),
     FLOATING_PILLS({ L.settings.dialog.navigationPills }, { L.settings.dialog.navigationPillsSubtitle }),
-    PETS({ L.pets.settings.title }, { L.pets.settings.subtitle }),
-    MY_PETS({ L.pets.settings.collection }, { L.pets.settings.editSubtitle }),
-    PET_ADD({ L.pets.settings.add }, { L.pets.settings.addHint }),
-    PET_BEHAVIOR({ L.pets.settings.behaviour }, { L.pets.settings.behaviorHint }),
-    PET_OUTSIDE({ L.pets.settings.outside }, { L.pets.settings.showOutsideSub }),
-    PET_POWER({ L.pets.settings.power }, { L.pets.settings.powerSub }),
-    /** One pet's page (which one: pet or pack ID). */
-    PET_EDIT({ L.pets.settings.editTitle }, { L.pets.settings.editSubtitle }),
-    /** Settings → Pets → Pet Store: pets published on GitHub. */
-    PET_STORE({ L.pets.store.title }, { L.pets.store.subtitle }),
     HOME_SCREEN({ L.settings.dialog.homeScreen }, { L.settings.dialog.widgetsShortcutsToChatsAndPages }),
     FILE_PICKER({ L.settings.systemPages.filePicker }, { L.settings.dialog.antigemsAndUbuntusHomeFoldersIn }),
-    STEM_BUNDLE({ L.settings.stemRendering.offlineBundle }, { L.settings.stemRendering.smilesdrawerFunctionPlotJsxgraphMatterJs }),
-    STEM_INSTRUCTIONS({ L.settings.alpha.instructions }, { L.settings.stemRendering.globalContextFirstMessageOfEach }),
-    STEM_RENDERING({ L.settings.dialog.stemDiagrams }, { L.settings.dialog.chemistryGraphsGeometrySimulations }),
     SERVERS({ L.settings.dialog.whereAgentsRun }, { L.settings.dialog.thisPhoneAntigemOrUbuntuChroot }),
     SERVER_ADDRESSES({ L.settings.connections.addresses }, { L.settings.connections.serverInfo }),
     SERVER_SSH({ L.settings.serversSettings.sshAccess }, { L.settings.connections.sshInfo }),
@@ -85,12 +67,6 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     SERVER_FORWARDS({ L.settings.connections.forwards }, { L.settings.connections.forwardInfo }),
     SERVER_SECURITY({ L.settings.connections.security }, { L.settings.connections.securityInfo }),
     SERVER_PATHS({ L.settings.connections.paths }, { L.settings.connections.pathsInfo }),
-    UBUNTU_SESSION({ L.settings.connections.session }, { L.settings.connections.sessionInfo }),
-    UBUNTU_STORAGE({ L.settings.connections.storage }, { L.settings.connections.storageInfo }),
-    UBUNTU_NETWORK({ L.settings.connections.network }, { L.settings.connections.networkInfo }),
-    UBUNTU_PACKAGES({ L.settings.connections.packages }, { L.settings.connections.packagesInfo }),
-    UBUNTU_BACKUP({ L.settings.connections.ubuntuBackup }, { L.settings.connections.backupInfo }),
-    UBUNTU_MAINTENANCE({ L.settings.connections.maintenance }, { L.settings.connections.maintenanceInfo }),
     GITHUB_ACCOUNT({ L.settings.connections.account }, { L.settings.connections.accountInfo }),
     GITHUB_IDENTITY({ L.settings.connections.identity }, { L.settings.connections.identityInfo }),
     GITHUB_REPOS({ L.settings.connections.repos }, { L.settings.connections.repoInfo }),
@@ -117,7 +93,6 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     TERMINAL_KEYS({ L.settings.extraKeys.extraKeysAndShortcuts }, { L.settings.extraKeys.theKeysAboveTheKeyboardAnd }),
     TERMINAL_GESTURES({ L.settings.terminal.gestures }, { L.settings.dialog.withGestureNavigationASwipeFrom }),
     TERMINAL_LINUX({ L.settings.terminal.linux }, { L.settings.dialog.termuxApiAndTheX11Desktop }),
-    UBUNTU_CHROOT({ L.common.ubuntuChroot }, { L.settings.dialog.statusMountsSharedFoldersStoragePackages }),
     /** Not a page: shown in place of a Termux-only page while the Ubuntu chroot is the phone's runtime. */
     TERMUX_ONLY({ L.settings.dialog.termuxOnly }, { L.settings.dialog.worksWithTheTermuxEnvironment }),
     BACKUPS({ L.settings.systemPages.backups }, { L.settings.dialog.backUpTheLinuxEnvironmentAgent }),
@@ -157,11 +132,6 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     AGENT_MEMORY({ L.settings.dialog.agentMemoryHistory }, { L.settings.dialog.memoriesEveryAgentKeepsAcrossChats }),
     AGENT_HISTORY({ L.settings.dialog.savedChats }, { L.settings.dialog.theChatHistoryTheAgentsCan }),
     MEMORY_LIST({ L.settings.agents.manage }, { L.settings.agents.management }),
-    EGM_SETUP({ L.settings.agents.setup }, { L.settings.egm.downloadsEgmFromGithubTheSkills }),
-    EGM_REVIEW({ L.settings.agents.process }, { L.settings.egm.whichOfEgmsReviewerPersonasLook }),
-    EGM_REPORTS({ L.settings.agents.reports }, { L.settings.egm.inTheProjectFolderEachTopic }),
-    EGM_INSTRUCTIONS({ L.settings.egm.instructions }, { L.settings.egm.whatEachCommandTellsTheAgent }),
-    EGM({ L.settings.agents.egm }, { L.settings.dialog.planADesignAndHaveFresh }),
     JARVIS_SEND({ L.settings.assistants.send }, { "" }),
     JARVIS_FOLLOW_UP({ L.settings.assistants.followUp }, { "" }),
     JARVIS_INTERRUPTIONS({ L.settings.assistants.interruptions }, { "" }),
@@ -200,17 +170,12 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     DIAGNOSTICS({ L.settings.dialog.diagnosticsPerformance }, { L.settings.dialog.liveNetworkConnectionsActiveStreams }),
     UTILITIES({ L.settings.dialog.utilities }, { L.settings.dialog.handyDeviceTools }),
     GITHUB({ L.settings.shell.github }, { L.settings.dialog.signInWithTheGithubCli }),
-    WEB_SYNC({ L.webSync.title }, { L.settings.home.connectionsHint }),
     GITLAB({ L.settings.shell.gitlab }, { L.settings.dialog.signInWithTheGitlabCli }),
     ADB_CONNECT({ L.settings.setup.access }, { L.settings.setup.accessHint }),
     ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
     NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
-    REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
-    REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
-    ANDROID_DEV({ L.settings.dialog.androidDevelopment }, { L.settings.dialog.buildKotlinComposeFlutterAndReact }),
     TERMUX_SUPPORT({ L.settings.dialog.termuxSupport }, { L.settings.dialog.termuxApiAndTheX11Desktop }),
     TERMUX_API({ L.settings.shell.termuxApi }, { L.settings.dialog.howTermuxApiCommandsAreHandled }),
-    X11_DESKTOP({ L.settings.dialog.x11Desktop }, { L.settings.dialog.linuxDesktopAppsWithTermuxX11 }),
     UPDATES({ L.settings.dialog.updates }, {
         if (BuildConfig.IS_ALPHA) L.settings.updateSettings.backgroundChecks else L.settings.dialog.betaUpdatesAndHowOftenAntigem
     }),
@@ -257,9 +222,9 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     }
 
     /** Canonical parent for breadcrumbs and fallback. MAIN is the root. */
-    val parent: SettingsSection get() = parentFor(this == X11_DESKTOP && chrootRunsPhone())
+    val parent: SettingsSection get() = parentFor(false)
 
-    internal fun parentFor(chroot: Boolean): SettingsSection = when (this) {
+    internal fun parentFor(@Suppress("UNUSED_PARAMETER") chroot: Boolean): SettingsSection = when (this) {
         JARVIS_SEND, JARVIS_FOLLOW_UP, JARVIS_INTERRUPTIONS, JARVIS_RECOGNITION, JARVIS_SHORTCUTS -> JARVIS_LISTEN
         JARVIS_ENGINE, JARVIS_DELIVERY -> JARVIS_VOICE
         JARVIS_RESULTS, JARVIS_ANNOUNCEMENTS, JARVIS_COMMAND_CENTER -> JARVIS_TASKS
@@ -268,17 +233,14 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         TEAMS_HISTORY, TEAMS_FRESH, TEAMS_NOTIFICATIONS, TEAMS_BUDGET, TEAMS_KNOWLEDGE -> TEAMS
         TEAMS_RULE -> TEAMS_FRESH
         TEAMS_CARRY -> TEAMS_RULE
-        GLASS_MOTION, CHAT_WALLPAPER, THEMES, TEXT_SIZE, CUSTOM_FONTS, PETS -> APPEARANCE
+        GLASS_MOTION, CHAT_WALLPAPER, THEMES, TEXT_SIZE, CUSTOM_FONTS -> APPEARANCE
         READ_ALOUD, MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR, CHAT_JUMP -> CHAT_NAVIGATION
         PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION -> FLOATING_PILLS
-        LANGUAGE_STORE, LANGUAGE_CREATE -> LANGUAGE
         HOME_WIDGETS, HOME_LOOK, HOME_CHATS, HOME_MENU, HOME_SCRIPTS, HOME_TERMINAL, HOME_SECURITY -> HOME_SCREEN
-        STEM_BUNDLE, STEM_INSTRUCTIONS -> STEM_RENDERING
-        STEM_RENDERING, FLOATING_PILLS, BOTTOM_NAVIGATION -> CHAT_NAVIGATION
+        FLOATING_PILLS, BOTTOM_NAVIGATION -> CHAT_NAVIGATION
         ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, DSH, LOCAL, AGENT_SELECTION -> AGENTS
         SERVERS, CONNECT_PC, GITHUB, GITLAB -> CONNECTIONS
-        SERVERS, CONNECT_PC, GITHUB, WEB_SYNC -> CONNECTIONS
-        ADB_CONNECT, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, REA, ANDROID_DEV -> DEVICE_TOOLS
+        ADB_CONNECT, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR -> DEVICE_TOOLS
         WEBVIEW_EXTENSIONS, SLASH_COMMANDS, AGENT_TOOLS -> EXTENSIONS
         PLUGIN_REPOSITORIES -> WEBVIEW_EXTENSIONS
         PLUGIN_AUTHORS -> PLUGIN_REPOSITORIES
@@ -296,36 +258,22 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         CODEX_PAGE -> CODEX
         DSH_PAGE -> DSH
         TERMUX_API -> TERMUX_SUPPORT
-        X11_DESKTOP -> if (chroot) TERMINAL_LINUX else TERMUX_SUPPORT
-        REA_GROUPS -> REA
-        SERVER_ADDRESSES, SERVER_SSH, SERVER_CONTROL, SERVER_FORWARDS, SERVER_SECURITY, SERVER_PATHS, UBUNTU_CHROOT -> SERVERS
-        UBUNTU_SESSION, UBUNTU_STORAGE, UBUNTU_NETWORK, UBUNTU_PACKAGES, UBUNTU_BACKUP, UBUNTU_MAINTENANCE -> UBUNTU_CHROOT
+        SERVER_ADDRESSES, SERVER_SSH, SERVER_CONTROL, SERVER_FORWARDS, SERVER_SECURITY, SERVER_PATHS -> SERVERS
         GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS -> GITHUB
         GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS -> GITLAB
         APP_RESET -> DATA_RECOVERY
-        GLOBAL_CONTEXT, ENVIRONMENT, AGENT_MEMORY, EGM -> AGENTS
+        GLOBAL_CONTEXT, ENVIRONMENT, AGENT_MEMORY -> AGENTS
         MEMORY_LIST, AGENT_HISTORY -> AGENT_MEMORY
-        EGM_SETUP, EGM_REVIEW, EGM_REPORTS, EGM_INSTRUCTIONS -> EGM
         CHANGELOG -> ABOUT_HELP
-        LANGUAGE_TEXTS -> LANGUAGE
-        PET_EDIT -> MY_PETS
-        MY_PETS, PET_STORE, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER -> PETS
         DIAGNOSTICS, DEV_LOGS, DEV_RUNTIME -> DEVELOPER
         else -> if (jarvisPage != null) JARVIS else MAIN
     }
 }
 
-/**
- * Pages that run the Termux environment's own tools (Termux:API, backups). GitHub, GitLab, REA, Android development
- * and the X11 desktop work in the Ubuntu chroot too, so they are not here.
- */
+/** Pages that run the Termux environment's own tools (Termux:API, backups). */
 private val termuxOnlySections = setOf(
     SettingsSection.TERMUX_SUPPORT, SettingsSection.TERMUX_API, SettingsSection.BACKUPS
 )
-
-/** The Ubuntu chroot is this phone's runtime (not server mode): Termux-only pages show a notice instead. */
-private fun chrootRunsPhone(): Boolean =
-    !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && ai.antigem.data.local.chroot.ChrootManager.isActiveNow()
 
 internal val SettingsSection.termuxOnly: Boolean get() = this in termuxOnlySections
 

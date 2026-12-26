@@ -3,7 +3,6 @@ package ai.antigem.ui.settings.connections
 import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.navigation.*
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.pc.PcConnect
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
@@ -103,8 +102,6 @@ internal fun ServerDraft.ApplyPlan(nav: SettingsNavigation, page: SettingsSectio
             saveIsError = true
             nav.serverPage(target)
         }
-        if (!remote && phoneChroot && ChrootManager.installs.value.none { it.path == ubuntuPath })
-            return fail(SERVERS, "ubuntu", L.settings.serversSettings.installTheUbuntuChrootFirstInstall)
         if (bridge == null) return fail(SERVER_ADDRESSES, "bridgeText", L.settings.serversSettings.theIdeBridgeAddressIsNot)
         if (hub == null) return fail(SERVER_ADDRESSES, "hubText", L.settings.serversSettings.theAgyHubAddressIsNot)
         if (remote && tunnel) {
