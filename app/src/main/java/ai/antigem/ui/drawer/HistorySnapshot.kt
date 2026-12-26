@@ -41,6 +41,7 @@ internal data class HistoryOptions(
     val teamsEnabled: Boolean = false,
     val teamVersion: Long = 0,
     val accountScope: String? = null,
+    val promptSearchVersion: Int = 0,
 )
 
 internal class HistoryInput(
@@ -53,6 +54,7 @@ internal class HistoryInput(
     val hiddenIds: Set<String> = emptySet(),
     val unreadIds: Set<String> = emptySet(),
     val teamLookup: HistoryTeamLookup = HistoryTeamLookup.None,
+    val promptMatches: (String, String) -> Boolean = { _, _ -> false },
 ) {
     fun sameAs(other: HistoryInput) =
         conversations === other.conversations && jarvis === other.jarvis && teams === other.teams &&
@@ -193,7 +195,9 @@ internal class HistorySnapshot private constructor(
             }
 
             val filtered = if (query.isBlank()) candidates else candidates.filter {
-                it.title.contains(query, true) || it.subagentRole?.contains(query, true) == true
+                it.title.contains(query, true) ||
+                    it.subagentRole?.contains(query, true) == true ||
+                    input.promptMatches(it.id, query)
             }
             val includeTeams = options.teamsEnabled && !options.archived && !filter.cloudOnly &&
                 filter.includesFolder(NO_FOLDER) &&
@@ -230,6 +234,7 @@ internal fun rememberHistorySnapshot(
     hiddenIds: Set<String> = emptySet(),
     unreadIds: Set<String> = emptySet(),
     teamLookup: HistoryTeamLookup = HistoryTeamLookup.None,
+    promptMatches: (String, String) -> Boolean = { _, _ -> false },
 ): HistorySnapshot {
     // A burst of search input or streaming refreshes must not occupy the entire
     // Default pool. Queued builds cancelled before dispatch do no work.
@@ -240,7 +245,7 @@ internal fun rememberHistorySnapshot(
         HistoryRef(pinned), HistoryRef(hiddenIds), HistoryRef(unreadIds),
         HistoryRef(teamLookup), options, days.today
     ) {
-        HistoryInput(conversations, jarvis, teams, pinned, options, days, hiddenIds, unreadIds, teamLookup)
+        HistoryInput(conversations, jarvis, teams, pinned, options, days, hiddenIds, unreadIds, teamLookup, promptMatches)
     }
     // Stay subscribed while closed. A normal open, a selection or a status
     // indicator update does not start another build. A newer request cancels

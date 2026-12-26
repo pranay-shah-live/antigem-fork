@@ -96,6 +96,10 @@ class HistorySnapshotTest {
             options = HistoryOptions(HistoryFilter(HistorySource.Jarvis))), search)
         assertEquals(1, other.count)
         assertEquals(2, other.rows.index("c1001"))
+        val promptHit = HistorySnapshot.build(HistoryInput(chats, jarvis,
+            options = HistoryOptions(query = "secret phrase", promptSearchVersion = 1),
+            promptMatches = { id, q -> id == "c7" && q == "secret phrase" }), search)
+        assertEquals(listOf("c7"), promptHit.rows.items.filterIsInstance<HistoryRow.Session>().map { it.key })
         assertEquals(1000, all.count)
         assertEquals(-1, all.rows.index("c1001"))
     }

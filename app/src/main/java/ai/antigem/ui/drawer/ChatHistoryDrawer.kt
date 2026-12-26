@@ -225,14 +225,18 @@ internal fun ChatHistoryDrawer(
     val teamVersion = if (teamsEnabled && (teamsFilter || searchQuery.isNotBlank())) {
         ai.antigem.data.teams.TeamCore.version.collectAsState().value
     } else 0L
+    val promptSearchVersion = if (searchQuery.isNotBlank()) {
+        ai.antigem.data.search.ChatSearchCache.revision.collectAsState().value
+    } else 0
     val options = HistoryOptions(filter, searchQuery, grouped, archived, state.parents, state.groups,
-        teamsEnabled, teamVersion)
+        teamsEnabled, teamVersion, promptSearchVersion = promptSearchVersion)
     val teamLookup = remember(teamsEnabled) {
         if (teamsEnabled) AndroidHistoryTeamLookup else HistoryTeamLookup.None
     }
     val snapshot = rememberHistorySnapshot(
         state, conversations, jarvisConversations, teamChats, pinnedIds.toSet(), options, isOpen,
-        teamLookup = teamLookup
+        teamLookup = teamLookup,
+        promptMatches = ai.antigem.data.search.ChatSearchCache::matches
     )
     val folders = snapshot.catalog.folders
     val jarvisIds = snapshot.catalog.jarvisIds
