@@ -143,9 +143,7 @@ android {
             if (persistentDebugKeystore != null) {
                 signingConfig = signingConfigs.getByName("persistentDebug")
             }
-            // The fork ships this variant, so it must not be a debuggable build: a debuggable app is never
-            // AOT-compiled at install and runs Compose with its debug overhead (measured ~21% janky frames,
-            // 150 ms frames). Minification stays off, only the debug flag and its runtime cost are removed.
+            // Keep merge-test debug builds debuggable; standalone release builds remain non-debuggable.
             isDebuggable = true
             buildConfigField("int", "BRIDGE_PORT", "1238")
             buildConfigField("int", "HUB_PORT", "1239")
@@ -154,8 +152,8 @@ android {
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("debug")}")
         }
         release {
-            buildConfigField("int", "BRIDGE_PORT", if (sideBySide) "1240" else "1236")
-            buildConfigField("int", "HUB_PORT", if (sideBySide) "1241" else "1237")
+            buildConfigField("int", "BRIDGE_PORT", if (sideBySide) "1240" else "1238")
+            buildConfigField("int", "HUB_PORT", if (sideBySide) "1241" else "1239")
             buildConfigField("int", "BROWSER_MCP_PORT", if (sideBySide) "8769" else "8767")
             buildConfigField("boolean", "HAS_CHROOT", "${hasChroot("release")}")
             isMinifyEnabled = true

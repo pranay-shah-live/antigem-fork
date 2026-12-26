@@ -120,6 +120,7 @@ jobs:
           identity=()
           if [[ -n "$APP_ID" ]]; then identity+=(--app-id "$APP_ID"); fi
           if [[ -n "$APP_NAME" ]]; then identity+=(--app-name "$APP_NAME"); fi
+          ./scripts/build_all_apks.sh --release "${identity[@]}"
 
       # R8 mapping of the arm64 APK, to decode its crash stack traces (retrace).
       - name: Save arm64 R8 mapping
