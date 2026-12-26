@@ -104,14 +104,14 @@ Running processes keep their old values. Open a new terminal, start a new run or
 If old values persist, finish active work first. In the chat sidebar, tap Options → Exit App. If shown, select Also stop the Ubuntu chroot so its agents stop too. Confirm Exit App and reopen AntiGem. Switching apps leaves background processes running.
 
 ## Check for app updates
-Open Settings → About & help → Updates and tap **Check for Updates**. AntiGem reads the published release list. Tap **Update** to download the APK for your installed build. AntiGem checks its size and checksum before opening the Android installer.
+Open Settings → About & help → Updates and tap **Check for Updates**. AntiGem reads the release information in its GitHub repository. Tap **Update** to download the APK for your installed build and open the Android installer.
 
-If the download does not match the published APK, AntiGem discards the file. Check for updates again before retrying. If a release has just appeared on GitHub, allow time for all three APKs to finish uploading and the release list to refresh.
+If a release has just appeared on GitHub, allow time for its APK to finish uploading, then check again.
 
 ## Choose beta app updates
 Open Settings → About & help → Updates. Turn on **Get beta updates** for the current release cycle or **Always get beta updates** to stay on the beta channel across stable releases. Tap **Turn on** to confirm and check for an update. Tapping outside the dialog leaves it open.
 
-While running a beta, you must update to continue when AntiGem finds a newer compatible beta or stable release. Tap **Update** and confirm installation in Android. A stable installation keeps its usual update rules even when you opt into beta offers.
+When AntiGem finds a newer release, tap **Update** and confirm installation in Android. You can dismiss the offer unless the release is marked critical.
 
 Turning off **Always get beta updates** keeps the temporary setting on until the next stable release. On a stable build, you can also turn off **Get beta updates** immediately. On an installed beta, wait for the next stable release to switch back without losing data. Alpha builds hide both switches.
 

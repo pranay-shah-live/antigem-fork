@@ -1760,7 +1760,9 @@ object LocalTerminalManager {
         val user = target.user
         val pass = target.pass
         // A shell preference is for interactive tabs. Preserve explicit commands and startup scripts.
-        val shell = if (startup == null && initialCommand.isNullOrBlank() && forceShell == null)
+        // "local" / "vm" / "ssh" only choose where the tab opens, so the preferred shell still applies to them
+        val picksPlaceOnly = forceShell == null || forceShell.lowercase() in setOf("local", "vm", "ssh")
+        val shell = if (startup == null && initialCommand.isNullOrBlank() && picksPlaceOnly)
             target.shell else TerminalShell.SYSTEM
         if (!target.ssh) {
             openLocalSession(context, workingDir, forceShell, initialCommand, sessionTitle, startup, shell)
