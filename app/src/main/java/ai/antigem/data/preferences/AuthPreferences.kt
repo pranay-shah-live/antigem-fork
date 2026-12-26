@@ -194,8 +194,6 @@ class AuthPreferences(val context: Context) {
         val AGY_BINARY_PATH = stringPreferencesKey("agy_binary_path")
         val CLAUDE_BINARY_PATH = stringPreferencesKey("claude_binary_path")
         val HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_terminal_launcher_onboarding")
-        val IS_GEMMY_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("is_gemmy_enabled")
-        val HAS_SEEN_GEMMY_INTRO = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_gemmy_intro")
         val HAS_COMPLETED_SECURITY_REVIEW = androidx.datastore.preferences.core.booleanPreferencesKey("has_completed_security_review")
         val PET_SETTINGS_JSON = stringPreferencesKey("pet_settings_json")
         val TERMINAL_LAUNCHER_STYLE = stringPreferencesKey("terminal_launcher_style") // "ANTITERM" or "TERMUX"
@@ -991,7 +989,7 @@ class AuthPreferences(val context: Context) {
 
     fun isRemoteModeSync(): Boolean = currentRemoteMode
 
-    fun isChrootModeSync(): Boolean = syncPrefs.getString("environment_type", "TERMUX") == "UBUNTU_CHROOT"
+    fun isChrootModeSync(): Boolean = false
 
     /** Waits until the settings saved with apply() are on disk (an empty commit writes after them), e.g. before exit(). */
     fun flushSync() {
@@ -1538,26 +1536,24 @@ class AuthPreferences(val context: Context) {
         }
 
     fun getFloatingSwitcherItemsSync(): List<String> {
-        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files,private") ?: "chat,ide,terminal,browser,notes,files,private"
+        val raw = syncPrefs.getString("floating_switcher_items", "chat,ide,terminal,browser,notes,files") ?: "chat,ide,terminal,browser,notes,files"
         return withNotesSwitcherItem(raw.split(",").map { it.trim() }.filter { it.isNotEmpty() })
     }
 
-    /** Lists saved before Notes / Files / Private Space existed get them at the end, until the user customizes the switcher items themselves. */
+    /** Lists saved before Notes / Files existed get them at the end, until the user customizes the switcher items themselves. */
     private fun withNotesSwitcherItem(items: List<String>): List<String> {
-        // "network" was the Network Interceptor's page, which this build no longer ships: drop it so a saved tile
-        // doesn't show up as a dead button with no page behind it
-        val withoutRetired = items.filter { it != "network" }
+        // "private" (Private Space) is not shipped in Antigem Lite: drop any saved tile so it doesn't show up dead.
+        val withoutRetired = items.filter { it != "private" }
         val withNotes = if ("notes" in withoutRetired || syncPrefs.getBoolean("floating_switcher_items_has_notes", false)) withoutRetired else withoutRetired + "notes"
         val withFiles = if ("files" in withNotes || syncPrefs.getBoolean("floating_switcher_items_has_files", false)) withNotes else withNotes + "files"
-        val withPrivate = if ("private" in withFiles || syncPrefs.getBoolean("floating_switcher_items_has_private", false)) withFiles else withFiles + "private"
-        return if ("teams" in withPrivate || syncPrefs.getBoolean("floating_switcher_items_has_teams", false)) withPrivate else withPrivate + "teams"
+        return if ("teams" in withFiles || syncPrefs.getBoolean("floating_switcher_items_has_teams", false)) withFiles else withFiles + "teams"
     }
 
     suspend fun saveFloatingSwitcherItems(items: List<String>) {
         val raw = items.joinToString(",")
         syncPrefs.edit().putString("floating_switcher_items", raw)
             .putBoolean("floating_switcher_items_has_notes", true).putBoolean("floating_switcher_items_has_files", true)
-            .putBoolean("floating_switcher_items_has_private", true).putBoolean("floating_switcher_items_has_teams", true).apply()
+            .putBoolean("floating_switcher_items_has_teams", true).apply()
         context.dataStore.edit { it[FLOATING_SWITCHER_ITEMS] = raw }
     }
 
@@ -1844,20 +1840,6 @@ class AuthPreferences(val context: Context) {
 
     suspend fun setHasSeenTerminalLauncherOnboarding(seen: Boolean) {
         context.dataStore.edit { it[HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING] = seen }
-    }
-
-    /** The floating pet (Gemmy and friends): on by default (Settings → Pets). */
-    val isGemmyEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_GEMMY_ENABLED] ?: true }
-
-    suspend fun setGemmyEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[IS_GEMMY_ENABLED] = enabled }
-    }
-
-    /** The one-time "Meet Gemmy" dialog was answered; Gemmy only appears after that. */
-    val hasSeenGemmyIntro: Flow<Boolean> = context.dataStore.data.map { it[HAS_SEEN_GEMMY_INTRO] ?: false }
-
-    suspend fun setHasSeenGemmyIntro(seen: Boolean) {
-        context.dataStore.edit { it[HAS_SEEN_GEMMY_INTRO] = seen }
     }
 
     /** The one-time AI security review (passed all 7 questions or explicitly accepted risk). */

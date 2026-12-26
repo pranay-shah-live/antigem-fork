@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-internal fun ChildProcessHelp(open: (SettingsSection) -> Unit, x11: Boolean = false, enabled: Boolean = true) {
+internal fun ChildProcessHelp(open: (SettingsSection) -> Unit, enabled: Boolean = true) {
     val context = LocalContext.current
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val adb by AdbConnectManager.state.collectAsState()
@@ -27,8 +27,8 @@ internal fun ChildProcessHelp(open: (SettingsSection) -> Unit, x11: Boolean = fa
     val ready = enabled && result?.busy != true && !adb.refreshing && adb.busy == null && serial != null
     var restore by remember(serial, adb.checkedRuntime) { mutableStateOf<Boolean?>(null) }
     val t = L.settings.power
-    val title = if (x11) L.settings.x11Desktop.ifTheDesktopClosesByItself else t.children
-    val key = if (x11) "settings.x11Desktop.ifTheDesktopClosesByItself" else "settings.power.children"
+    val title = t.children
+    val key = "settings.power.children"
     searchDependency(!supported || serial == null, key, title) {
         it == "settings.x11Desktop.turnOffTheLimit" || it == "settings.power.restore"
     }
@@ -42,12 +42,12 @@ internal fun ChildProcessHelp(open: (SettingsSection) -> Unit, x11: Boolean = fa
             Hint(t.older)
             return@ConnectionCard
         }
-        Hint(if (x11) L.settings.x11Desktop.android12AndNewerStopThe else t.childGuide)
-        if (!x11) SearchableSetting(SettingsSection.BATTERY, L.settings.power.openDeveloper,
+        Hint(t.childGuide)
+        SearchableSetting(SettingsSection.BATTERY, L.settings.power.openDeveloper,
             keywords = "disable child process restrictions developer options") {
             TextButton({ BatteryAccess.openDeveloperOptions(context) }) { Text(t.openDeveloper) }
         }
-        if (!x11) SearchableSetting(SettingsSection.BATTERY, L.settings.setup.checkAdb, hint = L.settings.setup.checkAdbHint) {
+        SearchableSetting(SettingsSection.BATTERY, L.settings.setup.checkAdb, hint = L.settings.setup.checkAdbHint) {
             Column {
                 Hint(L.settings.setup.checkAdbHint)
                 TextButton({

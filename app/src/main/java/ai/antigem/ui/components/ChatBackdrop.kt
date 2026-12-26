@@ -36,7 +36,7 @@ internal val LocalNavigationGlass = compositionLocalOf<NavigationGlass?> { null 
 
 @Composable
 internal fun rememberNavigationGlass(mode: AppViewMode?, covered: Boolean, surface: Color): NavigationGlass? {
-    if (covered || mode == AppViewMode.PRIVATE_SPACE ||
+    if (covered ||
         !ModernUi.effects || !ModernUi.effectsAvailable(LocalView.current)) return null
     // Settings has its own header capture and no app navigation layer.
     // Chat records its content. History is always solid. Native editors, terminals

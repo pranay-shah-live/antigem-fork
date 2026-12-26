@@ -128,7 +128,6 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
     var draft by remember { mutableStateOf<McpDraft?>(null) }
     var toggling by remember { mutableStateOf<String?>(null) } // server being turned off or on
     var choosePlugin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var showReaDialog by ai.antigem.ui.settings.rememberReaEditor()
 
     var pendingRemove by remember { mutableStateOf<String?>(null) }
     var loadedServers by remember { mutableStateOf(false) }
@@ -152,8 +151,6 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
             L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, null),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.pluginDeveloper, page = "MCP"),
             L.common.pluginDeveloper, L.opencode.mcp.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.miniAppDeveloper, page = "MCP"),
-            L.common.miniAppDeveloper, L.opencode.mcp.buildTestSignMiniApps, Icons.Outlined.Apps, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.browser, page = "MCP"),
             L.common.browser, L.common.controlTheInAppBrowser, Icons.Outlined.Language, local("browser_mcp", "/browser")),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.terminal, page = "MCP"),
@@ -170,23 +167,15 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
             JEV_PRESET_NAME, JEV_PRESET_SUBTITLE, Icons.Outlined.FlashOn, local(bridge.JEV_MCP_NAME, "/jev")),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.theme, page = "MCP"),
             L.common.theme, L.opencode.mcp.createSwitchAppThemes, Icons.Outlined.Palette, local(bridge.THEME_MCP_NAME, "/theme")),
-        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.language, page = "MCP"),
-            L.common.language, L.opencode.mcp.translateTheAppAddLanguages, Icons.Outlined.Translate, local(bridge.LANGUAGE_MCP_NAME, "/language")),
-        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.pets.packs.mcpTitle, page = "MCP"),
-            L.pets.packs.mcpTitle, L.pets.packs.mcpSub, Icons.Outlined.Pets, local(bridge.PET_MCP_NAME, "/pet")),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.common.stitch, page = "MCP"),
             L.common.stitch, L.opencode.mcp.googleStitchUiDesignApiKey, Icons.Outlined.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
-        // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
-        OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.settings.extensions.rea, page = "MCP"),
-            L.settings.extensions.rea, L.opencode.mcp.reverseEngineeringApkNative, Icons.Outlined.BugReport, null),
         OpenCodeMcpPreset(Modifier.searchableSetting(SettingsSection.OPENCODE_PAGE, L.opencode.mcp.customServer, page = "MCP")
             .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.pick, page = "MCP")
             .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.bearer, page = "MCP")
             .searchTarget(SettingsSection.OPENCODE_PAGE, L.settings.environment.headerName, page = "MCP"),
             L.opencode.mcp.customServer, L.opencode.mcp.anyRemoteHttpOrLocalCommand, Icons.Outlined.Add, McpDraft())
     ).filterNotNull()
-    val reaServers = emptyMap<String, Map<String, String>>()
     if (choosePlugin) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { choosePlugin = false }) { extension ->
         val m = ai.antigem.ui.browser.BrowserExtensionManager.instance
         draft = McpDraft(name = m.mcpServerName(extension.id), url = m.mcpUrl(extension.id), headers = lines(deviceHeaders))
@@ -210,21 +199,14 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, onOpenRea: () -> Unit = {}, on
                 keywords = "add mcp server browser terminal custom local remote headers", page = "MCP")) { p ->
             val d = p.draft
             val name = d?.name.orEmpty()
-            val isRea = p.icon == Icons.Outlined.BugReport && d == null
-            val added = if (isRea) reaServers.isNotEmpty()
-                else name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
+            val added = name.isNotBlank() && servers.any { it.name == name || (bridge.isDeveloperMcpName(name) && bridge.isDeveloperMcpName(it.name)) }
             ai.antigem.ui.settings.McpPresetCell(
                 tag = p.tag,
                 name = p.name, subtitle = p.subtitle, icon = p.icon,
                 added = added, addedLabel = L.common.added,
-                // REA can be added more than once (different tool groups)
-                enabled = loadedServers && !loading && (isRea || !added),
+                enabled = loadedServers && !loading && !added,
             ) {
-                when {
-                    isRea -> showReaDialog = true
-                    d == null -> choosePlugin = true
-                    else -> draft = d
-                }
+                if (d == null) choosePlugin = true else draft = d
             }
         }
     }

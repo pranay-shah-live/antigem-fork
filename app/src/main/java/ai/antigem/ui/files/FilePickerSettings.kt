@@ -52,23 +52,20 @@ import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.toggleRowSemantics
 
 /**
- * Settings → Files in other apps: AntiGem's home and the Ubuntu chroot's home in Android's file picker
+ * Settings → Files in other apps: AntiGem's home in Android's file picker
  * (see [AntiGemDocumentsProvider]).
  */
 @Composable
 fun FilePickerSettingsCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(AntiGemDocumentsProvider.isEnabled(context)) }
-    var chrootShown by remember { mutableStateOf(false) }
     var hiddenShown by remember { mutableStateOf(AntiGemDocumentsProvider.isHiddenShown(context)) }
-    val chroot: Nothing? = null
     val homeDir = remember { LocalEnvironmentManager.getHomeDir(context) }
     var homeReady by remember { mutableStateOf(homeDir.isDirectory) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         homeReady = homeDir.isDirectory
         enabled = AntiGemDocumentsProvider.isEnabled(context)
         hiddenShown = AntiGemDocumentsProvider.isHiddenShown(context)
-        chrootShown = false
     }
 
     fun open(rootId: String, documentId: String) {
@@ -84,7 +81,6 @@ fun FilePickerSettingsCard(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val roots = buildList {
             if (enabled && homeReady) add(L.files.filePickerSettings.antigemHome)
-            if (enabled && chrootShown && chroot != null) add(L.common.ubuntuChroot)
             if (isEmpty()) add(L.settings.systemPages.noRoots)
             else if (hiddenShown) add(L.settings.systemPages.sampleHidden)
         }

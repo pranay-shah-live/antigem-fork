@@ -248,8 +248,6 @@ internal fun AgentsStep(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> 
 @Composable
 internal fun LookStep(
     onThemeMode: (String) -> Unit,
-    gemmy: Boolean,
-    onGemmy: (Boolean) -> Unit,
     terminalIcon: Boolean,
     terminalStyle: String,
     onTerminal: (Boolean, String) -> Unit,
@@ -264,16 +262,6 @@ internal fun LookStep(
         SetupModePicker(onThemeMode)
         Spacer(Modifier.height(18.dp))
         SetupCard(Modifier.staggerIn(3)) {
-            SetupSwitchRow(
-                title = L.onboarding.gemmyIntro.showGemmy,
-                subtitle = if (gemmy) L.onboarding.gemmyIntro.itWillFloatOnYourScreens else L.onboarding.gemmyIntro.itStaysHidden,
-                checked = gemmy,
-                onChange = onGemmy,
-                leading = {
-                    RowIcon(Icons.Outlined.SmartToy)
-                }
-            )
-            HorizontalDivider(Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))
             SetupSwitchRow(
                 title = L.onboarding.terminalLauncherOnboarding.standaloneTerminalAppIcon,
                 subtitle = L.onboarding.terminalLauncherOnboarding.placesADedicatedIconInYour,
@@ -343,7 +331,6 @@ internal fun SafetyDoneStep(result: FirstSetup.Safety, onNext: () -> Unit, onRet
 internal fun DoneStep(
     linux: FirstSetup.Linux?,
     agents: Set<AgentKind>,
-    gemmy: Boolean,
     terminalIcon: Boolean,
     safety: FirstSetup.Safety?,
     finishing: Boolean,
@@ -381,17 +368,15 @@ internal fun DoneStep(
                             L.onboarding.steps.sumLinux,
                             when (linux) {
                                 FirstSetup.Linux.INSTALLED -> L.onboarding.steps.sumLinuxInstalled
-                                FirstSetup.Linux.CHROOT -> L.common.ubuntuChroot
                                 FirstSetup.Linux.SERVER -> L.onboarding.steps.sumLinuxServer
                                 FirstSetup.Linux.PC -> L.onboarding.steps.sumLinuxPc
                                 FirstSetup.Linux.SKIPPED, null -> L.onboarding.steps.sumLinuxSkipped
                             },
-                            linux == FirstSetup.Linux.INSTALLED || linux == FirstSetup.Linux.CHROOT
+                            linux == FirstSetup.Linux.INSTALLED
                         )
                     )
                     add(Triple(L.settings.dialog.agents, agents.joinToString(", ") { it.label() }, true))
                     add(Triple(L.common.theme, if (isAppInDarkTheme()) L.settings.dialog.dark else L.settings.dialog.light, true))
-                    add(Triple(L.onboarding.steps.sumGemmy, if (gemmy) L.common.on else L.common.off, true))
                     add(Triple(L.onboarding.steps.sumTerminalIcon, if (terminalIcon) L.common.on else L.common.off, true))
                     add(
                         Triple(

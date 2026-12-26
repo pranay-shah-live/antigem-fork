@@ -6,8 +6,8 @@ internal object McpDeviceId {
     const val HEADER = "X-Device-Id"
 
     private val bridgePaths = setOf(
-        "/android", "/browser", "/extension_developer", "/google_flow", "/jarvis", "/language",
-        "/mini_app_developer", "/network", "/notes", "/pet", "/team", "/terminal", "/theme"
+        "/android", "/browser", "/extension_developer", "/google_flow", "/jarvis",
+        "/network", "/notes", "/team", "/terminal", "/theme"
     )
 
     /** Match the app's MCP endpoints by URL, since a preset can be saved under a different name. */

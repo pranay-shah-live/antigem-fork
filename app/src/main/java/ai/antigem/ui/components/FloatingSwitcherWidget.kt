@@ -151,7 +151,6 @@ fun FloatingSwitcherWidget(
     onNavigateToNotes: () -> Unit = {},
     onNavigateToFiles: () -> Unit = {},
     onNavigateToRun: () -> Unit = {},
-    onNavigateToPrivateSpace: () -> Unit = {},
     onNavigateToNetwork: () -> Unit = {},
     onNavigateToTeams: () -> Unit = {},
     onNavigateBack: () -> Unit = {},
@@ -229,7 +228,6 @@ fun FloatingSwitcherWidget(
             "notes" -> onNavigateToNotes()
             "files" -> onNavigateToFiles()
             "run" -> onNavigateToRun()
-            "private" -> onNavigateToPrivateSpace()
             "network" -> onNavigateToNetwork()
             "teams" -> onNavigateToTeams()
         }
@@ -464,7 +462,6 @@ fun FloatingSwitcherWidget(
                     "notes" -> currentViewMode == AppViewMode.NOTES
                     "files" -> currentViewMode == AppViewMode.FILES
                     "run" -> currentViewMode == AppViewMode.RUN
-                    "private" -> currentViewMode == AppViewMode.PRIVATE_SPACE
                     "network" -> currentViewMode == AppViewMode.NETWORK
                     "teams" -> currentViewMode == AppViewMode.TEAMS
                     else -> false
@@ -477,7 +474,6 @@ fun FloatingSwitcherWidget(
                     "notes" -> Icons.Outlined.EditNote
                     "files" -> Icons.Outlined.FolderOpen
                     "run" -> Icons.Outlined.PlayCircle
-                    "private" -> Icons.Outlined.Shield
                     "network" -> Icons.Outlined.SwapVert
                     "teams" -> Icons.Outlined.Groups
                     else -> Icons.Outlined.ChatBubbleOutline
@@ -490,7 +486,6 @@ fun FloatingSwitcherWidget(
                     "notes" -> L.common.notes
                     "files" -> L.common.files
                     "run" -> L.common.run
-                    "private" -> L.privateSpace.title
                     "network" -> L.netcap.ui.title
                     "teams" -> L.common.teams
                     else -> itemId

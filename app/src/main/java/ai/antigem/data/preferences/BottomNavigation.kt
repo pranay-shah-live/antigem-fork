@@ -80,7 +80,7 @@ internal data class BottomNavigation(
 
     companion object {
         const val minPins = 3
-        val pages = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "private", "teams", "network")
+        val pages = listOf("chat", "ide", "terminal", "browser", "notes", "files", "run", "teams", "network")
         val defaultPins = listOf("chat", "ide", "terminal", "files")
 
         fun restore(style: String?, pins: String?, size: String?,

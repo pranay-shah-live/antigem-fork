@@ -453,7 +453,7 @@ class MainActivity : ComponentActivity() {
                     AppViewMode.NETWORK -> AppColors.background
                     AppViewMode.TEAMS -> if (teamsChat) scheme.material.surface else scheme.material.background
                     AppViewMode.CHAT, AppViewMode.BROWSER, AppViewMode.FILES, AppViewMode.NOTES,
-                    AppViewMode.PRIVATE_SPACE, null -> scheme.material.surface
+                    AppViewMode.RUN, AppViewMode.NETWORK, AppViewMode.TEAMS, null -> scheme.material.surface
                 }
                 val barBackground = if (bottomNavigation.enabled) pageSurface else AppColors.background
                 val terminal = mode == AppViewMode.TERMINAL
@@ -1033,7 +1033,6 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToRun = {
                                         nav.open(AppViewMode.RUN)
                                     },
-                                    onNavigateToPrivateSpace = { },
                                     onNavigateToNetwork = {
                                         nav.open(AppViewMode.NETWORK)
                                     },
@@ -1187,16 +1186,6 @@ class MainActivity : ComponentActivity() {
                                 val savedLauncherStyle by prefsForNotices.terminalLauncherStyle.collectAsState(
                                     initial = ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM
                                 )
-                                val gemmyIntroDone by prefsForNotices.hasSeenGemmyIntro.collectAsState(initial = true)
-                                // "Meet Gemmy" isn't asked after the setup any more (new users pick it on the setup's "Make it
-                                // yours" page). Someone from before who never answered it never saw Gemmy: it is marked as
-                                // answered with Gemmy off, so Settings → Pets' switch works for them (the pet needs both).
-                                LaunchedEffect(setupDone, gemmyIntroDone) {
-                                    if (setupDone && !gemmyIntroDone) {
-                                        prefsForNotices.setGemmyEnabled(false)
-                                        prefsForNotices.setHasSeenGemmyIntro(true)
-                                    }
-                                }
                                 // answered now (their saved flag follows a moment later)
                                 var answeredNotices by remember { mutableStateOf(emptySet<String>()) }
                                 val otherDialogOpen = showNetworkInspectorDialog || showSwitcherToolsInstall ||

@@ -197,12 +197,10 @@ internal fun LinuxSetupStep(
     val installerLogs by LocalEnvironmentManager.installerLogs.collectAsState()
     val unsupported = remember { LocalEnvironmentManager.isUnsupported32BitDevice() }
 
-    // ready before this page opened (the setup was left after installing) or the Ubuntu chroot was just set up
+    // ready before this page opened (the setup was left after installing)
     var readyAs by rememberSaveable {
         mutableStateOf(
-            if (!unsupported && LocalEnvironmentManager.isInstalled(context)) {
-                if (authPreferences.isChrootModeSync()) FirstSetup.Linux.CHROOT else FirstSetup.Linux.INSTALLED
-            } else null
+            if (!unsupported && LocalEnvironmentManager.isInstalled(context)) FirstSetup.Linux.INSTALLED else null
         )
     }
     LaunchedEffect(Unit) { LocalEnvironmentManager.resumeSetup(context) }
@@ -319,22 +317,21 @@ internal fun LinuxSetupStep(
             }
 
             LinuxPhase.DONE -> {
-                val chroot = readyAs == FirstSetup.Linux.CHROOT && authPreferences.isChrootModeSync()
                 SetupPage(
                     icon = null,
                     hero = { AnimatedCheckMark(size = 96.dp, color = AppColors.success) },
                     title = L.onboarding.linuxSetup.installedTitle,
-                    subtitle = if (chroot) L.onboarding.linuxSetup.chrootReady else L.onboarding.linuxSetup.installedSubtitle,
+                    subtitle = L.onboarding.linuxSetup.installedSubtitle,
                     bottom = {
                         SetupPrimaryButton(
                             text = if (standalone) L.settings.fullScreenLocalToolsInstaller.continueToAntigem else L.onboarding.linuxSetup.nextAgents,
                             icon = Icons.AutoMirrored.Filled.ArrowForward,
-                            onClick = { onDone(if (chroot) FirstSetup.Linux.CHROOT else FirstSetup.Linux.INSTALLED) }
+                            onClick = { onDone(FirstSetup.Linux.INSTALLED) }
                         )
                     }
                 ) {
-                    if (!chroot) InstallSteps(state, done = true)
-                    if (!chroot && TermuxPackages.terminal.value != null) {
+                    InstallSteps(state, done = true)
+                    if (TermuxPackages.terminal.value != null) {
                         Spacer(Modifier.height(12.dp))
                         SetupTextButton(L.settings.rea.showTerminal, { terminalOpen = true }, icon = Icons.Outlined.Terminal)
                     }

@@ -163,8 +163,6 @@ object PageSnapshots {
     internal val sources = HashMap<AppViewMode, GraphicsLayer>()
 
     fun capture(activity: Activity, mode: AppViewMode) {
-        // never pictured: its card shows just its icon and whether it is locked
-        if (mode == AppViewMode.PRIVATE_SPACE) return
         val layer = sources[mode]?.takeIf { !it.isReleased && it.size.width > 0 && it.size.height > 0 }
         if (layer == null) {
             // the page hasn't been recorded yet (the overview was just turned on): a copy of the screen instead
@@ -257,7 +255,6 @@ internal fun overviewPage(id: String): OverviewPage? = when (id.lowercase()) {
     "notes" -> OverviewPage("notes", AppViewMode.NOTES, L.common.notes, Icons.Outlined.EditNote)
     "files" -> OverviewPage("files", AppViewMode.FILES, L.common.files, Icons.Outlined.FolderOpen)
     "run" -> OverviewPage("run", AppViewMode.RUN, L.common.run, Icons.Outlined.PlayCircle)
-    "private" -> OverviewPage("private", AppViewMode.PRIVATE_SPACE, L.privateSpace.title, Icons.Outlined.Shield)
     "network" -> OverviewPage("network", AppViewMode.NETWORK, L.netcap.ui.title, Icons.Outlined.SwapVert)
     "teams" -> OverviewPage("teams", AppViewMode.TEAMS, L.common.teams, Icons.Outlined.Groups)
     else -> null

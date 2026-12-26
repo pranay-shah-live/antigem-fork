@@ -71,7 +71,6 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
         if (id == "PILL_OVERVIEW/settings.switcherOverviewSettings.openItWith" ||
             id == "FLOATING_PILLS/settings.switcherOverviewSettings.openItWith")
             return byId("PILL_OVERVIEW/settings.switcherOverviewSettings.pageOverview")
-        if (id == "STEM_RENDERING/settings.stemRendering.guideSyntaxAndLiveExamples") return byId("page:STEM_RENDERING")
         if (id == "APPEARANCE/settings.dialog.livePreview" || id == "APPEARANCE/settings.modern.art")
             return byId("page:APPEARANCE")
         if (id.substringBefore('/') in setOf("CHAT_NAVIGATION", "APPEARANCE")) {
@@ -88,8 +87,6 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
         if (id == "WEBVIEW_EXTENSIONS/settings.webViewExtensions.repositories") return byId("page:PLUGIN_REPOSITORIES")
         if (id == "MCP/settings.dialog.browseMcpCatalogMarketplace1Click") return byId("page:AGY_MCP_CATALOG")
         if (id == "CHAT_HEADER/settings.dialog.chatMenuHeaderItem") return byId("page:CHAT_HEADER")
-        if (id == "LANGUAGE/settings.language.appLanguage" || id == "LANGUAGE/settings.personal.installed")
-            return byId("page:LANGUAGE")
         if (id == "ABOUT/settings.dialog.softwareUpdates") return byId("UPDATES/settings.dialog.checkForUpdates")
         // Recently opened rows from before the home split.
         val owners = when (id.substringBefore('/')) {
@@ -103,21 +100,17 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
             "WEBVIEW_EXTENSIONS" -> listOf("PLUGIN_REPOSITORIES", "PLUGIN_AUTHORS")
             "SKILLS_PLUGINS" -> listOf("AGY_PLUGINS")
             "MCP" -> listOf("AGY_MCP_CATALOG")
-            "EGM" -> listOf("EGM_SETUP", "EGM_REVIEW", "EGM_REPORTS", "EGM_INSTRUCTIONS")
             "COMMANDS" -> listOf("AGY_RULES", "AGY_PROJECTS", "AGY_APPROVAL")
             "AGY_CLI" -> listOf("AGY_ACCOUNT", "AGY_ACCOUNTS", "AGY_PRIVACY")
             "AGENT_MEMORY" -> listOf("MEMORY_LIST")
             "LOCAL" -> listOf("LOCAL_DEFAULTS")
             "SERVERS" -> listOf("SERVER_ADDRESSES", "SERVER_SSH", "SERVER_CONTROL", "SERVER_FORWARDS", "SERVER_SECURITY", "SERVER_PATHS", "APP_RESET")
-            "UBUNTU_CHROOT" -> listOf("UBUNTU_SESSION", "UBUNTU_STORAGE", "UBUNTU_NETWORK", "UBUNTU_PACKAGES", "UBUNTU_BACKUP", "UBUNTU_MAINTENANCE")
             "GITHUB" -> listOf("GITHUB_ACCOUNT", "GITHUB_IDENTITY", "GITHUB_REPOS")
             "GITLAB" -> listOf("GITLAB_ACCOUNT", "GITLAB_IDENTITY", "GITLAB_REPOS")
             "CHAT_HEADER" -> listOf("AGENT_PICKER")
             "CHAT_NAVIGATION" -> listOf("MESSAGE_DETAILS", "AGENT_STEPS", "CHAT_LINKS", "CHAT_HEADER", "AGENT_PICKER", "CHAT_SIDEBAR", "CHAT_JUMP")
             "FLOATING_PILLS" -> listOf("PILL_HANDLE", "PILL_PAGES", "PILL_OVERVIEW", "PILL_POSITION")
-            "LANGUAGE" -> listOf("LANGUAGE_STORE", "LANGUAGE_CREATE")
             "HOME_SCREEN" -> listOf("HOME_WIDGETS", "HOME_LOOK", "HOME_CHATS", "HOME_MENU", "HOME_SCRIPTS", "HOME_TERMINAL", "HOME_SECURITY")
-            "STEM_RENDERING" -> listOf("STEM_BUNDLE", "STEM_INSTRUCTIONS")
             "AGENTS" -> listOf("NOTIFICATIONS")
             "TERMINAL" -> listOf("TERMINAL_CONNECTION", "TERMINAL_TEXT", "TERMINAL_STARTUP", "TERMINAL_SESSIONS", "TERMINAL_KEYBOARD", "TERMINAL_GESTURES", "CUSTOM_FONTS")
             "APPEARANCE" -> listOf("GLASS_MOTION", "CHAT_HEADER", "AGENT_PICKER", "CHAT_SIDEBAR", "CHAT_JUMP", "MESSAGE_DETAILS", "AGENT_STEPS", "CHAT_LINKS", "THEMES", "TEXT_SIZE", "HOME_TERMINAL")

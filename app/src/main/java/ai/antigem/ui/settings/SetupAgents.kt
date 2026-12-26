@@ -6,17 +6,6 @@ import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.navigation.SettingsAvailability
 import ai.antigem.ui.settings.navigation.SettingsRoute
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-
-/** Only an explicit choice on the REA page can request the preset in a new MCP visit. */
-internal val LocalReaPreset = compositionLocalOf { false }
-
-@Composable
-internal fun rememberReaEditor() = LocalReaPreset.current.let { requested ->
-    rememberSaveable { mutableStateOf(requested) }
-}
 
 @Composable
 internal fun SetupAgents(access: SettingsAvailability, open: (SettingsRoute) -> Unit) {

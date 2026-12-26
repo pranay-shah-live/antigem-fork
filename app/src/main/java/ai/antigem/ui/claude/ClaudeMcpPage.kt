@@ -131,8 +131,6 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
     val presets = listOfNotNull(
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.pluginDeveloper, page = "MCP"),
             L.common.pluginDeveloper, L.claude.settings.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode, local(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-        ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.miniAppDeveloper, page = "MCP"),
-            L.common.miniAppDeveloper, L.claude.settings.buildTestSignMiniApps, Icons.Outlined.Apps, local(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.browser, page = "MCP"),
             L.common.browser, L.common.controlTheInAppBrowser, Icons.Outlined.Language, local("browser_mcp", "/browser")),
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.terminal, page = "MCP"),
@@ -147,18 +145,11 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
             L.common.jarvis, L.claude.settings.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, local(bridge.JARVIS_MCP_NAME, "/jarvis")),
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.theme, page = "MCP"),
             L.common.theme, L.claude.settings.createSwitchAppThemes, Icons.Outlined.Palette, local(bridge.THEME_MCP_NAME, "/theme")),
-        ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.language, page = "MCP"),
-            L.common.language, L.claude.settings.translateTheAppAddLanguages, Icons.Outlined.Translate, local(bridge.LANGUAGE_MCP_NAME, "/language")),
-        ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.pets.packs.mcpTitle, page = "MCP"),
-            L.pets.packs.mcpTitle, L.pets.packs.mcpSub, Icons.Outlined.Pets, local(bridge.PET_MCP_NAME, "/pet")),
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.stitch, page = "MCP"),
             L.common.stitch, L.claude.settings.googleStitchUiDesignApiKey, Icons.Outlined.Palette,
             ClaudeMcpAddRequest(name = "stitch", transport = "http", url = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to "")))
     )
     var chooseWebViewExtension by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var showReaDialog by ai.antigem.ui.settings.rememberReaEditor()
-    // REA servers: stdio servers running the rea-mcp launcher (name → env)
-    val reaServers = emptyMap<String, Map<String, String>>()
     val extensionManager = remember { ai.antigem.ui.browser.BrowserExtensionManager.instance }
     if (chooseWebViewExtension) ai.antigem.ui.settings.WebViewExtensionMcpPicker(onDismiss = { chooseWebViewExtension = false }) { extension ->
         addDraft = ClaudeMcpAddRequest(
@@ -171,9 +162,6 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.customPluginMcp, page = "MCP"),
             L.common.customPluginMcp, L.common.pickAnInstalledPlugin, Icons.Outlined.Extension, null),
     ) + presets +
-        // REA runs in the terminal's proot-distro Ubuntu; its tile picks the tool groups
-        ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.settings.extensions.rea, page = "MCP"),
-            L.settings.extensions.rea, L.claude.settings.reverseEngineeringApkNative, Icons.Outlined.BugReport, null) +
         ClaudeMcpPreset(Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.claude.settings.customServer, page = "MCP")
             .searchTarget(SettingsSection.CLAUDE_PAGE, L.settings.environment.pick, page = "MCP")
             .searchTarget(SettingsSection.CLAUDE_PAGE, L.settings.environment.bearer, page = "MCP")
@@ -184,10 +172,8 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
             Modifier.searchableSetting(SettingsSection.CLAUDE_PAGE, L.common.quickPresets,
                 keywords = "add mcp server browser terminal custom local remote headers", page = "MCP")) { p ->
             val req = p.request
-            val isRea = p.icon == Icons.Outlined.BugReport && req == null
             // The plugin developer may already be added under its old name
-            val added = if (isRea) reaServers.isNotEmpty()
-                else req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
+            val added = req != null && servers.any { it.name == req.name || (bridge.isDeveloperMcpName(req.name) && bridge.isDeveloperMcpName(it.name)) }
             val busy = req != null && req.name in ops
             ai.antigem.ui.settings.McpPresetCell(
                 tag = p.tag,
@@ -196,12 +182,10 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
                 icon = p.icon,
                 added = added,
                 addedLabel = L.common.added,
-                // REA can be added more than once (different tool groups)
-                enabled = isRea || (!added && !busy),
+                enabled = !added && !busy,
             ) {
                 when {
                     req != null -> addDraft = req
-                    isRea -> showReaDialog = true
                     p.icon == Icons.Outlined.Add -> addDraft = ClaudeMcpAddRequest(name = "")
                     else -> chooseWebViewExtension = true
                 }

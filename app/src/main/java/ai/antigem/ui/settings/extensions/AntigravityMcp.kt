@@ -62,7 +62,6 @@ internal fun AntigravityMcp(
     val wantedServer = ai.antigem.ui.settings.search.LocalSettingsSearchNav.current?.target?.id
     ai.antigem.ui.settings.search.missingSearchItem(!isLoading && wantedServer?.startsWith("mcp:") == true &&
         mcpServers.none { "mcp:${it.name}" == wantedServer })
-    var showReaDialog by ai.antigem.ui.settings.rememberReaEditor()
     var serverToEdit by remember { mutableStateOf<McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
     val serverList = remember { BringIntoViewRequester() }
@@ -95,9 +94,6 @@ internal fun AntigravityMcp(
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.pluginDeveloper),
                     L.common.pluginDeveloper, L.settings.dialog.buildTestAntigemPlugins, Icons.Outlined.DeveloperMode,
                     localSpec(bridge.DEVELOPER_MCP_NAME, "/extension_developer")),
-                McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.miniAppDeveloper),
-                    L.common.miniAppDeveloper, L.settings.dialog.buildTestSignMiniApps, androidx.compose.material.icons.Icons.Outlined.Apps,
-                    localSpec(bridge.MINI_APP_DEVELOPER_MCP_NAME, "/mini_app_developer")),
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.browser),
                     L.common.browser, L.common.controlTheInAppBrowser, Icons.Outlined.Language, localSpec("browser_mcp", "/browser")),
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.terminal),
@@ -114,10 +110,6 @@ internal fun AntigravityMcp(
                     L.common.jarvis, L.settings.dialog.voiceControlOfThisApp, Icons.Outlined.RecordVoiceOver, localSpec(bridge.JARVIS_MCP_NAME, "/jarvis")),
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.theme),
                     L.common.theme, L.settings.dialog.createSwitchAppThemes, Icons.Outlined.Palette, localSpec(bridge.THEME_MCP_NAME, "/theme")),
-                McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.language),
-                    L.common.language, L.settings.dialog.translateTheAppAddLanguages, Icons.Outlined.Translate, localSpec(bridge.LANGUAGE_MCP_NAME, "/language")),
-                McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.pets.packs.mcpTitle),
-                    L.pets.packs.mcpTitle, L.pets.packs.mcpSub, Icons.Outlined.Pets, localSpec(bridge.PET_MCP_NAME, "/pet")),
                 McpPreset(Modifier.searchableSetting(SettingsSection.MCP, L.common.stitch),
                     L.common.stitch, L.settings.dialog.googleStitchUiDesignApiKey, Icons.Outlined.Palette,
                     McpServerSpec(serverName = "stitch", serverUrl = "https://stitch.googleapis.com/mcp", headers = mapOf("X-Goog-Api-Key" to ""))),

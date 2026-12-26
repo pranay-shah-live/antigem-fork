@@ -74,7 +74,6 @@ internal fun ChatSettingsContent(
         vm.authPreferences.terminalDestination.collect { terminal.destination = it }
     }
     val jarvisChecks = remember { mutableStateMapOf<ai.antigem.domain.model.AgentKind, Boolean>() }
-    var reaPresetVisit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     SettingsScreen(launch, access, {
         val servers = vm.mcpServers.homeValue()
         remember(servers) { servers.map { it.name } }
@@ -87,7 +86,7 @@ internal fun ChatSettingsContent(
         val border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
         val section = route.section
         val adb = { nav.open(ADB_CONNECT) }
-        SettingsDestination(route, vm.authPreferences, access.remote, false, agentStatuses, nav::openPrerequisite) { destination, chroot ->
+        SettingsDestination(route, vm.authPreferences, access.remote, agentStatuses, nav::openPrerequisite) { destination, chroot ->
             when (destination) {
                 TERMUX_ONLY -> Unit
                 MAIN -> SettingsHome(access, nav::open)
@@ -229,7 +228,6 @@ private fun SettingsDestination(
     route: SettingsRoute,
     prefs: AuthPreferences,
     remote: Boolean,
-    openReaPreset: Boolean,
     statuses: List<AgentStatusEntry>,
     openSetup: (SettingsSection) -> Unit,
     render: @Composable (SettingsSection, Boolean) -> Unit
@@ -238,7 +236,6 @@ private fun SettingsDestination(
     val chroot = false
     val target = section
     CompositionLocalProvider(
-        LocalReaPreset provides openReaPreset,
         LocalToolStatuses provides statuses,
         LocalToolSetup provides openSetup
     ) {

@@ -177,7 +177,6 @@ internal fun FloatingPillsSubScreen(
                             "notes" -> Modifier.searchableSetting(SettingsSection.PILL_PAGES, L.common.notesToDos)
                             "files" -> Modifier.searchableSetting(SettingsSection.PILL_PAGES, L.settings.dialog.filesFileExplorer)
                             "run" -> Modifier.searchableSetting(SettingsSection.PILL_PAGES, L.settings.dialog.runBuildRunCommands)
-                            "private" -> Modifier.searchableSetting(SettingsSection.PILL_PAGES, L.privateSpace.settings.switcherLabel)
                             "network" -> Modifier.searchableSetting(SettingsSection.PILL_PAGES, L.netcap.ui.switcherLabel)
                             "teams" -> Modifier.searchableSetting(SettingsSection.PILL_PAGES, L.common.teams)
                             else -> Modifier
@@ -199,7 +198,6 @@ internal fun pillPageTitle(itemId: String) = when (itemId) {
     "notes" -> L.common.notesToDos
     "files" -> L.settings.dialog.filesFileExplorer
     "run" -> L.settings.dialog.runBuildRunCommands
-    "private" -> L.privateSpace.settings.switcherLabel
     "network" -> L.netcap.ui.switcherLabel
     "teams" -> L.common.teams
     else -> itemId
@@ -213,7 +211,6 @@ internal fun pillPageIcon(itemId: String) = when (itemId) {
     "notes" -> Icons.Outlined.EditNote
     "files" -> Icons.Outlined.FolderOpen
     "run" -> Icons.Outlined.PlayCircle
-    "private" -> Icons.Outlined.Shield
     "network" -> Icons.Outlined.SwapVert
     "teams" -> Icons.Outlined.Groups
     else -> Icons.Outlined.ChatBubbleOutline

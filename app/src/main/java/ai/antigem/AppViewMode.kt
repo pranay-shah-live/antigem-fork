@@ -15,8 +15,6 @@ enum class AppViewMode {
     FILES,
     /** The Run screen: a folder's commands and their live output (runs keep going on other screens) */
     RUN,
-    /** Private Space: passwords, API keys, 2FA and private notes, encrypted; composed only while shown */
-    PRIVATE_SPACE,
     /** The Network Interceptor: capture apps' traffic, inspect, edit and resend (kept once opened, like Run) */
     NETWORK,
     /** Teams: AI members and their chats (docs/teams), kept once opened */

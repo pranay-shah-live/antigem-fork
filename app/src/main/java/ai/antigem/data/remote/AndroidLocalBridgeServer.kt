@@ -34,9 +34,6 @@ class AndroidLocalBridgeServer private constructor() {
         NOTES("notes_mcp"),
         JARVIS("jarvis_mcp"),
         THEME("theme_mcp"),
-        LANGUAGE("language_mcp"),
-        MINI_APP_DEVELOPER("mini_app_developer_mcp"),
-        PET("pet_mcp"),
         JEV("jev_mcp")
     }
 
@@ -48,9 +45,6 @@ class AndroidLocalBridgeServer private constructor() {
         const val NOTES_MCP_NAME = "notes_mcp"
         const val JARVIS_MCP_NAME = "jarvis_mcp"
         const val THEME_MCP_NAME = "theme_mcp"
-        const val LANGUAGE_MCP_NAME = "language_mcp"
-        const val PET_MCP_NAME = "pet_mcp"
-        const val MINI_APP_DEVELOPER_MCP_NAME = "mini_app_developer_mcp"
         const val NETWORK_MCP_NAME = "network_mcp"
         const val JEV_MCP_NAME = "jev_mcp"
 
@@ -370,9 +364,6 @@ class AndroidLocalBridgeServer private constructor() {
                     path == "/notes" -> handleMcpHttp(McpEndpoint.NOTES, method, body, out)
                     path == "/jarvis" -> handleMcpHttp(McpEndpoint.JARVIS, method, body, out, headers["mcp-session-id"])
                     path == "/theme" -> handleMcpHttp(McpEndpoint.THEME, method, body, out)
-                    path == "/language" -> handleMcpHttp(McpEndpoint.LANGUAGE, method, body, out)
-                    path == "/pet" -> handleMcpHttp(McpEndpoint.PET, method, body, out)
-                    path == "/mini_app_developer" -> handleMcpHttp(McpEndpoint.MINI_APP_DEVELOPER, method, body, out)
                     path == "/jev" -> {
                         socket.soTimeout = 120_000
                         handleMcpHttp(McpEndpoint.JEV, method, body, out)
@@ -423,7 +414,7 @@ class AndroidLocalBridgeServer private constructor() {
             if (out != null && req != null && !out.used) {
                 runCatching {
                     val path = req.rawPath.substringBefore("?")
-                    if (path == "/browser" || path == "/terminal" || path == "/google_flow" || path == "/extension_developer" || path == "/android" || path == "/notes" || path == "/jarvis" || path == "/theme" || path == "/mini_app_developer" || path == "/network" || path == "/jev" || path == "/team" || path.startsWith("/team/")) {
+                    if (path == "/browser" || path == "/terminal" || path == "/google_flow" || path == "/extension_developer" || path == "/android" || path == "/notes" || path == "/jarvis" || path == "/theme" || path == "/network" || path == "/jev" || path == "/team" || path.startsWith("/team/")) {
                         val id = runCatching { JSONObject(req.body).opt("id") }.getOrNull()
                         sendResponse(out, 200, "application/json", jsonRpcError(id, -32603, "Internal error: ${t.message ?: t.javaClass.simpleName}").toString())
                     } else {
@@ -506,7 +497,7 @@ class AndroidLocalBridgeServer private constructor() {
     suspend fun callMcpInProcess(context: Context, serverName: String, request: JSONObject): JSONObject? {
         // Jarvis needs a session; the developer servers install plugins or script other apps: never for a mini app
         val endpoint = McpEndpoint.entries.firstOrNull {
-            it.serverName == serverName && it != McpEndpoint.JARVIS && it != McpEndpoint.MINI_APP_DEVELOPER && it != McpEndpoint.EXTENSION_DEVELOPER
+            it.serverName == serverName && it != McpEndpoint.JARVIS && it != McpEndpoint.EXTENSION_DEVELOPER
         } ?: return null
         if (appContext == null) start(context)
         return runMcpRequest(request, endpoint)

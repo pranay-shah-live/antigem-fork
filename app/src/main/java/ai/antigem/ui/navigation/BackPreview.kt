@@ -18,8 +18,7 @@ internal class BackPreview {
 
     suspend fun track(events: Flow<BackEventCompat>, history: WindowHistory, id: Long, allowed: Boolean = true) {
         val target = history.caller
-        val canReveal = allowed && target != null && target.pane != AppViewMode.PRIVATE_SPACE &&
-            history.pane != AppViewMode.PRIVATE_SPACE &&
+        val canReveal = allowed && target != null &&
             (target.isSettings || history.top.isSettings || target.pane != history.pane)
         try {
             events.collect { event ->
