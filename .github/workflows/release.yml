@@ -117,6 +117,7 @@ jobs:
           APP_NAME: ${{ steps.version.outputs.app_name }}
         run: |
           chmod +x gradlew scripts/build_all_apks.sh
+          bash scripts/netcap_release/netcap_release.sh pin
           identity=()
           if [[ -n "$APP_ID" ]]; then identity+=(--app-id "$APP_ID"); fi
           if [[ -n "$APP_NAME" ]]; then identity+=(--app-name "$APP_NAME"); fi
