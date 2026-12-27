@@ -42,6 +42,12 @@ class ChatSessionStore {
         .map { it?.agent ?: fallback }
         .stateIn(scope, SharingStarted.Eagerly, fallback)
 
+    /** Pause first so an immediate terminal callback cannot release the next row. */
+    fun stop(queue: ai.antigem.data.agent.queue.MessageQueueManager, backend: AgentChatBackend) {
+        currentConversation.value?.let { queue.finished(it.agent, it.id, stopped = true, userStop = true) }
+        backend.stopStreaming()
+    }
+
     /** Bind once at the main chat composition root. Auxiliary sessions keep the no-op callbacks. */
     fun bindQueue(
         scope: CoroutineScope,
