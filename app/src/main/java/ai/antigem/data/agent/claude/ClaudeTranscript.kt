@@ -56,7 +56,12 @@ class ClaudeTranscript {
         val anchorMs: Long,
         val ttlMs: Long,
         val recacheTokens: Long,
-        val compacted: Boolean = false
+        val compacted: Boolean = false,
+        val read: Long = 0,
+        val written: Long = 0,
+        val output: Long = 0,
+        val model: String? = null,
+        val messageId: String? = null
     )
 
     private sealed class Turn {
@@ -234,6 +239,19 @@ class ClaudeTranscript {
         needsLogin = false
     }
 
+    /** A prompt cancelled while still in the socket outbox, before any model saw it. */
+    fun dropUnsent(uuid: String) {
+        val index = turns.indexOfLast { it is UserTurn && it.uuid == uuid }
+        if (index < 0) return
+        val tail = activeTurn
+        if (tail != null && index + 2 == turns.size && turns.last() === tail && tail.parts.isEmpty()) {
+            turns.removeAt(turns.lastIndex)
+            activeTurn = null
+        }
+        turns.removeAt(index)
+        seenUuids.remove(uuid)
+    }
+
     fun markPermissionAnswered(toolUseId: String, newStatus: String, output: String? = null) {
         pending.remove(toolUseId)
         tools[toolUseId]?.let { tool ->
@@ -262,16 +280,16 @@ class ClaudeTranscript {
     // ------------------------------------------------------------------ incoming events
 
     /** Applies one stream-json line (live). Returns the event type for the caller's bookkeeping. */
-    fun applyLive(data: JsonObject): String {
+    fun applyLive(data: JsonObject, replay: Boolean = false): String {
         val type = data["type"]?.jsonPrimitive?.contentOrNull ?: return ""
         when (type) {
-            "stream_event" -> onStreamEvent(decode(data) ?: return type)
+            "stream_event" -> onStreamEvent(decode(data) ?: return type, replay)
             "assistant" -> {
                 // the CLI marks a refused sign-in on the message itself ("Not logged in · Please run /login", "Failed to
                 // authenticate: OAuth session expired and could not be refreshed"); a provider's rejected key is not a
                 // Claude sign-in problem
                 if ((data["error"] as? JsonPrimitive)?.contentOrNull == "authentication_failed" && !isCustomProvider()) needsLogin = true
-                onAssistant(decode(data) ?: return type)
+                onAssistant(decode(data) ?: return type, live = !replay)
             }
             "antigem_prompt", "user" -> onUser(decode(data) ?: return type, live = true, preview = data["antigem_full_size"] != null)
             "result" -> onResult(decode(data) ?: return type)
@@ -314,7 +332,7 @@ class ClaudeTranscript {
                     "local_command" -> sys.content?.let { addLocalCommandOutput(it) }
                     "compact_boundary" -> {
                         afterCompactBoundary = true
-                        cacheInfo = cacheInfo?.copy(compacted = true)
+                        cacheInfo = CacheInfo(0, 0, 0, compacted = true)
                     }
                 }
             }
@@ -343,7 +361,7 @@ class ClaudeTranscript {
         val tail = activeTurn ?: if (running || live.recent.isNotEmpty() || live.partial != null ||
             live.result != null) beginAssistantTurn() else null
         finishHistoryExcept(tail)
-        live.recent.forEach { applyLive(it) }
+        live.recent.forEach { applyLive(it, replay = true) }
         currentStreamMessageId = live.message_id
         live.partial?.let { block ->
             currentStreamMessageId = block.message_id
@@ -399,14 +417,15 @@ class ClaudeTranscript {
         activeTurn = current
     }
 
-    private fun onStreamEvent(e: ClaudeStreamEvent) {
+    private fun onStreamEvent(e: ClaudeStreamEvent, replay: Boolean) {
         if (e.parent_tool_use_id != null) return
         val ev = e.event
         when (ev.type) {
             "message_start" -> {
                 currentStreamMessageId = ev.message?.id
                 skillResult = null
-                ev.message?.usage?.let { recordCache(it, System.currentTimeMillis()) }
+                // Buffered events carry no original request time. Keep the disk reading on replay.
+                if (!replay) ev.message?.let { recordCache(it, System.currentTimeMillis()) }
                 val turn = activeTurn ?: resumeOrBeginTurn()
                 turn.isStreaming = true
                 touch(turn)
@@ -457,7 +476,7 @@ class ClaudeTranscript {
         }
     }
 
-    private fun onAssistant(e: ClaudeAssistantEvent) {
+    private fun onAssistant(e: ClaudeAssistantEvent, live: Boolean = false) {
         if (e.parent_tool_use_id != null || (e.isSidechain && !acceptSidechain)) return
         // events re-emitted after /compact carry the uuids we already showed
         if (e.uuid != null && !seenUuids.add(e.uuid)) return
@@ -489,7 +508,7 @@ class ClaudeTranscript {
                 turn.lastMessageUsage = u
                 turn.callUsage[msgId] = u to (requestId ?: turn.callUsage[msgId]?.second)
                 // history: no message_start events, so the cache timer comes from the stored timestamps
-                parseTime(e.timestamp)?.let { recordCache(u, it) }
+                recordCache(e.message, parseTime(e.timestamp) ?: if (live) System.currentTimeMillis() else 0L)
             }
         }
         for (block in e.message.content) {
@@ -694,7 +713,7 @@ class ClaudeTranscript {
             "status" -> s.permissionMode?.let { permissionMode = it }
             "compact_boundary" -> {
                 afterCompactBoundary = true
-                cacheInfo = cacheInfo?.copy(compacted = true) ?: CacheInfo(System.currentTimeMillis(), 0, 0, compacted = true)
+                cacheInfo = CacheInfo(0, 0, 0, compacted = true)
             }
             "permission_denied" -> {
                 val text = s.message?.substringBefore(" IMPORTANT:")?.trim().orEmpty()
@@ -756,19 +775,30 @@ class ClaudeTranscript {
 
     // ------------------------------------------------------------------ helpers
 
-    private fun recordCache(u: ClaudeUsage, atMs: Long) {
-        val cached = u.cache_read_input_tokens + u.cache_creation_input_tokens
-        if (cached <= 0) return
+    private fun recordCache(message: ClaudeApiMessage, atMs: Long) {
+        val u = message.usage ?: return
+        val prior = cacheInfo?.takeUnless { it.compacted }
+        val sameRequest = prior?.takeIf { message.id != null && it.messageId == message.id }
+        val model = message.model ?: sameRequest?.model ?: sessionModel
+        val start = sameRequest?.anchorMs?.takeIf { it > 0 } ?: atMs
+        val read = u.cache_read_input_tokens.toLong()
         val cc = u.cache_creation
+        val written = u.cache_creation_input_tokens.toLong().takeIf { it > 0 }
+            ?: cc?.let { it.ephemeral_5m_input_tokens.toLong() + it.ephemeral_1h_input_tokens } ?: 0L
         val ttl = when {
-            cc != null && cc.ephemeral_1h_input_tokens > 0 -> 3_600_000L
+            // With mixed lifetimes the first cache segment expires at the shorter interval.
             cc != null && cc.ephemeral_5m_input_tokens > 0 -> 300_000L
-            else -> cacheInfo?.ttlMs?.takeIf { it > 0 } ?: 300_000L
+            cc != null && cc.ephemeral_1h_input_tokens > 0 -> 3_600_000L
+            sameRequest != null -> sameRequest.ttlMs
+            read > 0 && model != null && prior != null && prior.model == model && prior.anchorMs > 0 &&
+                start - prior.anchorMs in 0L until prior.ttlMs -> prior.ttlMs
+            else -> 0L
         }
         cacheInfo = CacheInfo(
-            anchorMs = atMs,
+            anchorMs = start,
             ttlMs = ttl,
-            recacheTokens = (u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens).toLong()
+            recacheTokens = u.input_tokens + read + written,
+            read = read, written = written, output = u.output_tokens.toLong(), model = model, messageId = message.id
         )
     }
 

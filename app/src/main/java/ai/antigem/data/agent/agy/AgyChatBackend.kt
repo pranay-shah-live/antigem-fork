@@ -1,5 +1,8 @@
 package ai.antigem.data.agent.agy
 
+import ai.antigem.data.agent.queue.PendingMessage
+import ai.antigem.data.agent.queue.QueueTurn
+import ai.antigem.data.agent.queue.QueueDelivery
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -43,6 +46,7 @@ import ai.antigem.data.agent.RunningCommandKillScope
 import ai.antigem.data.agent.canStop
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.ComposerStart
 import ai.antigem.ui.chat.PendingToolApproval
 import kotlinx.coroutines.CoroutineScope
 import ai.antigem.i18n.L
@@ -132,6 +136,8 @@ class AgyChatBackend(
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
 
     private val _isStreaming = MutableStateFlow(false)
+    private val _queueTurn = MutableStateFlow<ai.antigem.data.agent.queue.QueueTurn?>(null)
+    override val queueTurn: kotlinx.coroutines.flow.StateFlow<ai.antigem.data.agent.queue.QueueTurn?> = _queueTurn.asStateFlow()
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
@@ -297,8 +303,12 @@ class AgyChatBackend(
         prewarm: Boolean = false,
         change: () -> Unit
     ): kotlinx.coroutines.Deferred<List<ChatMessage>> {
+        val generation = attachGen
+        fun ownsEngine() = generation == attachGen && isSelectedChat(conversationId) &&
+            trajectoryEngine.conversationId == conversationId
         if (engineLock.tryLock()) {
             val made = try {
+                if (!ownsEngine()) return kotlinx.coroutines.CompletableDeferred(emptyList())
                 change()
                 trajectoryEngine.toChatMessages(conversationId) to messagesVersion.incrementAndGet()
             } finally {
@@ -310,26 +320,36 @@ class AgyChatBackend(
         }
         return backendScope.async(Dispatchers.Default) {
             val made = engineLock.withLock {
+                if (!ownsEngine()) return@async emptyList()
                 change()
                 trajectoryEngine.toChatMessages(conversationId) to messagesVersion.incrementAndGet()
             }
             if (prewarm) ai.antigem.ui.chat.ChatFeedCache.prewarm(made.first)
-            showEngineMessages(made.first, made.second)
+            withContext(Dispatchers.Main) {
+                if (ownsEngine()) showEngineMessages(made.first, made.second)
+            }
             made.first
         }
     }
 
-    /**
-     * Resets the engine for chat [id] at once (a chat started, switched to or deleted: what follows needs it done).
-     * Under [engineLock] when no frame holds it (nearly always). When the previous chat's last frame does, it is reset
-     * at once anyway, as before, and the new chat's stream resets it again under the lock before its first frame.
-     */
+    /** Never clear a previous reader's data while it is parsing a frame. If the
+     * new reader or send gets the lock first, it will already own the engine. */
     private fun resetEngineNow(id: String) {
-        val locked = engineLock.tryLock()
-        try {
-            trajectoryEngine.reset(id, force = true)
-        } finally {
-            if (locked) engineLock.unlock()
+        if (engineLock.tryLock()) {
+            try {
+                trajectoryEngine.reset(id, force = true)
+            } finally {
+                engineLock.unlock()
+            }
+            return
+        }
+        val generation = attachGen
+        backendScope.launch(Dispatchers.Default) {
+            engineLock.withLock {
+                if (generation == attachGen && isSelectedChat(id) && trajectoryEngine.conversationId != id) {
+                    trajectoryEngine.reset(id, force = true)
+                }
+            }
         }
     }
 
@@ -382,8 +402,6 @@ class AgyChatBackend(
     }
 
     @Volatile
-    private var isPromptInFlight = false
-    @Volatile
     private var hasSeenTurnActivity = false
     @Volatile
     private var hasStartedRunning = false
@@ -394,8 +412,9 @@ class AgyChatBackend(
     val readFailed = _readFailed.asStateFlow()
     val isServerOnline: StateFlow<Boolean?> = _isServerOnline.asStateFlow()
 
-    private val _isReconnecting = MutableStateFlow(false)
-    val isReconnecting: StateFlow<Boolean> = _isReconnecting.asStateFlow()
+    private val recovery = AgyReadRecovery()
+    val isReconnecting = recovery.isReconnecting
+    internal val refreshingRead = recovery.refreshingRead
 
     private val _isBridgeOnline = MutableStateFlow<Boolean?>(null)
     val isBridgeOnline: StateFlow<Boolean?> = _isBridgeOnline.asStateFlow()
@@ -808,9 +827,6 @@ class AgyChatBackend(
     internal val pendingSendChat = _optimisticSend.map { it?.conversationId }.distinctUntilChanged()
     internal fun hasPendingSend(id: String) = _optimisticSend.value?.conversationId == id
     private var optimisticTimeoutJob: Job? = null
-    // A large upload can outlive the initial optimistic UI timer. Keep only its tag,
-    // never a reference to the prompt, attachments or conversation history.
-    private var awaitingEchoTag: String? = null
 
     val isCurrentChatActivelyRunning: StateFlow<Boolean> = combine(
         _conversations,
@@ -870,7 +886,13 @@ class AgyChatBackend(
     private var lastPrewarmedModelId: String? = null
     private var lastPrewarmedProjectPath: String? = null
 
-    private var streamingJob: Job? = null
+    private class PromptWrite(val start: ComposerStart, val target: HubTarget, val original: Conversation) {
+        val id get() = start.id
+        lateinit var job: Job
+        @Volatile var dispatched = false
+        @Volatile var stopRequested = false
+    }
+    private val writes = java.util.concurrent.ConcurrentHashMap<String, PromptWrite>()
     @Volatile private var persistentStreamJob: Job? = null
     private var resumeGuard = AgyResumeGuard()
     private var allowLiveHubRecovery = false
@@ -932,7 +954,7 @@ class AgyChatBackend(
                                     // A stream with messages can survive a monitor outage. Reopen a stalled
                                     // first read on reconnect, leaving active turns and uploads alone.
                                     if (activeStreamConversationId == curId && _messages.value.isEmpty() &&
-                                        _isLoadingConversation.value && !isPromptInFlight) {
+                                        _isLoadingConversation.value && !hasPendingSend(curId)) {
                                         persistentStreamJob?.cancel()
                                         persistentStreamJob = null
                                     }
@@ -1076,7 +1098,7 @@ class AgyChatBackend(
                     val id = activeStreamConversationId
                     if (id != null && persistentStreamJob?.isActive != true && !loadingOlder &&
                         !readFailed.value && systemConnectionState.value.isHubOnline && isSelectedChat(id)) {
-                        _isReconnecting.value = true
+                        recovery.retry()
                         startPersistentStream(id, openingSavedChat = true)
                     }
                     if (_isServerOnline.value == true && syncJob?.isActive != true) {
@@ -1373,7 +1395,7 @@ class AgyChatBackend(
             if (persistentStreamJob?.isActive == true) {
                 refreshOpenRead(convId, "manual retry")
             } else {
-                _isReconnecting.value = true
+                recovery.retry()
                 startPersistentStream(convId, openingSavedChat = true)
             }
         }
@@ -1392,14 +1414,16 @@ class AgyChatBackend(
 
     /** Restart only the read RPC. A live coroutine may be waiting on a stream that
      * will never deliver another frame. Keep its engine, turn and visible page. */
-    private fun refreshOpenRead(id: String, reason: String) {
+    private fun refreshOpenRead(id: String, reason: String, silent: Boolean = false) {
         if (activeStreamConversationId != id || !isSelectedChat(id) || loadingOlder ||
-            _isReconnecting.value || persistentStreamJob?.isActive != true) return
+            isReconnecting.value || persistentStreamJob?.isActive != true) return
         when (hubStatus.value.status) {
             "stopped", "error", "starting" -> return
         }
+        if (silent) {
+            if (!recovery.beginRefresh()) return
+        } else recovery.retry()
         Log.i("CHAT_OPEN_DEBUG", "Refreshing AGY subscription ($reason), steps=${trajectoryEngine.totalStepsLength}")
-        _isReconnecting.value = true
         persistentStreamJob?.cancel()
         startPersistentStream(id, openingSavedChat = true)
     }
@@ -1409,14 +1433,19 @@ class AgyChatBackend(
             allowLiveHubRecovery = true
             val reconcile = resumeGuard.resumed(android.os.SystemClock.elapsedRealtime())
             val conv = _currentConversation.value?.takeIf { it.agent == kind }
+            if (conv != null) resumeGuard.lastAbsenceMs?.let { away ->
+                Log.d("CHAT_OPEN_DEBUG", "AGY resumed after ${away}ms, reader=${persistentStreamJob?.isActive == true}, " +
+                    "hub=${hubStatus.value.status}, reconcile=$reconcile")
+            }
             if (syncJob?.isActive != true || _isServerOnline.value != true) {
                 syncAgyConversations(force = true)
             }
             if (conv != null && activeStreamConversationId == conv.id) {
-                if (persistentStreamJob?.isActive != true && !loadingOlder) {
+                if (persistentStreamJob?.isActive != true && !loadingOlder &&
+                    hubStatus.value.status !in setOf("stopped", "error", "starting")) {
                     startPersistentStream(conv.id, openingSavedChat = true)
                 } else if (reconcile && !_isLoadingConversation.value && !hasPendingSend(conv.id)) {
-                    refreshOpenRead(conv.id, "foreground after silence")
+                    refreshOpenRead(conv.id, "foreground after silence", silent = true)
                 }
             }
             checkAgyAuthStatus(userInitiated = false, forceQuotaRefresh = true)
@@ -1454,13 +1483,35 @@ class AgyChatBackend(
     private fun isSelectedChat(id: String) =
         _currentConversation.value?.let { it.id == id && it.agent == AgentKind.AGY } == true
 
+    private class HubTarget(
+        val hub: String,
+        val bridge: String,
+        val providerGeneration: Long,
+        val account: String?
+    ) {
+        // Paired PCs can reuse the same loopback tunnel addresses.
+        val remote = AuthPreferences.currentRemoteMode
+        val pc = AuthPreferences.pcOverride?.pcId
+    }
+
+    private fun captureTarget() = HubTarget(
+        AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl, AgyProvider.state.value.generation,
+        _agyAuthInfo.value.email.trim().takeIf { it.isNotEmpty() }
+    )
+
+    private fun currentTarget(target: HubTarget): Boolean =
+        target.hub == AuthPreferences.currentHubUrl && target.bridge == AuthPreferences.currentBridgeHttpUrl &&
+            target.remote == AuthPreferences.currentRemoteMode && target.pc == AuthPreferences.pcOverride?.pcId &&
+            target.providerGeneration == AgyProvider.state.value.generation &&
+            (target.account == null || target.account.equals(_agyAuthInfo.value.email.trim(), ignoreCase = true))
+
     private fun leaveStream() {
         resumeGuard = AgyResumeGuard()
         persistentStreamJob?.cancel()
         persistentStreamJob = null
         activeStreamConversationId = null
         liveCommands.select(null)
-        _isReconnecting.value = false
+        recovery.finish()
         _readFailed.value = false
         _streamRun.value = null
     }
@@ -1471,7 +1522,6 @@ class AgyChatBackend(
         currentAssistantMsgId = null
         currentTurnStartStep = 0
         totalStepsCount = 0
-        isPromptInFlight = false
         hasStartedRunning = false
         hasSeenTurnActivity = false
         _isStreaming.value = false
@@ -1526,7 +1576,6 @@ class AgyChatBackend(
         currentAssistantMsgId = null
         currentTurnStartStep = 0
         totalStepsCount = 0
-        isPromptInFlight = false
         hasStartedRunning = false
         hasSeenTurnActivity = false
         // A cancelled chat can still be finishing a large frame. Do not mutate its engine
@@ -1686,6 +1735,7 @@ class AgyChatBackend(
         }?.id ?: AgyHubClient.resolveModelEnum("flash")
 
     fun startPersistentStream(conversationId: String, openingSavedChat: Boolean = false) {
+    fun startPersistentStream(conversationId: String, openingSavedChat: Boolean = false, rewound: Boolean = false) {
         Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] convId=$conversationId, current activeId=$activeStreamConversationId, jobActive=${persistentStreamJob?.isActive}")
         if (conversationId.isBlank()) return
 
@@ -1695,7 +1745,7 @@ class AgyChatBackend(
         // Brand new unsaved conversation: do not fetch trajectory from backend
         val isNewUnsaved = (_currentConversation.value?.id == conversationId && _currentConversation.value?.title == "New Chat" && _messages.value.isEmpty()) && !_conversations.value.any { it.id == conversationId }
         if (isNewUnsaved) {
-            _isReconnecting.value = false
+            recovery.finish()
             Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] Skipped: $conversationId is a brand new unsaved chat")
             _isLoadingConversation.value = false
             _conversationError.value = null
@@ -1709,7 +1759,7 @@ class AgyChatBackend(
 
         var previousReader = persistentStreamJob
         previousReader?.cancel()
-        if (readFailed.value && _messages.value.isNotEmpty()) _isReconnecting.value = true
+        if (readFailed.value && _messages.value.isNotEmpty()) recovery.retry()
         _readFailed.value = false
         activeStreamConversationId = conversationId
         liveCommands.select(conversationId)
@@ -1721,16 +1771,22 @@ class AgyChatBackend(
             _conversationError.value = null
         }
 
+        val target = captureTarget()
         val reader = backendScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             // Let cancellation release the old page before decoding another one.
             // A stuck socket teardown must not also strand its replacement.
             previousReader?.let { old -> withTimeoutOrNull(3_000L) { old.join() } }
             previousReader = null // a long-lived reader must not retain a chain of old jobs
-            val hubUrl = AuthPreferences.currentHubUrl
+            val hubUrl = target.hub
+            val readerJob = currentCoroutineContext()[Job]
+            fun currentRead() = persistentStreamJob === readerJob && currentTarget(target) &&
+                activeStreamConversationId == conversationId && isSelectedChat(conversationId)
 
             engineLock.withLock {
+                if (!currentRead()) return@launch
+                if (rewound) trajectoryEngine.allowRewind()
                 if (trajectoryEngine.conversationId != conversationId || _messages.value.isEmpty()) {
-                    trajectoryEngine.reset(conversationId, force = openingSavedChat && !isPromptInFlight)
+                    trajectoryEngine.reset(conversationId, force = openingSavedChat && !hasPendingSend(conversationId))
                 }
             }
 
@@ -1741,7 +1797,7 @@ class AgyChatBackend(
             fun knownCount(): Int = _conversations.value.find { it.id == conversationId }?.stepCount?.takeIf { it > 0 }
                 ?: _currentConversation.value?.takeIf { it.id == conversationId }?.stepCount ?: 0
             // A restored chat may reconnect before the sidebar subscription has published its first count.
-            if (knownCount() == 0 && !_hasReceivedInitialSync.value && !isPromptInFlight) {
+            if (knownCount() == 0 && !_hasReceivedInitialSync.value && !hasPendingSend(conversationId)) {
                 kotlinx.coroutines.withTimeoutOrNull(1_500L) {
                     combine(_conversations, _hasReceivedInitialSync) { _, ready -> ready || knownCount() > 0 }.first { it }
                 }
@@ -1759,7 +1815,7 @@ class AgyChatBackend(
             var failures = 0
             val watchdog = AgyStreamWatchdog()
             val lastFrame = java.util.concurrent.atomic.AtomicLong()
-            while (isActive && activeStreamConversationId == conversationId && isSelectedChat(conversationId)) {
+            while (isActive && currentRead()) {
                 val started = android.os.SystemClock.elapsedRealtime()
                 // 0 waits for the snapshot, -1 applies a frame. The watchdog skips busy readers.
                 lastFrame.set(0L)
@@ -1775,6 +1831,8 @@ class AgyChatBackend(
                             agyHubClient.streamAgentStateUpdates(conversationId, hubUrl, page.steps, probeNoRehydrate, page.executors, subscriber).collect { resp ->
                                 val update = resp.update ?: return@collect
                                 currentCoroutineContext().ensureActive()
+                                if (!currentRead()) throw CancellationException("AGY reader superseded")
+                                if (update.conversation_id.isNotBlank() && update.conversation_id != conversationId) return@collect
                                 val previousFrame = lastFrame.getAndSet(-1L)
                                 val history = previousFrame == 0L
                                 val wasRunning = trajectoryEngine.isRunning
@@ -1803,7 +1861,7 @@ class AgyChatBackend(
                                     retryPage = true
                                     throw CancellationException("AGY live page exhausted")
                                 }
-                                applyStreamFrame(conversationId, hubUrl, resp, update, history, page)
+                                applyStreamFrame(conversationId, hubUrl, resp, update, history, page, ::currentRead)
                                 established = true
                                 if (history) {
                                     val request = page.livePage(conversationId, subscriber)
@@ -1867,7 +1925,7 @@ class AgyChatBackend(
                     monitor.cancel()
                 }
                 currentCoroutineContext().ensureActive()
-                if (activeStreamConversationId != conversationId || !isSelectedChat(conversationId)) break
+                if (!currentRead()) break
                 if (retryPage) continue
                 liveCommands.disconnected(conversationId)
                 val error = failure
@@ -1893,7 +1951,7 @@ class AgyChatBackend(
                     onReadFailed(conversationId, error)
                     break
                 }
-                if (live) withContext(Dispatchers.Main) { _isReconnecting.value = true }
+                if (live) withContext(Dispatchers.Main) { if (currentRead()) recovery.retry() }
                 if (!stale) {
                     Log.w("CHAT_OPEN_DEBUG", "AGY chat $conversationId read ended (${error?.javaClass?.simpleName ?: "EOF"}), retry in ${waitMs}ms")
                     failures++
@@ -1917,7 +1975,7 @@ class AgyChatBackend(
         if (activeStreamConversationId != conversationId || !isSelectedChat(conversationId)) return@withContext
         Log.w("CHAT_OPEN_DEBUG", "AGY chat $conversationId needs manual retry", error)
         _readFailed.value = true
-        _isReconnecting.value = false
+        recovery.finish()
         _isLoadingConversation.value = false
         _streamRun.value = null
         _isStreaming.value = false
@@ -1935,7 +1993,8 @@ class AgyChatBackend(
         resp: exa.language_server_pb.StreamAgentStateUpdatesResponse,
         update: exa.language_server_pb.AgentStateUpdate,
         historyChunk: Boolean,
-        page: AgyHistoryRequest
+        page: AgyHistoryRequest,
+        currentRead: () -> Boolean
     ) {
         // debug timing: the frame arrives already decoded (gRPC), so this is fetch + decode
         if (ai.antigem.ui.chat.ChatPerf.on) {
@@ -1951,7 +2010,7 @@ class AgyChatBackend(
         }
         val (msgs, msgsVersion) = engineLock.withLock {
             // the chat may have been left while this frame waited: not this engine's any more
-            if (activeStreamConversationId != conversationId) return@withLock null
+            if (!currentRead()) return@withLock null
             currentCoroutineContext().ensureActive()
             liveCommands.accept(conversationId, update, historyChunk)?.let { token ->
                 backendScope.launch(Dispatchers.IO) {
@@ -1964,6 +2023,7 @@ class AgyChatBackend(
             if (historyChunk) ai.antigem.ui.chat.ChatPerf.mark("history applied", "", conversationId)
             ai.antigem.ui.chat.ChatPerf.emit { trajectoryEngine.toChatMessages(conversationId) } to messagesVersion.incrementAndGet()
         } ?: return
+        if (!currentRead()) return
         trajectoryEngine.contextUsage?.let { u ->
             if (_contextUsage.value?.let { it.conversationId == conversationId && it.usage == u } != true) {
                 _contextUsage.value = ContextUsage(conversationId, u)
@@ -1978,13 +2038,12 @@ class AgyChatBackend(
             // (or idle with the sent message already there: it ran while this chat was not open)
             else if (c.sawRunning || (trajectoryEngine.fullyIdle && _optimisticSend.value?.conversationId != conversationId)) _compacting.value = null
         }
-        val isLiveActive = _isStreaming.value || isPromptInFlight ||
-            _optimisticSend.value?.conversationId == conversationId ||
+        val isLiveActive = _isStreaming.value || hasPendingSend(conversationId) ||
             _streamRun.value?.let { it.conversationId == conversationId && it.loopRunning } == true
         maybeShowLiveVerificationDialog(conversationId, update, historyChunk, isLiveActive)
 
         withContext(Dispatchers.Main) {
-            if (activeStreamConversationId != conversationId) return@withContext
+            if (!currentRead()) return@withContext
             _isServerOnline.value = true
             _conversationError.value = null
             _isLoadingConversation.value = false
@@ -1998,27 +2057,28 @@ class AgyChatBackend(
                 resumeGuard.progressed(android.os.SystemClock.elapsedRealtime())
             }
             _streamRun.value = StreamRunState(conversationId, isRunning, trajectoryEngine.fullyIdle)
+            _queueTurn.value = if (isWaiting || (!isRunning && trajectoryEngine.fullyIdle)) null
+            else _queueTurn.value?.takeIf { it.chat == conversationId }
+                ?: QueueTurn(conversationId, UUID.randomUUID().toString())
+            val pending = _optimisticSend.value?.takeIf { it.conversationId == conversationId }
+            val echoed = pending != null && trajectoryEngine.hasSeenClientTag(pending.tag)
             if (!isRunning && !isWaiting && trajectoryEngine.fullyIdle &&
-                (previous?.let { it.conversationId == conversationId && (!it.fullyIdle || it.loopRunning) } == true ||
-                    _optimisticSend.value?.let { it.conversationId == conversationId && trajectoryEngine.hasSeenClientTag(it.tag) } == true)
+                (echoed || (pending == null &&
+                    previous?.let { it.conversationId == conversationId && (!it.fullyIdle || it.loopRunning) } == true))
             ) {
                 val failed = msgs.lastOrNull()?.content?.contains("<!-- error:") == true
                 store.onTurnEnded(kind, conversationId, failed, false)
             }
-            _optimisticSend.value?.let { o ->
-                // the sent message started (loop running) or already finished (its step is there)
-                if (o.conversationId == conversationId && (isRunning || trajectoryEngine.hasSeenClientTag(o.tag))) {
-                    clearOptimisticSend()
-                }
-            }
+            // Running may be a previous turn. Only this prompt's echo acknowledges its delivery.
+            if (echoed) clearOptimisticSend()
             refreshQueuedMessages(conversationId)
 
             showEngineMessages(msgs, msgsVersion)
-            if (historyChunk && _isReconnecting.value) {
+            if (historyChunk && (isReconnecting.value || refreshingRead.value)) {
                 val steps = update.main_trajectory_update?.steps_update
                 Log.i("CHAT_OPEN_DEBUG", "AGY read restored: page=${steps?.steps?.size ?: 0}, total=${steps?.total_length ?: 0}, running=$isRunning")
             }
-            _isReconnecting.value = false
+            recovery.finish()
             if (historyChunk) {
                 val count = update.main_trajectory_update?.steps_update?.total_length ?: 0
                 if (count > 0 && (page.count <= 1 || page.corrected)) {
@@ -2042,38 +2102,36 @@ class AgyChatBackend(
     private fun clearOptimisticSend() {
         optimisticTimeoutJob?.cancel()
         optimisticTimeoutJob = null
-        awaitingEchoTag = null
         _optimisticSend.value = null
     }
 
     private fun startOptimisticSend(conversationId: String, tag: String) {
         optimisticTimeoutJob?.cancel()
-        awaitingEchoTag = tag
         _optimisticSend.value = OptimisticSend(conversationId, tag)
-        // safety net only: the stream normally confirms within a moment
-        optimisticTimeoutJob = backendScope.launch {
-            delay(30_000)
-            if (_optimisticSend.value?.tag == tag) _optimisticSend.value = null
-        }
     }
 
-    /** A successful write followed by neither the tagged step nor a running state
-     * is independent evidence of a lost read, even when the sidebar is stale too.
+    /** A successful write without its prompt is evidence of a lost read.
      * Arm only after the write, so uploads and checkpoint creation do not count. */
     private suspend fun expectPromptEcho(id: String, tag: String) = withContext(Dispatchers.Main) {
-        if (awaitingEchoTag != tag || !isSelectedChat(id)) return@withContext
-        if (trajectoryEngine.hasSeenClientTag(tag) || _streamRun.value?.loopRunning == true) {
+        if (_optimisticSend.value?.tag != tag || !isSelectedChat(id)) return@withContext
+        if (trajectoryEngine.hasSeenClientTag(tag)) {
             clearOptimisticSend()
             return@withContext
         }
-        _optimisticSend.value = OptimisticSend(id, tag)
         optimisticTimeoutJob?.cancel()
         optimisticTimeoutJob = backendScope.launch {
             delay(10_000)
             if (_optimisticSend.value?.tag != tag || !isSelectedChat(id)) return@launch
-            refreshOpenRead(id, "accepted prompt missing from stream")
+            refreshOpenRead(id, "accepted prompt missing from stream", silent = true)
             delay(20_000)
-            if (_optimisticSend.value?.tag == tag) clearOptimisticSend()
+            if (_optimisticSend.value?.tag == tag && isSelectedChat(id)) {
+                optimisticTimeoutJob = null
+                _optimisticSend.value = null
+                applyToEngine(id) {
+                    trajectoryEngine.stopAwaitingPrompt(tag.removePrefix("client_msg:"), discard = false)
+                    true
+                }
+            }
         }
     }
 
@@ -2302,18 +2360,23 @@ class AgyChatBackend(
     }
 
 
-    override fun sendMessage(content: String, delivery: ai.antigem.data.agent.queue.QueueDelivery?) {
-        val text = content.trim()
-        if (text.isBlank() && _attachments.value.isEmpty()) return
+    override fun sendMessage(content: String, delivery: QueueDelivery?) {
+        val composerId = store.sendingClientId
+        fun reject() {
+            delivery?.rejected()
+            composerId?.let { store.onSendCancelled(it) }
+        }
+        val conv = _currentConversation.value?.takeIf { it.agent == kind } ?: return reject()
+        if (content.isBlank() && (delivery?.message?.attachments ?: _attachments.value).isEmpty()) return reject()
 
-        if (delivery != null && (isReconnecting.value || readFailed.value)) return delivery.rejected()
+        if (delivery != null && refreshingRead.value) return delivery.defer()
+        if (delivery != null && (isReconnecting.value || readFailed.value)) return reject()
         val state = systemConnectionState.value
         if (AgyProvider.blocked() || (AgyProvider.enabled() && (!state.isReady || !_agyAuthInfo.value.geminiKey ||
                 _availableModels.value.none { it.id == _selectedModelId.value } || _currentConversation.value?.cloudProjectId != null))) {
             val warning = if (_currentConversation.value?.cloudProjectId != null) L.agyProvider.cloud else L.agyProvider.failed
             android.widget.Toast.makeText(application, warning, android.widget.Toast.LENGTH_SHORT).show()
-            delivery?.rejected()
-            return
+            return reject()
         }
         if (!state.canSend) {
             val reason = when (state.status) {
@@ -2326,8 +2389,7 @@ class AgyChatBackend(
                 else -> L.agent.agyChatBackend.cannotSendMessageRightNow
             }
             android.widget.Toast.makeText(application, reason, android.widget.Toast.LENGTH_SHORT).show()
-            delivery?.rejected()
-            return
+            return reject()
         }
 
         val currentAtts = _attachments.value
@@ -2339,9 +2401,8 @@ class AgyChatBackend(
         val keptEdit = keptEditAttachments
         keptEditAttachments = null
 
-        val conv = _currentConversation.value ?: return
         var updatedConv = conv
-        val isFirstUserMsg = _messages.value.none { it.role == MessageRole.USER }
+        val isFirstUserMsg = conv.id !in knownDaemonCascadeIds && _messages.value.none { it.role == MessageRole.USER }
         val isGenericTitle = updatedConv.title == "New Chat" || updatedConv.title == "Antigravity Chat" || updatedConv.title.isBlank()
         if (isGenericTitle || isFirstUserMsg) {
             val firstLine = ai.antigem.data.remote.PromptExpansion.collapse(finalPrompt).trim().lines().firstOrNull { it.isNotBlank() } ?: L.agent.agyChatBackend.chat
@@ -2355,10 +2416,12 @@ class AgyChatBackend(
         // Like the hub web UI: a fully idle chat runs the message now; otherwise it is queued and the daemon sends it
         // when the agent is done (it was always WHEN_IDLE before, so a message sent while the chat was "idle" with
         // background work vanished until then)
-        val queued = isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value
-        val clientMessageId = UUID.randomUUID().toString()
+        val queued = hasPendingSend(conv.id) || isCurrentChatActivelyRunning.value || isCurrentChatBackgroundActive.value
+        if (queued && delivery != null) return delivery.rejected()
+        val clientMessageId = composerId ?: UUID.randomUUID().toString()
         val clientTag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
-        val updatedList: kotlinx.coroutines.Deferred<List<ChatMessage>>
+        val target = captureTarget()
+        val write = if (queued) null else PromptWrite(store.sending ?: ComposerStart(clientMessageId), target, conv)
         if (queued) {
             val entries = localQueued.getOrPut(conv.id) { LinkedHashMap() }
             synchronized(entries) {
@@ -2372,25 +2435,32 @@ class AgyChatBackend(
                 )
             }
             refreshQueuedMessages(conv.id)
-            updatedList = kotlinx.coroutines.CompletableDeferred(_messages.value)
+            composerId?.let { store.onSendQueued(it) }
         } else {
             startOptimisticSend(conv.id, clientTag)
-            fun showPrompt(): kotlinx.coroutines.Deferred<List<ChatMessage>> {
-                val display = currentAtts.map(ai.antigem.data.media.InlineMediaStore::forDisplay)
-                if (_currentConversation.value?.id != conv.id) return kotlinx.coroutines.CompletableDeferred(emptyList())
-                return updateEngineNow(conv.id, prewarm = true) {
-                    trajectoryEngine.submitUserPrompt(finalPrompt, display, conv.id)
-                }
-            }
-            // Most images have a local URI. A data-only image needs a cache file, off the UI thread.
-            updatedList = if (currentAtts.any { !it.base64.isNullOrBlank() && it.localUri.let { uri -> uri.isNullOrBlank() || uri.startsWith("data:") } }) {
-                backendScope.async(Dispatchers.IO) { showPrompt().await() }
-            } else showPrompt()
         }
 
-        backendScope.launch {
+        suspend fun prepareAndSend() {
+            if (!currentTarget(target)) throw CancellationException("AGY send target changed")
+            if (!queued) {
+                val display = currentAtts.map(ai.antigem.data.media.InlineMediaStore::forDisplay)
+                val made = engineLock.withLock {
+                    currentCoroutineContext().ensureActive()
+                    if (!isSelectedChat(conv.id) || _optimisticSend.value?.tag != clientTag) return@withLock null
+                    if (trajectoryEngine.conversationId != conv.id) trajectoryEngine.reset(conv.id, force = true)
+                    trajectoryEngine.submitUserPrompt(finalPrompt, display, conv.id, clientMessageId, firstPossibleStep = null)
+                    trajectoryEngine.toChatMessages(conv.id) to messagesVersion.incrementAndGet()
+                }
+                if (made != null) withContext(Dispatchers.Main) {
+                    if (isSelectedChat(conv.id) && _optimisticSend.value?.tag == clientTag) {
+                        showEngineMessages(made.first, made.second)
+                    }
+                }
+            }
             // under the chat lists' lock: the hub's list can add this new chat between the check and the write
+            currentCoroutineContext().ensureActive()
             synchronized(summariesLock) {
+                if (write?.stopRequested == true || !currentTarget(target)) throw CancellationException("AGY send withdrawn")
                 val current = _conversations.value
                 val exists = current.any { it.id == updatedConv.id }
                 // (a cloud chat keeps this send time: an older frame from the hub doesn't move it back down)
@@ -2405,12 +2475,14 @@ class AgyChatBackend(
 
             // Prepare media payload for all attachments (images, audio, files)
             val mediaList = mutableListOf<ai.antigem.data.remote.AgyHubClient.AgyMediaItem>()
-            val hubUrl = AuthPreferences.currentHubUrl
+            val hubUrl = target.hub
             val kept = keptEdit?.await().orEmpty()
             // files a cloud chat could not be sent (named to the agent in a hidden note)
             val cloudFailed = mutableListOf<String>()
 
             for (att in currentAtts.mapNotNull { if (kept.containsKey(it.id)) kept[it.id] else it }) {
+                currentCoroutineContext().ensureActive()
+                if (!currentTarget(target)) throw CancellationException("AGY upload target changed")
                 // A file by path is already listed in the message's text. Its own path is never sent as Media.uri:
                 // the hub MOVES a file given that way, so only an image's shrunk copy goes (saved as a hub artifact)
                 if (att.reference && att.base64.isNullOrBlank()) {
@@ -2455,6 +2527,8 @@ class AgyChatBackend(
                         if (saveRes.isSuccess) {
                             hostPath = saveRes.getOrThrow()
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Log.w("ChatViewModel", "SaveMediaAsArtifact failed: ${e.message}")
                     }
@@ -2474,15 +2548,89 @@ class AgyChatBackend(
                 }
             }
 
-            val history = updatedList.await()
-            executeStream(
-                updatedConv, history,
-                mediaItems = mediaList,
-                promptText = if (cloudFailed.isEmpty()) finalPrompt else finalPrompt + "\n\n" + cloudFilesMissingNote(cloudFailed),
-                queued = queued,
-                clientMessageId = clientMessageId
-            )
+            currentCoroutineContext().ensureActive()
+            if (!currentTarget(target)) throw CancellationException("AGY send target changed")
+            if (delivery?.immediate == true && (delivery.result.isCompleted || cloudFailed.isNotEmpty() ||
+                    _currentConversation.value?.id != conv.id || hubUrl != AuthPreferences.currentHubUrl)) {
+                delivery.rejected()
+                throw CancellationException("AGY queue delivery withdrawn")
+            }
+            withContext(Dispatchers.Main) {
+                executeStream(
+                    updatedConv, emptyList(),
+                    mediaItems = mediaList,
+                    promptText = if (cloudFailed.isEmpty()) finalPrompt else finalPrompt + "\n\n" + cloudFilesMissingNote(cloudFailed),
+                    queued = queued,
+                    delivery = delivery,
+                    clientMessageId = clientMessageId,
+                    target = target,
+                    write = write
+                )
+            }
         }
+        val sendJob = backendScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            try {
+                prepareAndSend()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A file can disappear during conversion. Return the unsent draft
+                // via the same completion path as a cancelled upload.
+                Log.w("AgyChatBackend", "Preparing prompt failed: ${e.javaClass.simpleName}")
+                withContext(Dispatchers.Main) {
+                    ai.antigem.ui.components.AppToastHelper.showToast(
+                        L.agent.agyChatBackend.failedToSendMessage, ai.antigem.ui.components.ChatToastType.ERROR
+                    )
+                }
+                throw CancellationException("AGY preparation failed")
+            }
+        }
+        if (write != null) {
+            write.job = sendJob
+            writes[conv.id] = write
+        }
+        sendJob.invokeOnCompletion { failure ->
+            backendScope.launch {
+                if (write != null) writes.remove(conv.id, write)
+                if (failure != null) {
+                    delivery?.rejected()
+                    if (queued) {
+                        localQueued[conv.id]?.let { synchronized(it) { it.remove(clientTag) } }
+                        refreshQueuedMessages(conv.id)
+                    } else if (write != null && !write.dispatched) {
+                        if (!write.stopRequested) withdrawPrompt(write)
+                    } else if (_optimisticSend.value?.tag == clientTag) {
+                        // An interrupted transport can still deliver the prompt.
+                        // Keep its identity and reconcile by reading, never resend.
+                        expectPromptEcho(conv.id, clientTag)
+                    }
+                }
+            }
+        }
+        sendJob.start()
+    }
+
+    /** Main-thread rollback before the prompt RPC. A later write in this chat has
+     * its own identity, even when it has the same words and files. */
+    private fun withdrawPrompt(write: PromptWrite) {
+        val original = write.original
+        val tag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(write.id)
+        if (_optimisticSend.value?.tag == tag && isSelectedChat(original.id)) {
+            clearOptimisticSend()
+            if (_compacting.value?.conversationId == original.id) _compacting.value = null
+            synchronized(summariesLock) {
+                if (original.id !in knownDaemonCascadeIds) {
+                    _conversations.update { chats -> chats.filterNot { it.id == original.id } }
+                    _currentConversation.update { chat ->
+                        if (chat?.id == original.id) chat.copy(title = original.title, updatedAt = original.updatedAt) else chat
+                    }
+                }
+            }
+            updateEngineNow(original.id) {
+                trajectoryEngine.stopAwaitingPrompt(write.id, discard = true)
+            }
+        }
+        store.onSendCancelled(write.id)
     }
 
     /**
@@ -2591,9 +2739,13 @@ class AgyChatBackend(
     fun retryMessage(messageId: String) {
         if (_isStreaming.value) return
         val conv = _currentConversation.value ?: return
+        if (hasPendingSend(conv.id)) return
         val current = _messages.value
         val index = current.indexOfFirst { it.id == messageId }
         if (index < 0) return
+        // A local-only prompt has no confirmed history to regenerate. It can
+        // still be edited as a draft without rewinding the last real user step.
+        if (current.take(index + 1).lastOrNull { it.role == MessageRole.USER }?.stepIndex == null) return
 
         val targetMsg = current[index]
         if (targetMsg.role == MessageRole.USER) {
@@ -2681,14 +2833,7 @@ class AgyChatBackend(
         val conv = _currentConversation.value ?: return
         val current = _messages.value
         val index = current.indexOfFirst { it.id == targetMsg.id }
-        if (index < 0) return
-
-        leaveStream()
-        _isStreaming.value = false
-        isPromptInFlight = false
-
-        val truncated = current.take(index)
-        _messages.value = truncated
+        if (index < 0 || targetMsg.conversationId != conv.id || hasPendingSend(conv.id)) return
 
         val imageRegex = Regex("""\[Attached Image:\s*([^\]]+)\]\([^\)]+\)""", RegexOption.IGNORE_CASE)
         val fileRegex = Regex("""\[Attached File:\s*([^\]]+)\]\([^\)]+\)""", RegexOption.IGNORE_CASE)
@@ -2699,6 +2844,20 @@ class AgyChatBackend(
         if (cleanText == "Voice note" || cleanText == "Voice message") {
             cleanText = ""
         }
+
+        // Null means "last prompt" to the hub. A still-unconfirmed bubble
+        // must never edit or delete the preceding confirmed turn instead.
+        if (targetMsg.stepIndex == null) {
+            val id = targetMsg.clientMessageId ?: targetMsg.checkpointKey ?: return
+            if (_isStreaming.value || targetMsg.id != "local_$id") return
+            updateEngineNow(conv.id) { trajectoryEngine.stopAwaitingPrompt(id, discard = true) }
+            _attachments.update { (targetMsg.attachments + it).distinctBy { file -> file.id } }
+            onRestored(cleanText)
+            return
+        }
+        leaveStream()
+        _isStreaming.value = false
+        _messages.value = current.take(index)
 
         if (targetMsg.attachments.isNotEmpty()) {
             _attachments.value = targetMsg.attachments
@@ -2763,7 +2922,7 @@ class AgyChatBackend(
                     }
                 } else {
                     withContext(Dispatchers.Main) {
-                        startPersistentStream(conv.id)
+                        startPersistentStream(conv.id, rewound = true)
                     }
                 }
             } else {
@@ -2789,12 +2948,16 @@ class AgyChatBackend(
         promptText: String? = null,
         // queued for after the current work: no reply placeholder, it shows in the queued-messages card
         queued: Boolean = false,
-        clientMessageId: String? = null
+        delivery: QueueDelivery? = null,
+        clientMessageId: String? = null,
+        target: HubTarget = captureTarget(),
+        write: PromptWrite? = null
     ) {
         _bridgeStatusMessage.value = null
 
-        val assistantMsgId = if (queued) (currentAssistantMsgId ?: "") else existingAssistantMsgId ?: UUID.randomUUID().toString()
-        if (!queued) currentAssistantMsgId = assistantMsgId
+        val assistantMsgId = if (queued) (currentAssistantMsgId ?: "") else existingAssistantMsgId
+            ?: write?.let { "pending_${it.id}" } ?: UUID.randomUUID().toString()
+        if (!queued && isSelectedChat(conv.id)) currentAssistantMsgId = assistantMsgId
         val clientTag = clientMessageId?.let { ai.antigem.data.remote.services.AgyChatService.clientMsgTag(it) }
 
         // a queued message that could not be sent: out of the queue card, and say so
@@ -2804,7 +2967,21 @@ class AgyChatBackend(
             android.widget.Toast.makeText(application, L.agent.agyChatBackend.couldntQueueTheMessageErr(err), android.widget.Toast.LENGTH_SHORT).show()
         }
 
-        if (queued) {
+        suspend fun failPrompt(error: String) = withContext(Dispatchers.Main) {
+            engineLock.withLock {
+                if (!isSelectedChat(conv.id) || !currentTarget(target) ||
+                    (clientTag != null && _optimisticSend.value?.tag != clientTag)) return@withContext
+                clearOptimisticSend()
+                _isStreaming.value = false
+                hasSeenTurnActivity = false
+                trajectoryEngine.cancelRunning()
+                // A frame prepared before the failure cannot replace its error card.
+                showEngineMessages(trajectoryEngine.toChatMessages(conv.id), messagesVersion.incrementAndGet())
+            }
+            updateAssistantMessage(msgId = assistantMsgId, content = error, isStreaming = false, forceImmediate = true)
+        }
+
+        if (queued || !isSelectedChat(conv.id)) {
             // nothing to show in the chat yet
         } else if (existingAssistantMsgId == null) {
             val hasStreamingAssistant = _messages.value.any { it.role == MessageRole.ASSISTANT && it.isStreaming }
@@ -2831,7 +3008,7 @@ class AgyChatBackend(
             )
         }
 
-        val hubUrl = AuthPreferences.currentHubUrl
+        val hubUrl = target.hub
         val userPrompt = promptText ?: currentHistory.lastOrNull { it.role == MessageRole.USER }?.content ?: ""
         // a leading Antigravity command (`/compact`, `/goal …`) goes as its scope item and the rest as text: the hub runs
         // a command only that way (as plain text it is just a prompt)
@@ -2843,12 +3020,12 @@ class AgyChatBackend(
         }
         val promptBody = leading?.second ?: userPrompt
         // a compaction that starts now (a queued one starts later, after the current work)
-        if (!queued && leading?.first?.any { it.name.equals(ai.antigem.data.remote.SlashCommandsCache.COMPACT, ignoreCase = true) } == true) {
+        if (!queued && isSelectedChat(conv.id) && leading?.first?.any { it.name.equals(ai.antigem.data.remote.SlashCommandsCache.COMPACT, ignoreCase = true) } == true) {
             _compacting.value = Compacting(conv.id)
         }
         val deliveryStrategy = if (queued) exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE
             else exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
-        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(_selectedModelId.value)
+        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelOfChat(conv.id))
         val selectedModel = _enabledModels.value.find { it.id == modelEnum }
         val supportsThinking = selectedModel?.supportsThinking ?: (modelEnum.contains("thinking", ignoreCase = true) || modelEnum.contains("flash", ignoreCase = true) || modelEnum.contains("pro", ignoreCase = true))
         val thinkingBudget = if (supportsThinking) 8192 else 0
@@ -2859,8 +3036,9 @@ class AgyChatBackend(
         val isKnownOnDaemon = knownDaemonCascadeIds.contains(conv.id) ||
                 (totalStepsCount > 0 && conv.title != "New Chat" && conv.title != "Antigravity Chat" && conv.title.isNotBlank())
 
-        backendScope.launch(Dispatchers.IO) {
+        withContext(Dispatchers.IO) writePrompt@ {
             try {
+                if (!currentTarget(target)) throw CancellationException("AGY send target changed")
                 // If brand new conversation not yet on daemon, call startCascade FIRST and await it!
                 if (!isKnownOnDaemon) {
                     val startRes = agyHubClient.startCascade(
@@ -2884,22 +3062,10 @@ class AgyChatBackend(
                         )
                         if (queued) {
                             failQueued(err)
-                            return@launch
+                            return@writePrompt
                         }
-                        withContext(Dispatchers.Main) {
-                            clearOptimisticSend()
-                            isPromptInFlight = false
-                            _isStreaming.value = false
-                            hasSeenTurnActivity = false
-                            trajectoryEngine.cancelRunning()
-                            updateAssistantMessage(
-                                msgId = assistantMsgId,
-                                content = formattedErr,
-                                isStreaming = false,
-                                forceImmediate = true
-                            )
-                        }
-                        return@launch
+                        failPrompt(formattedErr)
+                        return@writePrompt
                     }
                     knownDaemonCascadeIds.add(conv.id)
                     if (workspaceUri.isNotBlank()) {
@@ -2925,7 +3091,7 @@ class AgyChatBackend(
                 }
 
                 // Reset turn boundary and state for this active turn (a queued message does not start one now)
-                if (!queued) {
+                if (!queued && isSelectedChat(conv.id)) {
                     currentTurnStartStep = totalStepsCount
                     hasStartedRunning = false
                     hasSeenTurnActivity = false
@@ -2942,6 +3108,24 @@ class AgyChatBackend(
                     else ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.AGY, conv.id, ws, clientMessageId, title)
                 }
 
+                // Stop and the final dispatch decision are serialized on Main. If
+                // Stop wins, no prompt RPC or subsequent retry can run.
+                if (write != null) engineLock.withLock {
+                    if (trajectoryEngine.conversationId == conv.id && isSelectedChat(conv.id)) {
+                        val tail = when {
+                            !isKnownOnDaemon -> 0
+                            _isLoadingConversation.value -> null
+                            else -> conv.stepCount
+                        }
+                        trajectoryEngine.markPromptDispatch(write.id, tail)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (!currentTarget(target) || write?.start?.beginWrite(awaitStart = true) == false) {
+                        throw CancellationException("AGY prompt withdrawn before dispatch")
+                    }
+                    write?.dispatched = true
+                }
                 var sendRes = agyHubClient.sendUserPrompt(
                     cascadeId = conv.id,
                     text = promptBody,
@@ -2956,12 +3140,19 @@ class AgyChatBackend(
                     cloud = conv.isCloud
                 )
 
+                // A transport can lose the write response after the reader has
+                // already confirmed this exact client ID.
+                if (sendRes.isFailure && clientTag != null && currentTarget(target) &&
+                    trajectoryEngine.conversationId == conv.id && trajectoryEngine.hasSeenClientTag(clientTag)) {
+                    sendRes = Result.success(Unit)
+                }
                 if (sendRes.isFailure) {
                     val err = sendRes.exceptionOrNull()?.message ?: L.agent.agyChatBackend.failedToSendMessage
                     Log.e("ChatViewModel", "sendUserPrompt error: $err")
                     // If trajectory was not found on daemon (e.g. daemon restarted or session expired),
                     // attempt to re-start cascade and retry sending the prompt once!
-                    if (err.contains("trajectory not found", ignoreCase = true) || err.contains("not found", ignoreCase = true)) {
+                    if (delivery?.immediate != true && write?.stopRequested != true && currentTarget(target) &&
+                        err.contains("trajectory not found", ignoreCase = true)) {
                         Log.i("ChatViewModel", "Trajectory not found on daemon. Attempting to restart cascade ${conv.id} and retry...")
                         val restartRes = agyHubClient.startCascade(
                             cascadeId = conv.id,
@@ -2970,7 +3161,7 @@ class AgyChatBackend(
                             hubUrl = hubUrl,
                             cloudProjectId = conv.cloudProjectId
                         )
-                        if (restartRes.isSuccess) {
+                        if (restartRes.isSuccess && write?.stopRequested != true && currentTarget(target)) {
                             knownDaemonCascadeIds.add(conv.id)
                             sendRes = agyHubClient.sendUserPrompt(
                                 cascadeId = conv.id,
@@ -2989,11 +3180,15 @@ class AgyChatBackend(
                     }
                 }
 
+                val stopAfterStart = write?.start?.finishStart() == true
+                if (sendRes.isSuccess) delivery?.accepted() else delivery?.rejected()
                 if (!queued && sendRes.isFailure) store.onTurnEnded(kind, conv.id, true, false)
                 if (sendRes.isFailure && _compacting.value?.conversationId == conv.id) _compacting.value = null
                 if (sendRes.isSuccess) {
-                    isPromptInFlight = false
-                    if (!queued && clientTag != null) expectPromptEcho(conv.id, clientTag)
+                    if (stopAfterStart && write != null) {
+                        val stillOurs = withContext(Dispatchers.Main) { writes[conv.id] === write && currentTarget(target) }
+                        if (stillOurs) agyHubClient.cancelCascadeInvocation(conv.id, hubUrl)
+                    } else if (!queued && clientTag != null) expectPromptEcho(conv.id, clientTag)
                 } else if (queued) {
                     failQueued(sendRes.exceptionOrNull()?.message ?: L.agent.agyChatBackend.failedToSendMessage)
                 } else {
@@ -3013,27 +3208,18 @@ class AgyChatBackend(
                         userMessage = err,
                         shortError = err
                     )
-                    withContext(Dispatchers.Main) {
-                        clearOptimisticSend()
-                        _isServerOnline.value = false
-                        isPromptInFlight = false
-                        _isStreaming.value = false
-                        hasSeenTurnActivity = false
-                        trajectoryEngine.cancelRunning()
-                        updateAssistantMessage(
-                            msgId = assistantMsgId,
-                            content = formattedErr,
-                            isStreaming = false,
-                            forceImmediate = true
-                        )
-                    }
+                    failPrompt(formattedErr)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (write?.dispatched == false) throw e
+                delivery?.rejected()
                 if (!queued) store.onTurnEnded(kind, conv.id, true, false)
                 Log.e("ChatViewModel", "sendUserPrompt exception: ${e.message}", e)
                 if (queued) {
                     failQueued(e.message ?: L.agent.agyChatBackend.unknownError)
-                    return@launch
+                    return@writePrompt
                 }
                 val formattedErr = formatStructuredErrorMessage(
                     title = L.agent.agyChatBackend.executionFailure,
@@ -3041,20 +3227,7 @@ class AgyChatBackend(
                     shortError = e.message ?: "",
                     fullError = e.stackTraceToString()
                 )
-                withContext(Dispatchers.Main) {
-                    clearOptimisticSend()
-                    _isServerOnline.value = false
-                    isPromptInFlight = false
-                    _isStreaming.value = false
-                    hasSeenTurnActivity = false
-                    trajectoryEngine.cancelRunning()
-                    updateAssistantMessage(
-                        msgId = assistantMsgId,
-                        content = formattedErr,
-                        isStreaming = false,
-                        forceImmediate = true
-                    )
-                }
+                failPrompt(formattedErr)
             }
         }
     }
@@ -3136,30 +3309,48 @@ class AgyChatBackend(
         }
     }
 
+    override suspend fun interruptForQueue(turn: QueueTurn, message: PendingMessage): Boolean {
+        if (_currentConversation.value?.id != turn.chat || _queueTurn.value != turn ||
+            !systemConnectionState.value.canSend || isReconnecting.value || refreshingRead.value || readFailed.value || hasPendingSend(turn.chat) ||
+            trajectoryEngine.isWaitingInteraction || pendingApprovals.value.isNotEmpty() ||
+            queuedMessages.value.isNotEmpty()) return false
+        // Keep the stream attached so it can report that cancellation has completed.
+        return agyHubClient.cancelCascadeInvocation(turn.chat).isSuccess
+    }
 
     override fun stopStreaming() {
-        val conv = _currentConversation.value
-        streamingJob?.cancel()
-        isPromptInFlight = false
+        _queueTurn.value = null
+        val conv = _currentConversation.value?.takeIf { it.agent == kind } ?: return
+        val write = writes[conv.id]
+        if (write != null && !currentTarget(write.target)) return
+        val stopDuringSend = write?.start?.stop() == true
+        if (write != null && stopDuringSend) {
+            if (write.stopRequested) return
+            write.stopRequested = true
+            if (!write.dispatched) {
+                // The job also owns media conversion, upload and the checkpoint.
+                write.job.cancel()
+                withdrawPrompt(write)
+                return
+            }
+        }
         _isStreaming.value = false
         hasStartedRunning = false
         hasSeenTurnActivity = false
         currentAssistantMsgId = null
         _bridgeStatusMessage.value = null
-        trajectoryEngine.cancelRunning()
+        updateEngineNow(conv.id) { trajectoryEngine.cancelRunning() }
         clearOptimisticSend()
-        if (conv != null && _compacting.value?.conversationId == conv.id) _compacting.value = null
+        if (_compacting.value?.conversationId == conv.id) _compacting.value = null
 
-        if (conv != null) {
+        if (!stopDuringSend) {
+            val target = captureTarget()
             backendScope.launch {
-                val hubUrl = AuthPreferences.currentHubUrl
-                agyHubClient.cancelCascadeInvocation(conv.id, hubUrl)
+                if (currentTarget(target)) agyHubClient.cancelCascadeInvocation(conv.id, target.hub)
             }
-
-            val list = _messages.value.map {
-                if (it.isStreaming) it.copy(isStreaming = false) else it
-            }
-            _messages.value = list
+        }
+        _messages.value = _messages.value.map {
+            if (it.isStreaming) it.copy(isStreaming = false) else it
         }
     }
 
@@ -3636,7 +3827,6 @@ class AgyChatBackend(
     fun detach() {
         leaveStream()
         currentAssistantMsgId = null
-        isPromptInFlight = false
         hasStartedRunning = false
         hasSeenTurnActivity = false
         _isStreaming.value = false
@@ -3689,7 +3879,7 @@ class AgyChatBackend(
 
     /** Streams the chat on screen again with its newest [steps] steps, the engine starting over (see [loadOlder]). */
     private fun restreamPage(id: String, steps: Int) {
-        if (loadingOlder || isPromptInFlight || _optimisticSend.value != null || _isReconnecting.value || readFailed.value) return
+        if (loadingOlder || hasPendingSend(id) || refreshingRead.value || isReconnecting.value || readFailed.value) return
         loadingOlder = true
         val old = persistentStreamJob
         backendScope.launch(Dispatchers.Main) {
@@ -3701,7 +3891,7 @@ class AgyChatBackend(
                 if (activeStreamConversationId != id || persistentStreamJob !== old) return@launch
                 engineLock.withLock {
                     if (activeStreamConversationId != id || persistentStreamJob !== old) return@launch
-                    trajectoryEngine.reset(id, force = true)
+                    if (!hasPendingSend(id)) trajectoryEngine.reset(id, force = true)
                 }
                 startPersistentStream(id, openingSavedChat = true)
             } finally {
@@ -3715,7 +3905,8 @@ class AgyChatBackend(
 
     fun dispose() {
         leaveStream()
-        streamingJob?.cancel()
+        writes.values.forEach { it.job.cancel() }
+        writes.clear()
         // the singleton must not keep this backend (and its ViewModel) alive
         ai.antigem.data.remote.AgyAccounts.replyRunning = { false }
     }

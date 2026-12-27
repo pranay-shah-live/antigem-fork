@@ -59,6 +59,7 @@ class DshTranscript(var sessionId: String = "") {
      * out while the bridge's copy loads. Only for messages sent in this chat while it is open.
      */
     private val sentImages = HashMap<String, List<ChatAttachment>>()
+    private var lastConfirmed: Pair<String, String>? = null
     private val errorCards = mutableListOf<Pair<Long, Pair<String, String>>>()
     /** A turn/start without its turn/end yet. */
     private var turnOpen = false
@@ -241,6 +242,7 @@ class DshTranscript(var sessionId: String = "") {
             ?: localPrompts.values.firstOrNull { it.messageId == null && it.text.trim() == text }
             ?: return
         localPrompts.remove(lp.clientId)
+        if (id != null) lastConfirmed = id to lp.clientId
         // (a picture kept as a file is shown from it: its data is not held in memory)
         if (id != null && lp.images.isNotEmpty()) sentImages[id] = lp.images.map { if (it.localUri != null) it.copy(base64 = null) else it }
     }
@@ -316,17 +318,25 @@ class DshTranscript(var sessionId: String = "") {
      * request).
      */
     data class ContextInfo(val tokens: Long = 0, val window: Long = 0, val input: Long = 0, val cacheRead: Long = 0,
-                           val cacheWrite: Long = 0, val output: Long = 0, val compacted: Boolean = false)
+                           val cacheWrite: Long = 0, val output: Long = 0, val compacted: Boolean = false,
+                           val atMs: Long? = null, val model: String? = null)
 
     fun contextInfo(): ContextInfo {
         var window = 0L
         var usage: JsonObject? = null
+        var atMs: Long? = null
+        var model: String? = null
         var compacted = false
         for (ev in events.descendingMap().values) {
             val d = ev.o("data")
             when (ev.str("type")) {
                 // (the usage from before a compaction no longer says how full the context is)
-                "assistant/message" -> if (usage == null && !compacted) d.o("usage")?.let { usage = it }
+                "assistant/message" -> if (usage == null && !compacted) d.o("usage")?.let {
+                    usage = it
+                    atMs = ev.long("time")
+                    val source = d.o("message").o("source")
+                    model = DshPreferences.join(source.str("provider"), source.str("model")).ifBlank { null }
+                }
                 "request/context" -> if (window == 0L) window = d.long("contextWindow") ?: 0L
                 "compaction/end" -> if (usage == null && d.o("error") == null && d.str("error") == null) compacted = true
             }
@@ -338,7 +348,7 @@ class DshTranscript(var sessionId: String = "") {
         val write = u.long("cacheWriteTokens") ?: 0
         val out = u.long("outputTokens") ?: 0
         val total = (u.long("totalTokens") ?: 0L).takeIf { it > 0 } ?: (input + read + write + out)
-        return ContextInfo(total, window, input, read, write, out, compacted)
+        return ContextInfo(total, window, input, read, write, out, compacted, atMs, model)
     }
 
     /** Context use of the last model request: (tokens, window); either may be 0 when unknown. */
@@ -670,7 +680,8 @@ class DshTranscript(var sessionId: String = "") {
             }
         }
         return ChatMessage(id = id, conversationId = conversationId, role = MessageRole.USER,
-            content = text + attachmentsSuffix(names), attachments = images + files, createdAt = ev.long("time") ?: 0L, checkpointKey = id)
+            content = text + attachmentsSuffix(names), attachments = images + files, createdAt = ev.long("time") ?: 0L, checkpointKey = id,
+            clientMessageId = lastConfirmed?.takeIf { it.first == id }?.second)
     }
 
     private fun replyMessage(

@@ -259,11 +259,12 @@ fun ContextSummarizeAlertBanner(
 fun LiveSummarizingCard(
     modelName: String,
     pendingQueuedMessage: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    label: String? = null
 ) {
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        CompactionMarker(L.components.contextSummaryCard.summarizingContextWithModelname(modelName))
+        CompactionMarker(label ?: L.components.contextSummaryCard.summarizingContextWithModelname(modelName))
         if (!pendingQueuedMessage.isNullOrBlank()) {
             Text(
                 L.components.contextSummaryCard.queuedValueValue2WillSendImmediately(

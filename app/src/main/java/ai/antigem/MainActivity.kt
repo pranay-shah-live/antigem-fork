@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
         // Jarvis over other apps (Settings → Jarvis → Screen & look → Float over other apps)
         ai.antigem.ui.jarvis.JarvisFloating.attach(this)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
-        // notifications and the in-app banner when a chat needs you or finishes (Settings → Agents)
+        // Notifications and the in-app banner (Settings → Notifications & alerts)
         ai.antigem.data.attention.AgentNotifier.start(application, chatViewModel)
         ai.antigem.data.memory.MemorySync.start(chatViewModel)
         ai.antigem.data.search.ChatSearchCache.start(chatViewModel)

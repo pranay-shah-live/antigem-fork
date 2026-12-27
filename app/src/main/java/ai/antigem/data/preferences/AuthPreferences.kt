@@ -795,6 +795,14 @@ class AuthPreferences(val context: Context) {
     val contextWindowLimit: Flow<Int> = context.dataStore.data.map { it[CONTEXT_WINDOW_LIMIT] ?: 10 }
     val summaryModelId: Flow<String> = context.dataStore.data.map { it[SUMMARY_MODEL_ID] ?: "always_ask" }
 
+    /** Local record of the user's choice for this AGY installation and active profile. */
+    internal fun turboMcpDecision(ownerKey: String): String? =
+        syncPrefs.getString("agy_mcp_v1_$ownerKey", null)
+
+    internal fun rememberTurboMcpDecision(ownerKey: String, decision: String) {
+        syncPrefs.edit().putString("agy_mcp_v1_$ownerKey", decision).apply()
+    }
+
     val commandAutoExecutionPolicy: Flow<String> = context.dataStore.data.map {
         it[COMMAND_AUTO_EXECUTION_POLICY] ?: "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
     }

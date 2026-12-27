@@ -1,6 +1,9 @@
 package ai.antigem.ui.opencode
 
 import ai.antigem.ui.components.AgentControlMenu
+import ai.antigem.ui.components.UsageActions
+import ai.antigem.ui.components.hasChatMessages
+import ai.antigem.ui.components.rememberUsageControls
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -148,6 +151,8 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
     val thinkingOff = variant == "none"
     val name = (agents.firstOrNull { it.id == agent }?.name ?: agent).replaceFirstChar { it.uppercase() }
     val auto = mode == OpenCodePreferences.MODE_AUTO
+    val usage by backend.contextUsage.collectAsState()
+    val controls = rememberUsageControls(usage, hasChatMessages(backend.messages))
     AgentControlMenu(
         AgentKind.OPENCODE,
         indicator = when {
@@ -192,6 +197,7 @@ fun OpenCodeControlsStrip(backend: OpenCodeChatBackend) {
                 ).show()
             }
         }
+        UsageActions(controls)
         Action(L.common.browser, Icons.Outlined.Language) { browserDialog = true }
     }
     if (browserDialog) OpenCodeBrowserDialog(backend) { browserDialog = false }

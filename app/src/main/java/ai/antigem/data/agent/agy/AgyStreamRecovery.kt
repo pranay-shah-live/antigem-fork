@@ -5,6 +5,8 @@ import com.squareup.wire.GrpcStatus
 import exa.language_server_pb.AgentStatePageUpdateRequest
 import exa.language_server_pb.Slice
 import exa.language_server_pb.TrajectoryUpdate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
 
 /** Each subscription starts with a snapshot. Recalculate its bounds after every disconnect.
@@ -122,11 +124,38 @@ internal class AgyStreamWatchdog {
     }
 }
 
+/** Keep automatic delivery paused until the new page arrives. A routine resume
+ * read does not mean the write connection failed or require a reconnect banner. */
+internal class AgyReadRecovery {
+    private val refreshing = MutableStateFlow(false)
+    private val retrying = MutableStateFlow(false)
+    val refreshingRead = refreshing.asStateFlow()
+    val isReconnecting = retrying.asStateFlow()
+
+    fun beginRefresh(): Boolean {
+        if (retrying.value || refreshing.value) return false
+        refreshing.value = true
+        return true
+    }
+
+    fun retry() {
+        retrying.value = true
+        refreshing.value = false
+    }
+
+    fun finish() {
+        refreshing.value = false
+        retrying.value = false
+    }
+}
+
 /** Main-thread state for one selected chat. A surviving ViewModel can outlive its Activity.
  * A foreground event is consumed once, including when the two chat windows share it. */
 internal class AgyResumeGuard {
     private var hiddenAt: Long? = null
     private var progressAt: Long? = null
+    var lastAbsenceMs: Long? = null
+        private set
 
     fun hidden(now: Long) {
         hiddenAt = now
@@ -137,6 +166,7 @@ internal class AgyResumeGuard {
     }
 
     fun resumed(now: Long): Boolean {
+        lastAbsenceMs = hiddenAt?.let { now - it }
         val left = hiddenAt ?: return false
         hiddenAt = null
         if (now - left < 15_000L) return false

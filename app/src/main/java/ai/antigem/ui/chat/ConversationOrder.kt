@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.drawer.HistoryRef
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -33,6 +34,22 @@ internal fun mergeAgentConversations(sources: List<List<Conversation>>): List<Co
         val chat = lists[winner][next[winner]++]
         if (seen.add(chat.id)) result.add(chat)
     }
+}
+
+/** Hiding a Teams or Jarvis session must not promote its spawned Codex workers to top-level chats. */
+internal fun List<Conversation>.withoutHiddenChats(hidden: Set<String>): List<Conversation> {
+    if (hidden.isEmpty()) return this
+    val children = filter { it.agent == AgentKind.CODEX && it.parentConversationId != null }
+        .groupBy { it.parentConversationId }
+    if (children.isEmpty()) return filterNot { it.id in hidden }
+    val excluded = hidden.toMutableSet()
+    val todo = ArrayDeque(hidden)
+    while (todo.isNotEmpty()) {
+        for (child in children[todo.removeFirst()].orEmpty()) {
+            if (excluded.add(child.id)) todo.addLast(child.id)
+        }
+    }
+    return filterNot { it.id in excluded }
 }
 
 /** Only Claude's controls need the descendant list. Key the result by chat so

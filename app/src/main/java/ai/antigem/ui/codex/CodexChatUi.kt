@@ -1,6 +1,9 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.ui.components.AgentControlMenu
+import ai.antigem.ui.components.UsageActions
+import ai.antigem.ui.components.hasChatMessages
+import ai.antigem.ui.components.rememberUsageControls
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import ai.antigem.ui.models.ModelPickerPanel
 import ai.antigem.ui.models.ModelResults
@@ -211,6 +214,8 @@ fun CodexControlsStrip(backend: CodexChatBackend) {
     val plan by backend.planMode.collectAsState()
     val lastPlan by backend.lastPlan.collectAsState()
     val running by backend.isStreaming.collectAsState()
+    val usage by backend.contextUsage.collectAsState()
+    val controls = rememberUsageControls(usage, hasChatMessages(backend.messages))
     AgentControlMenu(
         AgentKind.CODEX,
         indicator = when {
@@ -236,6 +241,7 @@ fun CodexControlsStrip(backend: CodexChatBackend) {
             options = efforts, selected = effort, label = ::codexEffortLabel,
             off = { it == "none" || it == "off" }, select = { backend.selectEffort(it) }
         )
+        UsageActions(controls)
     }
     CodexProviderSwitchDialog(backend)
 }

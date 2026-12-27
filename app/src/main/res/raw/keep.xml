@@ -4,4 +4,4 @@
      and crash the app with RemoteServiceException: Bad notification ... Couldn't create icon).
      Keep all of them explicitly so R8 / AGP resource shrinking never strips or rewrites them. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notif_antigem,@drawable/ic_notif_attention,@drawable/ic_notif_jarvis,@drawable/ic_notif_check,@drawable/ic_notif_terminal,@drawable/ic_notif_task" />
+    tools:keep="@drawable/ic_notif_antigem,@drawable/ic_notif_attention,@drawable/ic_notif_jarvis,@drawable/ic_notif_check,@drawable/ic_notif_terminal,@drawable/ic_notif_task,@raw/antigem_chat_chime" />

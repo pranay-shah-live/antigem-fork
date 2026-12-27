@@ -1,9 +1,13 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.components.AgentControlMenu
-import ai.antigem.ui.components.ChipOrder
+import ai.antigem.domain.model.RequestUsage
+import ai.antigem.domain.model.MessageRole
+import ai.antigem.ui.components.UsageActions
+import ai.antigem.ui.components.hasChatMessages
+import ai.antigem.ui.components.rememberUsageControls
 import ai.antigem.ui.components.ContextDropdown
-import ai.antigem.ui.components.ContextMeter
+import ai.antigem.ui.components.ContextReading
 import ai.antigem.ui.components.ContextTokenRow
 import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.QuotaAgent
@@ -13,7 +17,6 @@ import ai.antigem.ui.models.groupModelsByBaseName
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -45,7 +48,8 @@ import ai.antigem.domain.model.AiModel
 import ai.antigem.i18n.L
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.claude.usageColor
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import ai.antigem.ui.components.AgyAccent
 import exa.language_server_pb.ContextWindowUsage
 
@@ -114,7 +118,7 @@ private fun tokens(n: Int): String = when {
  * Antigravity composer controls: the command permission preset, the model's
  * thinking level and the context window. Each entry shows what the hub reported, and one it has not reported yet is
  * left out: the preset once the hub's settings are read, the level only for a model the hub groups by level (Gemini 4
- * Hydrogen: Low … Extra High), the context once the chat has a reading.
+ * Hydrogen: Low … Extra High). Context and cache report missing readings explicitly.
  *
  * [isCloud]: a cloud chat runs in Google's cloud, where the hub's command presets don't apply (no preset chip).
  * [hubOnline]: the hub answers; the presets are read once it does.
@@ -162,12 +166,33 @@ fun AgyControlsStrip(
     val summary by viewModel.quotaSummary.collectAsState()
     val groups = remember(summary) { AgyQuotaGroups.groups(summary) }
     val preset = if (isCloud) null else security?.let(::presetOf)
-    val usage = context?.usage?.takeIf { it.max_context_tokens > 0 }
+    val usage = context?.usage
     // the chosen model's own limit: switching models changes it at once (the hub's reading follows with the next reply)
     val maxTokens = model?.contextLimit?.takeIf { it > 0 } ?: usage?.max_context_tokens ?: 0
+    val backend = viewModel.agyBackend
+    val lastCall by remember(backend) {
+        combine(backend.currentConversation, backend.messages, backend.selectedModelId) { chat, messages, selected ->
+            val latest = messages.lastOrNull { it.role == MessageRole.SUMMARY || it.tokenUsage?.apiCalls?.isNotEmpty() == true }
+            latest?.takeIf {
+                it.conversationId == chat?.id && (it.modelId == null || selected.isBlank() || it.modelId == selected)
+            }?.tokenUsage?.apiCalls?.lastOrNull()
+        }.distinctUntilChanged()
+    }.collectAsState(null)
+    val call = lastCall.takeUnless { usage?.estimated_after_compaction == true }
+    val reading = RequestUsage(
+        used = usage?.estimated_tokens_used?.toLong() ?: 0, window = maxTokens.toLong(), model = selectedId,
+        cacheRead = call?.cacheRead?.toLong() ?: 0, cacheWrite = call?.cacheWrite?.toLong() ?: 0,
+        atMs = call?.atMs, estimated = usage?.estimated_after_compaction == true
+    )
+    val controls = rememberUsageControls(reading, hasChatMessages(backend.messages), onOpenContext)
     // Older agy versions can be updated through Settings → Account & CLI.
     val window = ai.antigem.ui.navigation.LocalWindowNavigation.current
     if (ai.antigem.ui.navigation.LocalBranchActive.current) {
+        if (!isCloud && hubOnline) {
+            ai.antigem.ui.settings.agents.AgyTurboDialog(viewModel.securityManager) {
+                window.settings(ai.antigem.ui.settings.SettingsSection.AGY_RULES)
+            }
+        }
         ai.antigem.ui.agents.AgyUpdateDialog(hubOnline) { window.settings(ai.antigem.ui.settings.SettingsSection.AGY_CLI) }
     }
     // Browser chip: agy's own web page for local chats (a cloud chat runs in Google's cloud)
@@ -202,12 +227,7 @@ fun AgyControlsStrip(
                 QuotaModel(group.baseId, group.baseName, AgyQuotaGroups.autoGroup(first, groups))
             }
         }
-        usage?.let { u ->
-            val fraction = u.estimated_tokens_used.toDouble() / maxTokens
-            Action(L.local.chatUi.context, Icons.Outlined.DataUsage, "${(fraction * 100).toInt()}%", usageColor(fraction), chip = ChipOrder.Context) {
-                onOpenContext()
-            }
-        }
+        UsageActions(controls)
         if (browserChip) Action(L.chat.agyChatControls.browser, Icons.Outlined.Language) { browserDialog = true }
     }
 
@@ -215,7 +235,7 @@ fun AgyControlsStrip(
     if (browserDialog) {
         // a chat the hub knows (one with messages) opens at /c/<id>; a new one at the web page's home
         val cascadeId = viewModel.currentConversation.value?.id?.takeIf { viewModel.messages.value.isNotEmpty() }
-        AgyBrowserDialog(cascadeId) { browserDialog = false }
+        AgyBrowserDialog(viewModel, cascadeId) { browserDialog = false }
     }
 }
 
@@ -231,20 +251,14 @@ fun AgyContextDropdown(
     usage: ContextWindowUsage?,
     modelLimit: Int,
     onCompact: (() -> Unit)?,
+    hasMessages: Boolean = false,
     onDismiss: () -> Unit
 ) {
     ContextDropdown(expanded, onDismiss) {
         var confirm by remember { mutableStateOf(false) }
         val limit = modelLimit.takeIf { it > 0 } ?: usage?.max_context_tokens ?: 0
-        if (usage == null || limit <= 0) {
-            Text(L.claude.chatControls.contextUsageShowsOnceThisChat, fontSize = 13.sp)
-        } else {
-            val fraction = usage.estimated_tokens_used.toDouble() / limit
-            ContextMeter(
-                L.claude.chatControls.compacttokensOfCompacttokens2TokensUsed(
-                    tokens(usage.estimated_tokens_used), tokens(limit), (fraction * 100).toInt()
-                ), fraction
-            )
+        ContextReading(RequestUsage(used = usage?.estimated_tokens_used?.toLong() ?: 0, window = limit.toLong()), hasMessages)
+        if (usage != null) {
             if (usage.estimated_after_compaction) {
                 Text(L.chat.agyChatControls.estimatedAfterTheLastCompactionExact,
                     fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

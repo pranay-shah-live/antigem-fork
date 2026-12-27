@@ -9,10 +9,7 @@ import ai.antigem.ui.chat.ChatViewModelHolder
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.OpenCodeAccent
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
+import ai.antigem.ui.browser.openSignInBrowser
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +78,7 @@ internal fun OpenCodeBrowserDialog(backend: OpenCodeChatBackend, onDismiss: () -
                         link.chatUrl(sessionId)?.let { tab.afterSignIn = "${link.origin}/" to it }
                         ChatViewModelHolder.peek()?.requestViewMode("BROWSER")
                     }
-                    BrowserAction.EXTERNAL -> if (!openBrowser(context, link.url)) {
+                    BrowserAction.EXTERNAL -> if (!openSignInBrowser(context, link.url)) {
                         error = L.opencode.chatUi.browserOpenFailed
                         return@launch
                     }
@@ -146,23 +143,3 @@ internal fun OpenCodeBrowserDialog(backend: OpenCodeChatBackend, onDismiss: () -
         dismissButton = { TextButton(onClick = onDismiss) { Text(L.common.close) } }
     )
 }
-
-/** Resolve ordinary web browsers before attaching the credential. Ignore handlers registered for local links. */
-private fun openBrowser(context: Context, url: String): Boolean = runCatching {
-    val pm = context.packageManager
-    val web = Intent(Intent.ACTION_VIEW, Uri.parse("http://example.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE)
-    val browsers = pm.queryIntentActivities(web, PackageManager.MATCH_DEFAULT_ONLY or PackageManager.GET_RESOLVED_FILTER)
-        .filter { it.filter?.countDataAuthorities() == 0 }
-        .map { it.activityInfo.packageName }.distinct()
-    val preferred = web.resolveActivity(pm)?.packageName?.takeIf { it in browsers }
-    fun explicit(pkg: String) = Intent(web).setPackage(pkg).setData(Uri.parse(url))
-    val intent = when {
-        preferred != null -> explicit(preferred)
-        browsers.size == 1 -> explicit(browsers.single())
-        browsers.isEmpty() -> return@runCatching false
-        else -> Intent.createChooser(explicit(browsers.first()), L.chat.agyBrowser.inYourBrowser)
-            .putExtra(Intent.EXTRA_INITIAL_INTENTS, browsers.drop(1).map(::explicit).toTypedArray())
-    }
-    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    true
-}.getOrDefault(false)

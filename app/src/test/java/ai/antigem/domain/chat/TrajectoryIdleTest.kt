@@ -1,5 +1,7 @@
 package ai.antigem.domain.chat
 
+import ai.antigem.domain.model.ChatAttachment
+import ai.antigem.domain.model.MessageRole
 import exa.language_server_pb.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,6 +23,109 @@ class TrajectoryIdleTest {
         main_trajectory_update = if (steps.isEmpty()) null else TrajectoryUpdate(steps_update =
             StepsUpdate(indices = steps.indices.map { start + it }, steps = steps.toList(), total_length = start + steps.size))
     )
+
+    @Test fun reopenedCloudChatKeepsOnlyOneCopyOfTheNewPromptThroughReplays() {
+        val engine = TrajectoryEngine()
+        val hello = prompt.copy(user_input = CortexStepUserInput(query = "hello"))
+        val old = frame(true, 49_998, hello, reply("old answer", 3, 1))
+        val attachment = ChatAttachment(name = "photo.png", path = "photo.png", isImage = true)
+        engine.reset("test")
+        // The composer is usable while the cached tail is still on screen.
+        engine.submitUserPrompt("hello", listOf(attachment), "test", clientMessageId = "new")
+        fun mine() = engine.toChatMessages().single { it.checkpointKey == "new" }.also {
+            assertEquals("new", it.clientMessageId)
+            assertEquals("hello", it.content)
+            assertEquals(listOf(attachment), it.attachments)
+        }
+        val localId = mine().id
+        assertNull(mine().stepIndex)
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        assertEquals(localId, mine().id)
+        assertEquals(2, engine.toChatMessages().count { it.role == MessageRole.USER })
+        engine.ingestAgentStateUpdate(frame(true, 49_999, reply("old answer", 3, 1)))
+        engine.ingestAgentStateUpdate(frame(false, 50_000, prompt))
+        assertEquals(localId, mine().id)
+        assertFalse(engine.hasSeenClientTag("client_msg:new"))
+        val echo = hello.copy(user_input = CortexStepUserInput(query = "hello", tags = listOf("client_msg:new")))
+        repeat(2) {
+            engine.ingestAgentStateUpdate(frame(false, 50_001, echo))
+            assertEquals(50_001, mine().stepIndex)
+            assertEquals("user_test_50001", mine().id)
+            assertTrue(engine.hasSeenClientTag("client_msg:new"))
+            engine.ingestAgentStateUpdate(old, initialPage = true)
+            assertTrue(engine.isRunning)
+            assertEquals(50_001, mine().stepIndex)
+        }
+        engine.allowRewind()
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        assertFalse(engine.toChatMessages().any { it.checkpointKey == "new" })
+        assertEquals("old answer", engine.toChatMessages().last().content)
+    }
+
+    @Test fun explicitClientFieldSurvivesRunningWithoutAPromptAndMissingTags() {
+        val engine = TrajectoryEngine()
+        val old = frame(true, 0, prompt, reply("first", 1, 1))
+        engine.ingestAgentStateUpdate(old)
+        engine.submitUserPrompt("Start", convId = "test", clientMessageId = "next")
+        engine.ingestAgentStateUpdate(old)
+        engine.ingestAgentStateUpdate(frame(false, 0))
+        assertEquals("local_next", engine.toChatMessages().last { it.role == MessageRole.USER }.id)
+        val echo = prompt.copy(user_input = CortexStepUserInput(query = "Start", client_message_id = "next"))
+        engine.ingestAgentStateUpdate(frame(false, 2, echo).copy(conversation_id = "other"))
+        assertFalse(engine.hasSeenClientTag("client_msg:next"))
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, reply("first", 1, 1), echo))
+        assertTrue(engine.hasSeenClientTag("client_msg:next"))
+        assertEquals(2, engine.toChatMessages().single { it.checkpointKey == "next" }.stepIndex)
+        assertEquals(2, engine.toChatMessages().count { it.role == MessageRole.USER })
+    }
+
+    @Test fun anonymousEchoNeedsOneNewMatchingPromptAndTheSameAttachments() {
+        val engine = TrajectoryEngine()
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt))
+        engine.submitUserPrompt("Start", convId = "test", clientMessageId = "next")
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt))
+        assertFalse(engine.hasSeenClientTag("client_msg:next"))
+        engine.ingestAgentStateUpdate(frame(true, 1, prompt, prompt))
+        assertFalse(engine.hasSeenClientTag("client_msg:next"))
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, prompt))
+        assertTrue(engine.hasSeenClientTag("client_msg:next"))
+        assertEquals(1, engine.toChatMessages().single { it.checkpointKey == "next" }.stepIndex)
+
+        engine.submitUserPrompt("Start", listOf(ChatAttachment(name = "x", path = "x")), "test", "file")
+        engine.ingestAgentStateUpdate(frame(false, 2, prompt))
+        assertFalse(engine.hasSeenClientTag("client_msg:file"))
+        engine.stopAwaitingPrompt("unrelated", discard = true)
+        assertTrue(engine.toChatMessages().any { it.checkpointKey == "file" })
+        engine.stopAwaitingPrompt("file", discard = true)
+        assertFalse(engine.toChatMessages().any { it.checkpointKey == "file" })
+    }
+
+    @Test fun uncertainWriteStopsTheSpinnerAndCanStillReceiveItsEcho() {
+        val engine = TrajectoryEngine()
+        engine.submitUserPrompt("hello", convId = "test", clientMessageId = "pending")
+        engine.stopAwaitingPrompt("pending", discard = false)
+        assertFalse(engine.toChatMessages().any { it.isStreaming })
+        assertEquals("hello", engine.toChatMessages().single().content)
+        val echo = prompt.copy(user_input = CortexStepUserInput(query = "hello", tags = listOf("client_msg:pending")))
+        engine.ingestAgentStateUpdate(frame(true, 0, echo))
+        assertEquals(0, engine.toChatMessages().single().stepIndex)
+        engine.reset("other", force = true)
+        assertTrue(engine.toChatMessages().isEmpty())
+        assertFalse(engine.hasSeenClientTag("client_msg:pending"))
+    }
+
+    @Test fun aMatchingMessageFromAnotherClientDuringUploadDoesNotConfirmTheSend() {
+        val engine = TrajectoryEngine()
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt))
+        engine.submitUserPrompt("Start", convId = "test", clientMessageId = "upload", firstPossibleStep = null)
+        engine.ingestAgentStateUpdate(frame(true, 1, prompt))
+        assertFalse(engine.hasSeenClientTag("client_msg:upload"))
+        engine.markPromptDispatch("upload", 1)
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, prompt))
+        assertFalse(engine.hasSeenClientTag("client_msg:upload"))
+        engine.ingestAgentStateUpdate(frame(true, 2, prompt))
+        assertEquals(2, engine.toChatMessages().single { it.checkpointKey == "upload" }.stepIndex)
+    }
 
     @Test fun clippedStepCountCannotMasqueradeAsDeliveredContent() {
         val engine = TrajectoryEngine()

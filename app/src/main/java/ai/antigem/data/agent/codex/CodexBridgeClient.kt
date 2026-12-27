@@ -7,6 +7,7 @@ import ai.antigem.data.agent.opencode.long
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
+import ai.antigem.domain.model.RequestUsage
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.trySendBlocking
@@ -123,8 +124,22 @@ data class CodexTurnMeta(
     val model: String?,
     val effort: String?,
     val usage: ai.antigem.domain.model.TokenUsage?,
-    val durationMs: Long?
+    val durationMs: Long?,
+    val lastRequest: RequestUsage? = null
 )
+
+/** Live reports use camelCase, rollout records snake_case. Cached input is part of input. */
+internal fun codexRequestUsage(last: JsonObject, window: Long?, timestamp: Long?, model: String?): RequestUsage? {
+    fun tokens(live: String, stored: String) = last.long(live) ?: last.long(stored) ?: 0L
+    val used = tokens("totalTokens", "total_tokens").takeIf { it > 0 } ?: return null
+    val read = tokens("cachedInputTokens", "cached_input_tokens")
+    return RequestUsage(
+        used = used, window = window ?: 0, atMs = timestamp?.takeIf { it > 0 }, model = model,
+        input = (tokens("inputTokens", "input_tokens") - read).coerceAtLeast(0),
+        output = tokens("outputTokens", "output_tokens"), cacheRead = read,
+        cacheWrite = tokens("cacheWriteInputTokens", "cache_write_input_tokens")
+    )
+}
 
 /** One frame of the bridge's Codex event stream (see the bridge's pkg/codex). */
 sealed class CodexSocketEvent {
@@ -354,7 +369,10 @@ class CodexBridgeClient(
                             model = model
                         )
                     },
-                    durationMs = t.long("duration_ms")
+                    durationMs = t.long("duration_ms"),
+                    lastRequest = t.o("last_request")?.let {
+                        codexRequestUsage(it, it.long("model_context_window"), it.long("timestamp_ms"), model)
+                    }
                 )
             }.orEmpty()
     }

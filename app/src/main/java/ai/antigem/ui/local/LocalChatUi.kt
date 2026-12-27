@@ -1,9 +1,11 @@
 package ai.antigem.ui.local
 
 import ai.antigem.ui.components.AgentControlMenu
-import ai.antigem.ui.components.ChipOrder
+import ai.antigem.domain.model.RequestUsage
+import ai.antigem.ui.components.UsageActions
+import ai.antigem.ui.components.rememberUsageControls
 import ai.antigem.ui.components.ContextDropdown
-import ai.antigem.ui.components.ContextMeter
+import ai.antigem.ui.components.ContextReading
 import ai.antigem.ui.models.ModelPickerPanel
 import ai.antigem.ui.models.ModelResults
 import androidx.compose.foundation.lazy.items
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Download
@@ -114,6 +115,9 @@ fun LocalControlsStrip(backend: LocalChatBackend) {
     val model = status?.models?.firstOrNull { it.id == selected && it.installed }
     val ctx = model?.context ?: 0
     var contextOpen by remember(ai.antigem.ui.components.LocalChatKey.current) { mutableStateOf(false) }
+    val measured = messages.lastOrNull()?.takeIf { it.modelId == selected }?.tokenUsage?.totalTokens
+    val usage = RequestUsage(used = used.toLong(), window = ctx.toLong(), model = selected, estimated = measured != used)
+    val controls = rememberUsageControls(usage, messages.isNotEmpty()) { contextOpen = true }
     var settingsSheet by remember { mutableStateOf(false) }
     var confirmCompact by remember { mutableStateOf(false) }
 
@@ -129,13 +133,7 @@ fun LocalControlsStrip(backend: LocalChatBackend) {
                 backend.prefs.update { it.copy(thinking = enabled) }
             }
         }
-        if (ctx > 0) {
-            Action(
-                L.local.chatUi.context, Icons.Outlined.DataUsage,
-                "${short(used)} / ${short(ctx)} · ${(fraction * 100).toInt()}%",
-                levelColor(fraction, settings.compactAtPercent / 100f), chip = ChipOrder.Context
-            ) { contextOpen = true }
-        }
+        UsageActions(controls)
         if (messages.size > 1) {
             Action(L.local.chatUi.compact, Icons.Outlined.Compress, enabled = !streaming) { confirmCompact = true }
         }
@@ -143,10 +141,7 @@ fun LocalControlsStrip(backend: LocalChatBackend) {
     }
 
     ContextDropdown(contextOpen, { contextOpen = false }) {
-        ContextMeter(
-            L.local.chatUi.thisChatHoldsAboutValueOf("%,d".format(used), "%,d".format(ctx), (fraction * 100).toInt()),
-            fraction.toDouble()
-        )
+        ContextReading(usage, messages.isNotEmpty())
         Note(
             if (settings.autoCompact) L.local.chatUi.whenItReachesCompactatpercentOlder(settings.compactAtPercent)
             else L.local.chatUi.autoCompactIsOffWhenThe

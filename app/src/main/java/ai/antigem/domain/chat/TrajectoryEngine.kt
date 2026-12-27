@@ -11,6 +11,7 @@ class TrajectoryEngine(toolPreviews: Boolean = false) : TrajectoryProcessor(tool
     override fun resolveCloudModel(name: String) = AgyModelService.modelEnumForCloudName(name)
     override fun formatSize(bytes: Long) = FileKinds.formatSize(bytes)
     override fun attachedFiles(text: String, idPrefix: String) = extractAttachedFiles(text, idPrefix)
+    override fun visiblePrompt(text: String) = ai.antigem.data.agent.PromptText.cleanTitle(text).trim()
 }
 
 internal fun extractAttachedFiles(text: String, idPrefix: String): List<ChatAttachment> =

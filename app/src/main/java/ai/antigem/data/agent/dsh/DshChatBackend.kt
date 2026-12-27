@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.dsh
 
+import ai.antigem.data.agent.queue.QueueDelivery
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
@@ -937,19 +938,22 @@ class DshChatBackend(
         _olderPage.value = OlderPage(id)
     }
 
-    override fun sendMessage(content: String) {
-        val atts = store.attachments.value
+    override fun sendMessage(content: String, delivery: QueueDelivery?) {
+        val atts = delivery?.message?.attachments ?: store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.DSH) return
         val st = _state.value
         if (st.isBlocking) {
+            store.sendingClientId?.let(store.onSendCancelled)
             _toasts.tryEmit(L.agent.dshChatBackend.notAvailableState(st.label))
             return
         }
-        store.attachments.value = emptyList()
+        if (delivery == null) store.attachments.value = emptyList()
         val text = content.trim()
         val command = commandOf(text)
+        val start = store.sending
+        if (command != null && start != null) store.onSendQueued(start.id)
         if (command != null && _status.value?.running != true) _toasts.tryEmit(L.agent.dshChatBackend.startingFirst)
         val title = if (command == null && (conv.title == "New Chat" || conv.title.isBlank())) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { L.agent.dshChatBackend.attachment }).lines().firstOrNull { it.isNotBlank() } ?: L.agent.dshChatBackend.chat
@@ -962,13 +966,15 @@ class DshChatBackend(
         backendScope.launch(worker) {
             if (attachedId != conv.id) switchTo(conv.id)
             // a message while the chat replies waits in dsh's own queue (a command goes at once: dsh runs it beside)
+            if (delivery != null && transcript.isTurnActive) { delivery.rejected(); return@launch }
             if (command == null && transcript.isTurnActive) {
+                if (start != null) store.onSendQueued(start.id)
                 val q = Queued("q_" + UUID.randomUUID(), text, atts)
                 queues.getOrPut(conv.id) { mutableListOf() }.add(q)
                 publishQueue()
                 return@launch
             }
-            send(updated, text, atts, command)
+            send(updated, text, atts, command, delivery, start.takeIf { command == null })
         }
     }
 
@@ -980,9 +986,10 @@ class DshChatBackend(
     }
 
     /** Sends a prompt (or a dsh command) to chat [conv] now (on [worker]). */
-    private suspend fun send(conv: Conversation, text: String, atts: List<ChatAttachment>, command: String?) {
+    private suspend fun send(conv: Conversation, text: String, atts: List<ChatAttachment>, command: String?,
+        delivery: QueueDelivery? = null, start: ai.antigem.data.agent.ComposerStart? = null) {
         val id = conv.id
-        val clientId = "agm_" + UUID.randomUUID()
+        val clientId = start?.id ?: ("agm_" + UUID.randomUUID())
         // every picture that goes to the model shows at once (a file by path too, when it carries its shrunk copy)
         val images = atts.filter { it.isImage && (!it.base64.isNullOrBlank() || !it.localUri.isNullOrBlank()) }
         // dsh is not running: the bridge starts it for this message (10–30 s), which the chat says
@@ -994,6 +1001,8 @@ class DshChatBackend(
             emitNow()
         }
         if (!ensureCreated(conv)) {
+            if (start != null) store.onSendCancelled(clientId)
+            delivery?.rejected()
             if (coldStart) { serverStarting = false; startLineUntil = 0L }
             if (command == null) fail(clientId, L.agent.dshChatBackend.couldNotStartTheDeepseekHarness, null)
             return
@@ -1026,6 +1035,17 @@ class DshChatBackend(
             AgentKind.DSH, id, conv.workspaceUri, clientId, text, false
         ) else null
         val compacting = isCompact(command) && attachedId == id
+        if (start != null && !start.beginWrite()) {
+            running.remove(id)
+            publishConversations()
+            if (attachedId == id) {
+                transcript.removeLocalPrompt(clientId)
+                if (coldStart) serverStarted()
+                emitNow()
+            }
+            store.onSendCancelled(clientId)
+            return
+        }
         if (compacting) {
             transcript.compactPending = true
             emitNow()
