@@ -85,7 +85,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(viewModelScope, agyBackend.agyHubClient, application)
     private val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyBackend.agyHubClient, store, mcpManager)
-    private val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(viewModelScope, agyBackend.agyHubClient, authPrefs, store)
+    internal val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(viewModelScope, agyBackend.agyHubClient, authPrefs, store)
     private val agyHubClient get() = agyBackend.agyHubClient
     private val agyBridgeService get() = agyBackend.agyBridgeService
 
