@@ -1,7 +1,6 @@
 package ai.antigem.data.agent.agy
 
 import ai.antigem.data.context.GlobalContext
-import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.i18n.L
@@ -33,10 +32,8 @@ internal data class AgyAccessTarget private constructor(
             val remote = AuthPreferences.isRemoteEndpoint()
             val (environment, name) = when (place) {
                 GlobalContext.RunPlace.ANTIGEM -> "termux/$hub" to "Termux"
-                GlobalContext.RunPlace.CHROOT -> {
-                    val root = checkNotNull(ChrootManager.activeInstallNow()) { L.agyAccess.targetChanged }
-                    "chroot/${root.path}/${root.user}/$hub" to "${root.name} · ${root.user}"
-                }
+                // Lite has no chroot runtime; this place is never active there.
+                GlobalContext.RunPlace.CHROOT -> error(L.agyAccess.targetChanged)
                 GlobalContext.RunPlace.PC -> {
                     val pc = checkNotNull(AuthPreferences.pcOverride) { L.agyAccess.targetChanged }
                     "pc/${pc.pcId}/${pc.user}" to pc.pcName.ifBlank { pc.host }

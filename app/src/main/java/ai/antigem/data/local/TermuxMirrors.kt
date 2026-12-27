@@ -1,7 +1,6 @@
 package ai.antigem.data.local
 
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.x11.X11DesktopManager
 import ai.antigem.i18n.L
 import android.content.Context
 import kotlinx.coroutines.*
@@ -125,8 +124,7 @@ internal object TermuxMirrors {
             try {
                 LocalEnvironmentManager.awaitDefaultPackages()
                 check(TermuxSystemUpdate.available(app, prefs)) { L.settings.terminal.updateUnavailable }
-                check(!TermuxSystemUpdate.state.value.running && !TermuxApiInstall.state.value.running &&
-                    X11DesktopManager.state.value.task == null) { L.settings.terminal.updateBusy }
+                check(!TermuxSystemUpdate.state.value.running && !TermuxApiInstall.state.value.running) { L.settings.terminal.updateBusy }
                 var host = ""
                 command(app, listOf("apply", id)) { host = it.getString("current") }
                 check(host.isNotBlank()) { L.mirrors.invalid }
