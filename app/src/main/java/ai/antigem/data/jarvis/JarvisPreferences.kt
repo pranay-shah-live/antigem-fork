@@ -168,7 +168,7 @@ object JarvisPreferences {
     val earcons = pref("earcons", true)
     /** You speak while Jarvis is still working: "queue" (wait), "interrupt" (stop it and send), "smart" (your interrupt phrases interrupt). */
     val busyBehavior = pref("busy_behavior", "smart")
-    /** The headset / Bluetooth button talks (one press) and stops (two presses) while hands-free is on. */
+    /** Listen for headset / Bluetooth controls while hands-free is on. */
     val headsetButton = pref("headset_button", true)
     /** Live context (screen, project, chats, tasks) goes with every message so Jarvis rarely has to look it up. */
     val contextInPrompt = pref("context_in_prompt", true)

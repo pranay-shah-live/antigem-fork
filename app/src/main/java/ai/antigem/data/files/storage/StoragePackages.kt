@@ -2,6 +2,7 @@ package ai.antigem.data.files.storage
 
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.TermuxSystemUpdate
+import ai.antigem.data.local.TermuxMirrors
 import ai.antigem.data.local.TermuxTool
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
@@ -46,7 +47,7 @@ internal object StoragePackages {
     }
 
     private suspend fun command(ctx: Context, tool: String, arguments: String): String {
-        require(TermuxSystemUpdate.available(ctx, AuthPreferences(ctx)) && !TermuxSystemUpdate.state.value.running) {
+        require(TermuxSystemUpdate.available(ctx, AuthPreferences(ctx)) && !TermuxSystemUpdate.state.value.running && !TermuxMirrors.applying) {
             L.settings.terminal.updateUnavailable
         }
         val result = LocalEnvironmentManager.executeCommand("exec \"\$PREFIX/bin/$tool\" $arguments", ctx,

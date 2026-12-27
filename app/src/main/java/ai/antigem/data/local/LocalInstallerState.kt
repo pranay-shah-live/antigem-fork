@@ -8,7 +8,9 @@ sealed class LocalInstallerState {
         val selected: Set<TermuxTool> = TermuxTool.recommended,
         val step: PackageStep? = null,
         val error: String? = null,
-        val retry: Boolean = false
+        val retry: Boolean = false,
+        /** A catalog ID only. Null keeps the bootstrap's own choice and original pkg upgrade path. */
+        val mirror: String? = null
     ) : LocalInstallerState() {
         val running get() = step != null && error == null
     }

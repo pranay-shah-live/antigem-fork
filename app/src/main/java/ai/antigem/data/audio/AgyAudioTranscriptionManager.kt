@@ -202,18 +202,11 @@ class AgyAudioTranscriptionManager(
     }
 
     override fun stopTranscriptionSession(onDone: ((String) -> Unit)?) {
-        val wasRecording = isRecording.getAndSet(false)
+        isRecording.set(false)
         _isLiveStreaming.value = false
         val sid = currentSessionId.value
-
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error stopping AudioRecord: ${e.message}")
-        }
-        audioRecord = null
-        recordingJob?.cancel()
+        val endingStream = streamJob
+        releaseMicrophone()
 
         if (sid != null) {
             CoroutineScope(Dispatchers.IO).launch {
@@ -224,7 +217,8 @@ class AgyAudioTranscriptionManager(
                 } catch (e: Exception) {
                     Log.w(TAG, "Error ending audio session: ${e.message}")
                 } finally {
-                    streamJob?.cancel()
+                    // A new dictation can already be running when this request finishes.
+                    endingStream?.cancel()
                     if (onDone != null) {
                         withContext(Dispatchers.Main) {
                             onDone(lastTranscribedText)
@@ -233,22 +227,28 @@ class AgyAudioTranscriptionManager(
                 }
             }
         } else {
-            streamJob?.cancel()
+            endingStream?.cancel()
             onDone?.invoke(lastTranscribedText)
         }
+    }
+
+    private fun releaseMicrophone() {
+        val record = audioRecord
+        audioRecord = null
+        recordingJob?.cancel()
+        runCatching { record?.stop() }
+        runCatching { record?.release() }
+        _latestAmplitude.value = 0.08f
+        _isLivePaused.value = false
     }
 
     override fun cancelTranscriptionSession() {
         isRecording.set(false)
         _isLiveStreaming.value = false
         val sid = currentSessionId.value
-
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (_: Exception) {}
-        audioRecord = null
-        recordingJob?.cancel()
+        currentSessionId.value = null
+        streamJob?.cancel()
+        releaseMicrophone()
 
         if (sid != null) {
             CoroutineScope(Dispatchers.IO).launch {
@@ -256,10 +256,7 @@ class AgyAudioTranscriptionManager(
                     val hubUrl = getHubUrl()
                     agyHubClient.endAudioSession(sid, hubUrl)
                 } catch (_: Exception) {}
-                streamJob?.cancel()
             }
-        } else {
-            streamJob?.cancel()
         }
     }
 

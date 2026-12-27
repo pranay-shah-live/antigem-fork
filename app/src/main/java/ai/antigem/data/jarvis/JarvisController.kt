@@ -49,6 +49,15 @@ import kotlinx.serialization.json.contentOrNull
 import java.util.UUID
 import ai.antigem.i18n.L
 
+internal enum class HeadsetAction { TALK_OR_SEND, WAKE, STOP, IGNORE }
+
+internal fun headsetAction(count: Int, phase: JarvisController.Phase): HeadsetAction = when {
+    phase == JarvisController.Phase.OFF || count < 1 -> HeadsetAction.IGNORE
+    count == 1 -> HeadsetAction.TALK_OR_SEND
+    count == 2 && phase == JarvisController.Phase.IDLE -> HeadsetAction.WAKE
+    else -> HeadsetAction.STOP
+}
+
 /**
  * The brain of Jarvis inside the app.
  *
@@ -219,7 +228,8 @@ object JarvisController {
     @Volatile private var pendingAsk: CompletableDeferred<String>? = null
     private val askMutex = Mutex()
     private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
-    private val wakeStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
+    private val wakeStt by lazy { AndroidSpeechTranscriber(app, wakePhrase = true) { JarvisPreferences.sttLanguage.value } }
+    @Volatile private var failedWakeLanguage: String? = null
     /** The chosen dictation failed: the device recognizer is used until the next start of the app. */
     @Volatile private var sttFallback = false
     @Volatile private var wakeRunning = false
@@ -310,6 +320,7 @@ object JarvisController {
     /** Hands-free keeps the microphone service alive so the wake phrase and the headset button work with the screen off. */
     fun setHandsFree(on: Boolean) {
         val target = on && JarvisPreferences.enabled.value && JarvisPreferences.voiceAssistant.value
+        failedWakeLanguage = null
         JarvisPreferences.handsFree.set(target)
         if (target) {
             if (!hasMic()) { showNotice(L.jarvis.controller.allowTheMicrophoneFirst, "mic"); JarvisPreferences.handsFree.set(false); return }
@@ -887,11 +898,15 @@ object JarvisController {
         }
     }
 
-    /** Headset / Bluetooth button: one press talks or sends, two or more stop everything. */
+    /** Two presses wake an idle Jarvis. Keep the stop gesture during a conversation. */
     fun onHeadsetClicks(count: Int) {
-        if (!JarvisPreferences.enabled.value || !JarvisPreferences.headsetButton.value) return
-        if (count <= 1) onMicPressed(Origin.HEADSET)
-        else { stopEverything(); scope.launch { speakOut(L.jarvis.controller.stopped) } }
+        if (!JarvisPreferences.enabled.value || !JarvisPreferences.handsFree.value || !JarvisPreferences.headsetButton.value) return
+        when (headsetAction(count, phase.value)) {
+            HeadsetAction.TALK_OR_SEND -> onMicPressed(Origin.HEADSET)
+            HeadsetAction.WAKE -> startListening(origin = Origin.HEADSET)
+            HeadsetAction.STOP -> { stopEverything(); scope.launch { speakOut(L.jarvis.controller.stopped) } }
+            HeadsetAction.IGNORE -> Unit
+        }
     }
 
     /** Keeps listening until Send (the user needs more time for this sentence). */
@@ -2178,7 +2193,10 @@ object JarvisController {
     }
 
     private fun pumpWake(speaking: Boolean) {
-        val want = JarvisPreferences.voiceAssistant.value && JarvisPreferences.handsFree.value && JarvisPreferences.hotword.value == "phrase" &&
+        val enabled = JarvisPreferences.voiceAssistant.value && JarvisPreferences.handsFree.value && JarvisPreferences.hotword.value == "phrase"
+        // A terminal recognizer failure must not reopen the mic on every poll. The headset stays available.
+        if (!enabled) failedWakeLanguage = null
+        val want = enabled && failedWakeLanguage != JarvisPreferences.sttLanguage.value &&
             !listening.value && !speaking && hasMic()
         if (want && !wakeRunning) startWake()
         else if (!want && wakeRunning) stopWake()
@@ -2203,6 +2221,7 @@ object JarvisController {
     }
 
     private fun startWake() {
+        val language = JarvisPreferences.sttLanguage.value
         wakeRunning = true
         wakeHit = false
         wakeText = ""
@@ -2218,7 +2237,12 @@ object JarvisController {
             scope = scope, cascadeId = "", preCursorText = "", postCursorText = "",
             onPartialText = { onText(it) },
             onFinalText = { onText(it) },
-            onError = { err -> showNotice(L.jarvis.controller.wakePhraseErr(err)); wakeRunning = false }
+            onError = { err ->
+                failedWakeLanguage = language
+                wakeHit = false
+                wakeRunning = false
+                showNotice(L.jarvis.controller.wakePhraseErr(err))
+            }
         )
     }
 

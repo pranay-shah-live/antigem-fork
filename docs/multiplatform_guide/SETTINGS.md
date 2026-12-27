@@ -142,11 +142,11 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `PLUGIN_AUTHORS` | [25](25.md) | Pending | Pending |
 | `WEBVIEW_EXTENSIONS` | Android host | Pending | Keep on phone, review any portable controls |
 | `SLASH_COMMANDS` | [25](25.md) | Pending | Pending |
-| `MCP` | [25](25.md) | Pending | Pending |
-| `AGY_MCP_CATALOG` | [25](25.md) | Pending | Pending |
+| `MCP` | [25](25.md) | Android client, selected Antigravity host and environment. Global command definitions, including disabled ones, stay with that host's bridge. Live actions require its hub. | Pending |
+| `AGY_MCP_CATALOG` | [25](25.md) | Inherits Antigravity MCP ownership. Installing a server requires access to the same configuration and hub. | Pending |
 | `SKILLS_PLUGINS` | [25](25.md) | Pending | Pending |
 | `AGY_PLUGINS` | [25](25.md) | Pending | Pending |
-| `TERMINAL` | [30](30.md) | Pending | Pending |
+| `TERMINAL` | [30](30.md) | Update Linux system, its TalkBack transcript and Change package mirror are Android-only and local to this phone’s Termux environment. The mirror action follows the update row’s UI and search availability. Setup may choose a mirror after extraction, before installation completes. The bundled bridge runs locally without a server. No linked or Jarvis write route. | Pending |
 | `TERMINAL_CONNECTION` | [30](30.md) | Pending | Pending |
 | `TERMINAL_TEXT` | [30](30.md) | Pending | Pending |
 | `TERMINAL_SESSIONS` | [30](30.md) | Pending | Pending |
@@ -221,7 +221,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `JARVIS_AGENT` | [34](34.md) | Pending | Pending |
 | `JARVIS_PERSONALITY` | [34](34.md) | Pending | Pending |
 | `JARVIS_SETUP` | [34](34.md) | Pending | Pending |
-| `JARVIS_WAKE` | Android host | Pending | Keep on phone, review any portable controls |
+| `JARVIS_WAKE` | Android host | Local headset gestures require hands-free mode, microphone permission and headset control enabled. | Keep on phone, review any portable controls |
 | `JARVIS_LISTEN` | [34](34.md) | Pending | Pending |
 | `JARVIS_VOICE` | [34](34.md) | Pending | Pending |
 | `JARVIS_TASKS` | [34](34.md) | Pending | Pending |
@@ -232,7 +232,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `UTILITIES` | [38](38.md) | Pending | Pending |
 | `GITHUB` | [29](29.md) | Pending | Pending |
 | `ADB_CONNECT` | Android host | Pending | Keep on phone, review any portable controls |
-| `ANDROID_AUTOMATION` | Android host | Pending | Keep on phone, review any portable controls |
+| `ANDROID_AUTOMATION` | Android host | Virtual screen requires Android 11+ and local shell access. The fallback shares phone sleep and focus. | Keep on phone, review any portable controls |
 | `NETWORK_INTERCEPTOR` | [38](38.md) | Pending | Pending |
 | `REA` | Android host | Pending | Keep on phone, review any portable controls |
 | `REA_GROUPS` | Android host | Pending | Keep on phone, review any portable controls |

@@ -37,6 +37,7 @@ class VScreenService() : Binder() {
     private val main = Handler(Looper.getMainLooper())
     private val lock = Any()
     private var display: VirtualDisplay? = null
+    private var createdDisplay: Triple<Int, Int, Boolean>? = null
     private var surface: Surface? = null
     private var displayId = -1
     private var wakeLock: android.os.PowerManager.WakeLock? = null
@@ -179,16 +180,20 @@ class VScreenService() : Binder() {
 
     /** Creates the display (once; a second call returns the running one): id, flags, keyboard hidden. */
     private fun create(w: Int, h: Int, dpi: Int, s: Surface): Triple<Int, Int, Boolean> = synchronized(lock) {
-        display?.let { s.release(); return Triple(displayId, -1, false) }
-        VScreenHidden.warmUp()
-        // Android 11–12 may not let the shell add a trusted display: then without (apps still open there, but
-        // some input / focus features are limited)
+        createdDisplay?.let { s.release(); return it }
+        var flags = VScreenHidden.displayFlags(trusted = true)
         val d = try {
-            VScreenHidden.createDisplay(NAME, w, h, dpi, s, VScreenHidden.displayFlags(trusted = true))
-        } catch (e: SecurityException) {
-            if (Build.VERSION.SDK_INT >= 33) throw e
-            Log.w(TAG, "trusted display refused, trying without: ${e.message}")
-            VScreenHidden.createDisplay(NAME, w, h, dpi, s, VScreenHidden.displayFlags(trusted = false))
+            VScreenHidden.warmUp()
+            try {
+                VScreenHidden.createDisplay(NAME, w, h, dpi, s, flags)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "trusted display refused, trying without privileged flags: ${e.message}")
+                flags = VScreenHidden.displayFlags(trusted = false)
+                VScreenHidden.createDisplay(NAME, w, h, dpi, s, flags)
+            }
+        } catch (e: Throwable) {
+            s.release()
+            throw e
         }
         display = d
         surface = s
@@ -196,9 +201,11 @@ class VScreenService() : Binder() {
         val trusted = runCatching { d.display.javaClass.getMethod("isTrusted").invoke(d.display) as Boolean }
             .getOrElse { d.display.flags and FLAG_DISPLAY_TRUSTED != 0 }
         val imeHidden = VScreenHidden.hideIme(displayId)
-        wakeLock = VScreenHidden.displayWakeLock(displayId)
-        Log.i(TAG, "display $displayId ${w}x$h/$dpi trusted=$trusted ime_hidden=$imeHidden awake=${wakeLock != null}")
-        Triple(displayId, if (trusted) VScreenHidden.FLAG_TRUSTED else 0, imeHidden)
+        // A bright wake lock in the default display group would also keep the phone awake.
+        val ownGroup = trusted && flags and VScreenHidden.FLAG_OWN_DISPLAY_GROUP != 0
+        wakeLock = if (ownGroup) VScreenHidden.displayWakeLock(displayId) else null
+        Log.i(TAG, "display $displayId ${w}x$h/$dpi trusted=$trusted own_group=$ownGroup ime_hidden=$imeHidden awake=${wakeLock != null}")
+        Triple(displayId, if (trusted) VScreenHidden.FLAG_TRUSTED else 0, imeHidden).also { createdDisplay = it }
     }
 
     private fun release() = synchronized(lock) {
@@ -207,6 +214,7 @@ class VScreenService() : Binder() {
         runCatching { display?.release() }
         runCatching { surface?.release() }
         display = null
+        createdDisplay = null
         surface = null
         displayId = -1
     }

@@ -59,7 +59,7 @@ internal fun WakeJarvis(open: (SettingsSection) -> Unit) {
                 hint = if (enabled) L.jarvis.settings.keepsJarvisMicrophoneServiceRunningSo else L.jarvis.settings.turnOnJarvisFirstSettingsJarvis)
         }
         SettingsRule()
-        SearchableSetting(SettingsSection.JARVIS_WAKE, L.jarvis.settings.headsetButton, hint = L.jarvis.settings.withHandsFreeOnOnePress, keywords = "earphones bluetooth media", jarvis = "jarvis_headset_button") {
+        SearchableSetting(SettingsSection.JARVIS_WAKE, L.jarvis.settings.headsetButton, hint = L.jarvis.settings.withHandsFreeOnOnePress, keywords = "earphones earbuds bluetooth media double tap wake", jarvis = "jarvis_headset_button") {
             SettingsSwitch(L.jarvis.settings.headsetButton, P.headsetButton.state.collectAsState().value, P.headsetButton::set, hint = L.jarvis.settings.withHandsFreeOnOnePress)
         }
     }

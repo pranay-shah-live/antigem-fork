@@ -30,6 +30,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gemini-server/pkg/config"
 )
 
 const (
@@ -129,32 +131,6 @@ func readAgyTokenFile(path string) (map[string]interface{}, error) {
 	return t, nil
 }
 
-// writeAccountFileAtomic writes through a temp file + rename in the same folder, so agy never reads a half-written file.
-func writeAccountFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".antigem-tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
-}
-
 func (h *Handler) readAgySavedAccounts() []agySavedAccount {
 	entries, err := os.ReadDir(h.agyAccountsDir())
 	if err != nil {
@@ -200,7 +176,7 @@ func (h *Handler) writeAgySaved(acc agySavedAccount) error {
 	if err != nil {
 		return err
 	}
-	return writeAccountFileAtomic(acc.file, data)
+	return config.WritePrivateFile(acc.file, data)
 }
 
 // saveLiveLocked saves the signed-in login (updating the copy of the same email). Returns its email.
@@ -386,7 +362,7 @@ func (h *Handler) AgyAccountsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		applySwitch := func() error {
-			if err := writeAccountFileAtomic(h.agyLiveTokenPath(), data); err != nil {
+			if err := config.WritePrivateFile(h.agyLiveTokenPath(), data); err != nil {
 				return err
 			}
 			target.UsedAt = time.Now().UnixMilli()

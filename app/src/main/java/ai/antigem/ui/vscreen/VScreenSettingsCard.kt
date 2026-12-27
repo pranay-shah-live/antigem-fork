@@ -98,7 +98,11 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
                 )
             }
         }
-        if (Build.VERSION.SDK_INT < 34) Text(L.vscreen.settingsCard.olderAndroidNote, fontSize = 12.sp, color = Amber)
+        if (state.running && !state.trusted) {
+            Text(L.vscreen.settingsCard.sharedDisplay, fontSize = 12.sp, color = Amber)
+        } else if (Build.VERSION.SDK_INT < 34) {
+            Text(L.vscreen.settingsCard.olderAndroidNote, fontSize = 12.sp, color = Amber)
+        }
         Hint(if (state.running) L.vscreen.settingsCard.runningOn(state.displayId, state.logicalWidth, state.logicalHeight) else L.vscreen.settingsCard.offUntilUsed)
         state.message?.takeIf { !state.running }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
         Button(modifier = Modifier.searchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.openVirtualScreen), onClick = {

@@ -22,7 +22,7 @@ internal object TermuxApiInstall {
 
     fun start(context: Context) {
         if (output.value.running) return
-        if (TermuxSystemUpdate.state.value.running) {
+        if (TermuxSystemUpdate.state.value.running || TermuxMirrors.applying) {
             output.value = Output(run = output.value.run + 1, result = L.settings.terminal.updateBusy, error = true)
             return
         }

@@ -149,7 +149,10 @@ internal fun WindowSettingsLayer(vm: ChatViewModel, covered: Boolean) {
         )
         if (active && inspector) NetworkInspectorDialog(onDismiss = { inspector = false })
     }
-    if (!covered) TermuxUpdateHost(vm.authPreferences)
+    // The update dialog is above Settings. Only the retained panes underneath it are covered.
+    if (!covered) CompositionLocalProvider(ai.antigem.ui.components.LocalCoveredForTalkBack provides false) {
+        TermuxUpdateHost(vm.authPreferences)
+    }
 }
 
 

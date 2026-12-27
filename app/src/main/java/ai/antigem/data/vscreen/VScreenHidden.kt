@@ -149,14 +149,17 @@ internal object VScreenHidden {
     // ---------------- display ----------------
 
     /** The flags for this Android version (scrcpy's set for --new-display, without system decorations). */
-    fun displayFlags(trusted: Boolean): Int {
+    fun displayFlags(trusted: Boolean, sdkInt: Int = Build.VERSION.SDK_INT): Int {
         var f = FLAG_PUBLIC or FLAG_PRESENTATION or FLAG_OWN_CONTENT_ONLY or FLAG_SUPPORTS_TOUCH or
             FLAG_ROTATES_WITH_CONTENT or FLAG_DESTROY_CONTENT_ON_REMOVAL
-        if (trusted) f = f or FLAG_TRUSTED
-        if (Build.VERSION.SDK_INT >= 31) f = f or FLAG_OWN_DISPLAY_GROUP
-        if (Build.VERSION.SDK_INT >= 33) f = f or FLAG_ALWAYS_UNLOCKED or FLAG_TOUCH_FEEDBACK_DISABLED
-        if (Build.VERSION.SDK_INT >= 34) f = f or FLAG_OWN_FOCUS or FLAG_DEVICE_DISPLAY_GROUP
-        if (Build.VERSION.SDK_INT >= 35 && trusted) f = f or FLAG_STEAL_TOP_FOCUS_DISABLED
+        if (sdkInt >= 33) f = f or FLAG_TOUCH_FEEDBACK_DISABLED
+        // Android 12 checks ADD_TRUSTED_DISPLAY for a separate group even without FLAG_TRUSTED.
+        if (!trusted) return f
+        f = f or FLAG_TRUSTED
+        if (sdkInt >= 31) f = f or FLAG_OWN_DISPLAY_GROUP
+        if (sdkInt >= 33) f = f or FLAG_ALWAYS_UNLOCKED
+        if (sdkInt >= 34) f = f or FLAG_OWN_FOCUS or FLAG_DEVICE_DISPLAY_GROUP
+        if (sdkInt >= 35) f = f or FLAG_STEAL_TOP_FOCUS_DISABLED
         return f
     }
 

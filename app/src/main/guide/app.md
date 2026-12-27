@@ -141,6 +141,11 @@ Type / at the start of a message. For help with the app, tap /antigem at the top
 If a tool is missing, check the active agent's MCP page, whether the server is enabled and connected, and any required Android permission. Refresh tools or start a fresh chat after setup if needed. A browser tool controls the supported browser. Android Automation controls the phone through separate permissions.
 Settings → Extensions → Agent tools groups shortcuts by enabled agent. Use it to compare MCP servers, skills and supported plugins across agents. Configuring one agent does not automatically configure the rest.
 
+## Stop an Antigravity MCP server
+Open **Settings → Agents → Antigravity → MCP Servers** and turn off the server. AntiGem keeps disabled global commands separately on the agent host so they can’t start another sign-in. Turn the server back on here to restore its command. **Test & Refresh** asks Antigravity to reload its servers.
+
+If a sign-in keeps opening, check that the bridge on the agent host is up to date. Also check for another copy of the server in a workspace or plugin. After active work finishes, restart the agent host’s bridge if a previous connection is still running.
+
 ## Examples of common requests
 “Where can I change Codex approvals?” For the current chat use the sliders menu and look for Permissions. For new chats open Settings → Agents → Codex → Permissions → Approvals.
 “How can I get a different default answer style?” For shared instructions see Settings → Agents → Global context. For one tool or agent, check its own instructions and defaults first. For a reusable prompt you choose when to run, create a custom command.
@@ -169,6 +174,16 @@ Check where agents run under Settings → Connections → Where agents run. The 
 To work with an existing PC session, use Settings → Connections → Connect to PC. For terminal-only access, look for Terminal connection. For keyboard layout, extra keys and shortcuts use Settings → Terminal → Keyboard & shortcuts.
 Check Git identity and account sign-in separately. A successful sign-in does not select a repository, branch or commit author. Review the diff before committing, especially when the agent and editor have both modified a file.
 
+## Choose a Termux package mirror
+After the Termux download, open **Package mirror** on **Choose your tools**. Leave it alone to use Termux’s normal selection. To change it, select a region and choose **Automatic** for rotation within that region, or pick one server. Choose **Use for setup**, then **Upgrade and install**. If a download fails, you can change the mirror before **Retry**.
+
+Later, open **Settings → Terminal → Change package mirror** on the phone running Termux. **Current source** shows the server in use, which can change under automatic selection. **Apply & refresh** saves the choice and refreshes package lists. To restore worldwide rotation, choose **All regions** and **Automatic**. This affects Termux packages only. Bootstrap downloads, GitHub downloads, Ubuntu and remote shells use their own sources.
+
+**Test speed** is optional. It checks the listed HTTPS mirrors and samples up to three responsive ones on your current connection. Samples use up to 768 KiB plus connection overhead. **Stop** cancels the test. Choose a result yourself to use it. A test alone never changes the mirror.
+
+## Read Linux update output with TalkBack
+Open **Settings → Terminal → Update Linux system** and choose **Update**. TalkBack announces the update status. Choose **Read terminal output** to open the latest output as selectable text. Close the text view and open it again for newer lines. You can also use the terminal’s TalkBack actions menu.
+
 ## Termux package configuration prompts
 In AntiGem’s built-in Termux environment, an agent or script running `pkg install -y` without terminal input uses dpkg’s default for changed configuration files. If there is no default, it keeps the current file. Explicit configuration choices take precedence.
 To review a configuration change yourself, run the install in **Terminal**. If dpkg asks which version to keep, press Enter to accept the displayed default.
@@ -189,6 +204,9 @@ For phone storage, reconnect removable drives to access their items. The phone b
 Open Settings → Device tools for ADB Connect, Android Automation, Android Development, Network Interceptor and REA. Availability depends on the build and device. ADB Connect concerns shell access. Android Automation has its own permission and setup steps. Prefer the least access required for the task.
 Android Development concerns building apps. REA handles inspection of app packages. Network Interceptor concerns traffic inspection. Captures can contain private data. Avoid asking for unredacted captures, tokens or logs.
 
+## Virtual screen and phone sleep
+Open **Settings → Device tools → Android Automation → Open virtual screen**. If Android refuses a separate display group, AntiGem uses the phone’s sleep state. The virtual screen can pause when your phone sleeps, and focus or the keyboard may move to your screen.
+
 ## Network Interceptor after an update
 If you see “Unknown option: serve”, update AntiGem and open Settings → Device tools → Network Interceptor. Tap Download, Start engine or Try again, whichever appears. At startup AntiGem checks the engine and replaces an outdated or damaged copy. A download may require internet access. You can keep your app data.
 In AntiGem's terminal, the engine command is `antigem-netcap`. Another package can provide `netcap`.
@@ -203,6 +221,12 @@ Notes and to-dos are for everyday material. Private Space has separate protectio
 ## Voice, Jarvis and Teams
 Read aloud plays an answer. Dictation turns speech into a draft. Live calls depend on agent and account support. Jarvis has separate voice, listening, wake and task preferences. When audio is missing check the relevant voice profile, quiet mode, microphone permission and playback route.
 Teams groups AI members with roles, tasks and their own conversations. Member preferences and knowledge can differ from an ordinary chat. Jarvis can coordinate tasks when its tools are configured. Never assume a task finished without a result.
+
+## Wake Jarvis with earbuds
+In **Settings → Jarvis → Wake Jarvis**, enable **Hands-free mode** and **Headset button**. Press once to talk or send. Double-tap to wake an idle Jarvis or stop an active one. Jarvis also recognizes earbuds that send **Next** for a double-tap. Another media app can receive these controls instead.
+
+## When dictation stops
+If Android can’t recognize your language, check the languages installed in your phone’s speech service. Check microphone permission and your connection, then start **Live Dictation** again. Text already visible in the draft stays there. For Jarvis, check **Listening & sending → Recognition → Language**. Turn **Hands-free mode** off and back on to retry a failed wake phrase.
 
 ## Listen to a team member’s reply
 In a group, team or side chat, tap the play icon (**Read aloud**) beside the time under a member’s reply. Use the player above the message box to pause, resume, change speed or stop. Tap the text preview to open the full-screen reader.

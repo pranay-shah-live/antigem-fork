@@ -44,7 +44,7 @@ internal object TermuxSystemUpdate {
             try {
                 check(available(app, prefs)) { L.settings.terminal.updateUnavailable }
                 LocalEnvironmentManager.awaitDefaultPackages()
-                check(!TermuxApiInstall.state.value.running) {
+                check(!TermuxMirrors.applying && !TermuxApiInstall.state.value.running) {
                     L.settings.terminal.updateBusy
                 }
                 TermuxPackages.preparePackageManager(app)
