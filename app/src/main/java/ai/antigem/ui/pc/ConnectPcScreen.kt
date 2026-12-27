@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,13 +37,13 @@ import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.LocalSettingsPresented
+import ai.antigem.ui.settings.components.settingsFocusRing
 import ai.antigem.ui.settings.connections.*
 import ai.antigem.ui.settings.home.DirectoryLinks
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.viewModelScope
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
 
 /** The pairing port VS Code uses when the user types the address by hand (it is shown next to the code there). */
 private const val DEFAULT_PAIR_PORT = 1250
@@ -139,7 +141,9 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
                 modifier = Modifier.searchableSetting(
                     SettingsSection.CONNECT_PC, L.pc.connectPc.connectToPc, hint = L.pc.connectPc.useTheAgentsRunningOnYour,
                     keywords = "vscode computer desktop remote ssh"
-                ).toggleRowSemantics(enabled, onToggleEnabled)
+                ).fillMaxWidth().settingsFocusRing()
+                    .toggleable(value = enabled, role = Role.Switch, onValueChange = onToggleEnabled)
+                    .heightIn(min = 48.dp)
             ) {
                 Icon(Icons.Outlined.Computer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(16.dp))

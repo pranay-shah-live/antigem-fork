@@ -78,6 +78,10 @@
 
 ## Phase log
 
+### 2026-12-27 · 8.6 · Connect to PC touch input
+
+Compared Mangi-11’s [Eta switch row at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/screens/mcp/McpServerDetailScreen.kt#L699-L737) (GPLv3). AntiGem now handles taps on the label and switch through one toggleable row. The row keeps a single TalkBack action and the existing confirmation when a PC is in use. Compilation and phone review pending.
+
 ### 2026-12-27 · 8.4 · Chat notification sound
 
 Added a searchable **Notification sound** switch in the existing Presentation card in Notifications & alerts. It follows the master switch, defaults on and is stored with this phone’s chat alerts. The synthetic preview stays silent. The in-app player uses the notification audio stream for fresh banners only. Android handles background alerts through the chat channels. Updates and handoffs stay silent. The bundled original chime was generated with Sound and trimmed to 0.67 seconds.
