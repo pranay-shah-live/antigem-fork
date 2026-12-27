@@ -136,7 +136,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `GITHUB_IDENTITY` | [29](29.md) | Pending | Pending |
 | `GITHUB_REPOS` | [29](29.md) | Pending | Pending |
 | `APP_RESET` | [38](38.md) | Pending | Pending |
-| `CONNECT_PC` | [DL10](../device_link_guide/DL10.md) | Migrate | Redirect to trusted device setup, never inherit old trust |
+| `CONNECT_PC` | [DL10](../device_link_guide/DL10.md) | Android · `LOCAL`. The switch works offline in every mode. Pairing requires a reachable PC running AntiGem in VS Code. Turning off while using a PC requires confirmation and a restart. | Redirect to trusted device setup, never inherit old trust |
 | `AGENT_TOOLS` | [25](25.md) | Pending | Pending |
 | `PLUGIN_REPOSITORIES` | [25](25.md) | Pending | Pending |
 | `PLUGIN_AUTHORS` | [25](25.md) | Pending | Pending |

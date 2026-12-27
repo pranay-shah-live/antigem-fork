@@ -35,6 +35,13 @@
 
 [Alpha onboarding](#2026-12-16--alpha-onboarding) and the [first-launch warning](#2026-12-17--alpha-onboarding--first-launch-warning) are separate changes. Source changes only, awaiting authorized verification.
 
+## 2026-12-27 · Android privacy choice
+
+- Compared Mangi-11/Eta `0fbbd4b` (GPL-3.0), `ui/components/SpeechControls.kt` and `ui/screens/settings/SettingsScreen.kt`. AntiGem reuses its primary glass capsule, readable secondary action and grouped Settings rows. The empty decline request is explained beside the buttons. Both choices keep full app access.
+- Officially signed stable and beta releases present an unnumbered page after Welcome and use the existing notice queue for upgrades. The five numbered setup pages and their saved names stay intact. **Settings → Privacy & analytics** is local to this installation. See [rollout](../telemetry/PLAN.md).
+- Debug previews save locally and show an offline notice instead of the decline disclosure. Alpha and differently signed releases omit the workflow. This follow-up is pending compilation and tests.
+- Before this follow-up, release Kotlin compilation and 10 analytics tests passed with `-Pnetcap=bundle`. Phone review pending. Check the disclosure and both actions with large text, a short screen, translations and TalkBack. Try Back, resume, offline deletion, failed saves, settings search and a change of connection mode.
+
 ## 2026-12-27 · 8.5 and 8.7 · Termux package mirrors
 
 - Compared the search, group filter and lazy rows in Mangi-11/Eta `0fbbd4b`, `ui/components/AgentModelPicker.kt`. AntiGem uses an anchored region menu beside search, radio rows and an explicit action in a shared sheet. The optional speed test uses only the current list. Availability, sampled speed and the selected source are distinct.
@@ -77,6 +84,30 @@
 - Source changes only. Compilation and phone review remain pending, including selection replacement, keyboard focus, nested cancellation and script failures.
 
 ## Phase log
+
+### 2026-12-27 · 8.6 · Connect to PC touch input
+
+Compared Mangi-11’s [Eta switch row at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/screens/mcp/McpServerDetailScreen.kt#L699-L737) (GPLv3). AntiGem now handles taps on the label and switch through one toggleable row. The row keeps a single TalkBack action and the existing confirmation when a PC is in use. Compilation and phone review pending.
+
+### 2026-12-27 · 8.4 · Chat notification sound
+
+Added a searchable **Notification sound** switch in the existing Presentation card in Notifications & alerts. It follows the master switch, defaults on and is stored with this phone’s chat alerts. The synthetic preview stays silent. The in-app player uses the notification audio stream for fresh banners only. Android handles background alerts through the chat channels. Updates and handoffs stay silent. The bundled original chime was generated with Sound and trimmed to 0.67 seconds.
+
+Compilation, tests and phone review pending for sound. Check a fresh install, an upgrade with a muted or customized channel, notification volume, Do Not Disturb, a pending request across a background transition, the same chat on screen and an alert from a different chat. Test mute persistence after restart and independent vibration settings.
+
+### 2026-12-27 · Phase 6 · Codex subagents in history
+
+Compared [Eta’s ConversationPanePanel.kt at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/pane/ConversationPanePanel.kt#L397-L419) by Mangi-11 (GPLv3) with AntiGem’s keyed session rows. Kept the drawer, project grouping, indentation and count control. The Codex backend now combines thread metadata, explicit spawn events and saved turn items. The existing tool link opens an identified child. A hidden Teams or Jarvis parent keeps its descendants out of ordinary chat history.
+
+Added synthetic cases for both payload shapes, nested rows, delayed indexing, duplicate events, hidden parents, archive and deletion. Before the sound change, all four Codex subagent cases passed. The Android run passed 719 tests, with two OpenCode skips and nine Codex cases excluded due to missing recordings. The targeted desktop Codex and sidebar run passed 23 tests. Codex and hub Go packages passed 30 tests with two opt-in live skips. Device review pending. Check a new parent with two live workers, an older parent after restart, grouped and filtered history, a child’s own child and Back after opening a tool link.
+
+### 2026-12-27 · Phases 4, 5 and 8.8 · Chat delivery and agent controls
+
+Compared [Mangi-11’s Eta at 0fbbd4b](https://github.com/Mangi-11/Eta/tree/0fbbd4b0b1a3559815bbc3f2cb830db529775e95) (GPLv3), `AgentChatInputBar.kt:395–445,511–575`, `AgentChatBody.kt:1074–1077`, `ChatStatsPopover.kt:244–300`, `ContextCompactionSheet.kt` and `SettingsScreen.kt:418–445`. AntiGem retains its taller editor, separate Stop, queue controls, project and agent choices, native text state and windowed history. Decorated input fields now pass the available width to the editable content. Git Push has one target for its icon and commit count.
+
+The Android chat shows accepted prompts during preparation, reconciles them by client ID and separates silent AGY refresh from a failed read. Codex compaction uses a live marker until completion. Image reads share the foldable tool attachment path. The six agents share Context and Prompt cache controls in chips and sliders. Global AGY Turbo offers an explicit MCP grant for the selected host. Browser sign-in links are issued on demand and dispatched once.
+
+Automated results are recorded above with Codex subagents. Phone review pending. Exercise immediate Stop, queued follow-ups, history replay, task switching, context after compaction, cursor position and selection at multiple scales, and the badge in a narrow drawer. Check AGY permission readback and first browser launch on a phone with the updated bridge. Preserve the earlier outstanding checks.
 
 ### 2026-12-25 · Sidebar agent filter colors
 
