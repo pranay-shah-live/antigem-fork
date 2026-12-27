@@ -938,7 +938,7 @@ class DshChatBackend(
         _olderPage.value = OlderPage(id)
     }
 
-    override fun sendMessage(content: String, delivery: QueueDelivery? = null) {
+    override fun sendMessage(content: String, delivery: QueueDelivery?) {
         val atts = delivery?.message?.attachments ?: store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return

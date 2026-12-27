@@ -843,7 +843,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val jarvis = ai.antigem.data.jarvis.JarvisController
         val chatId = currentConversation.value?.id
         val destination = currentConversation.value?.let { queueKey(it.agent, it.id) }
-        val question: String? = null
         val attachments = _attachments.value
         // [FORK-UNSHACKLE] "/jarvis …" is handled here; Jarvis answers in this chat and the agent's transcript is never touched.
         if (jarvis.isAttached && jarvis.interceptChatCommand(chatId, content, attachments) == null) {
@@ -916,7 +915,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
             return true
         }
-        val jarvis = ai.antigem.data.jarvis.JarvisController
         val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(currentConversation.value?.id))
         return sendExpanded(content, typed, attachments, delivery, destination, outgoing)
     }

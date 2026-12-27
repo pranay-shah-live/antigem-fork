@@ -319,7 +319,7 @@ class LocalChatBackend(
 
     // ------------------------------------------------------------------ sending
 
-    override fun sendMessage(content: String, delivery: QueueDelivery? = null) {
+    override fun sendMessage(content: String, delivery: QueueDelivery?) {
         val text = content.trim()
         val attachments = delivery?.message?.attachments ?: store.attachments.value
         if (text.isEmpty() && attachments.isEmpty()) { delivery?.rejected(); return }
