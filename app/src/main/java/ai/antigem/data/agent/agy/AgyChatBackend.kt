@@ -1734,7 +1734,6 @@ class AgyChatBackend(
                 it.id.contains("flash", ignoreCase = true)
         }?.id ?: AgyHubClient.resolveModelEnum("flash")
 
-    fun startPersistentStream(conversationId: String, openingSavedChat: Boolean = false) {
     fun startPersistentStream(conversationId: String, openingSavedChat: Boolean = false, rewound: Boolean = false) {
         Log.d("CHAT_OPEN_DEBUG", "🌊 [ChatViewModel.startPersistentStream] convId=$conversationId, current activeId=$activeStreamConversationId, jobActive=${persistentStreamJob?.isActive}")
         if (conversationId.isBlank()) return

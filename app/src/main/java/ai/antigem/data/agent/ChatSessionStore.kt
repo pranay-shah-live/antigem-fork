@@ -16,6 +16,11 @@ import kotlinx.coroutines.launch
  * State of the chat on screen, shared between ChatViewModel and the agent backend that owns the active conversation.
  */
 class ChatSessionStore {
+    /** Only set during a synchronous composer handoff. Background/queue sends keep their own IDs. */
+    internal var sending: ComposerStart? = null
+    val sendingClientId: String? get() = sending?.id
+    var onSendCancelled: (String) -> Unit = {}
+    var onSendQueued: (String) -> Unit = {}
     /** Terminal events for the app-managed queue. Other sessions (Teams, Jarvis) have no listener. */
     var onTurnEnded: (AgentKind, String, Boolean, Boolean) -> Unit = { _, _, _, _ -> }
     var onThreadMoved: (AgentKind, String, String) -> Unit = { _, _, _ -> }
@@ -48,5 +53,33 @@ class ChatSessionStore {
         onThreadMoved = { agent, from, to ->
             scope.launch { moved(agent, from, to) }
         }
+    }
+}
+
+/** Serializes Stop with the boundary where a composer request leaves the client.
+ * A start RPC that returns a turn ID can defer Stop until that exact ID is known. */
+internal class ComposerStart(val id: String) {
+    private enum class Stage { PREPARING, STARTING, SENT }
+    private var stage = Stage.PREPARING
+    private var stopped = false
+
+    @Synchronized fun submitted() = stage == Stage.SENT
+
+    /** True if the pending operation owns cancellation. Otherwise interrupt the running turn. */
+    @Synchronized fun stop(): Boolean {
+        if (stage == Stage.SENT) return false
+        stopped = true
+        return true
+    }
+
+    @Synchronized fun beginWrite(awaitStart: Boolean = false): Boolean {
+        if (stopped || stage != Stage.PREPARING) return false
+        stage = if (awaitStart) Stage.STARTING else Stage.SENT
+        return true
+    }
+
+    @Synchronized fun finishStart(): Boolean {
+        stage = Stage.SENT
+        return stopped
     }
 }
