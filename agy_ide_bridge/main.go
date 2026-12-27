@@ -45,6 +45,7 @@ import (
 	"gemini-server/pkg/runlog"
 	"gemini-server/pkg/security"
 	"gemini-server/pkg/term"
+	"gemini-server/pkg/termuxmirrors"
 	"gemini-server/pkg/ws"
 )
 
@@ -179,6 +180,9 @@ func stdoutIsTerminal() bool {
 
 // Maintenance and Chrome own the process streams before any bridge options or logging.
 func earlyMode(args []string) string {
+	if len(args) > 0 && args[0] == "termux-mirrors" {
+		return "termux-mirrors"
+	}
 	if len(args) > 0 && args[0] == "relocate-debs" {
 		return "relocate-debs"
 	}
@@ -200,6 +204,12 @@ func main() {
 		return
 	}
 	switch earlyMode(args) {
+	case "termux-mirrors":
+		if len(args) > 1 && args[1] == "test" {
+			androiddns.Configure()
+			androidcerts.Configure()
+		}
+		os.Exit(termuxmirrors.Main(args[1:]))
 	case "relocate-debs":
 		os.Exit(relocate.Main(args[1:], os.Stdin, os.Stdout, os.Stderr))
 	case "native-host":

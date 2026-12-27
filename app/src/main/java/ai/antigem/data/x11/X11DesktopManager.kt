@@ -698,7 +698,7 @@ object X11DesktopManager {
     private fun runTask(task: Task, block: suspend () -> Unit) {
         if (job?.isActive == true) return
         if (task in setOf(Task.COMPANION, Task.DESKTOP, Task.BROWSER) && !_state.value.chroot &&
-            ai.antigem.data.local.TermuxSystemUpdate.state.value.running) {
+            (ai.antigem.data.local.TermuxSystemUpdate.state.value.running || ai.antigem.data.local.TermuxMirrors.applying)) {
             report(L.settings.terminal.updateBusy, isError = true)
             return
         }

@@ -113,7 +113,8 @@ The full guide is docs/remote-server.md in the AntiGem repository.
 """.trim()),
             Entry("jarvis", listOf("jarvis", "voice", "hands-free", "hands free", "wake", "trigger", "orb", "listen", "send", "quiet", "headset", "tile"), """
 Jarvis (Settings → Jarvis): talk to the app hands-free. Triggers: tap the orb, the notification's Talk button, the Quick Settings
-tile "Jarvis", a headset / Bluetooth button (one press talks or sends, two presses stop), or a wake phrase while hands-free is on.
+tile "Jarvis", a headset / Bluetooth button or a wake phrase. With hands-free and Headset button on, one press talks or
+sends. A double tap wakes Jarvis when idle and stops it when active. Some earbuds send Next for this gesture.
 Long-press the orb for the Jarvis panel (tasks, conversation, typing, quick switches).
 Sending: by default nothing is sent while you pause to think; end with a send phrase ("send it", "send kar do", "bhej do") or tap
 Send / press the headset button. A cancel phrase ("scratch that", "never mind", "rehne do") throws the message away. Both phrase

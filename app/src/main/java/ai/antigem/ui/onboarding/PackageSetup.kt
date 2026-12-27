@@ -16,6 +16,8 @@ import ai.antigem.data.local.TermuxPackages
 import ai.antigem.data.local.TermuxTool
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.TermuxMirrorSheet
+import ai.antigem.ui.components.mirrorLabel
 import ai.antigem.ui.settings.SetupPtyDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.*
@@ -72,6 +75,13 @@ internal fun PackageSetupPage(
     val texts = L.onboarding.packages
     val colors = MaterialTheme.colorScheme
     fun start() = Environment.launchPackages(context, prefs, plan)
+    var mirrors by rememberSaveable(plan.tag) { mutableStateOf(false) }
+    if (mirrors && !plan.running) {
+        TermuxMirrorSheet(setup = true, initial = plan.mirror, onDismiss = { mirrors = false }) { id ->
+            mirrors = false
+            Environment.chooseMirror(plan, id)
+        }
+    }
     if (step == null) {
         SetupPage(
             icon = Icons.Outlined.Terminal,
@@ -82,12 +92,15 @@ internal fun PackageSetupPage(
             }
         ) {
             Text(plan.tag, color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            SetupMirror(plan) { mirrors = true }
             PackageChoices(plan)
             SetupSectionTitle(texts.commands)
             SetupCard {
                 val commands = buildString {
                     if (plan.retry) appendLine("dpkg --configure -a")
-                    append("pkg upgrade -y")
+                    if (plan.mirror == null) append("pkg upgrade -y")
+                    else append("pkg --check-mirror update\napt full-upgrade -y")
                     append("\npkg install -y " + plan.selected.joinToString(" ") { it.packages })
                 }
                 Text(commands, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 19.sp)
@@ -111,6 +124,11 @@ internal fun PackageSetupPage(
                 style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
                 color = colors.onSurface
             )
+            Spacer(Modifier.height(16.dp))
+            SetupMirror(plan) { mirrors = true }
+            if (plan.mirror != null) {
+                SetupTextButton(L.mirrors.previous, { Environment.chooseMirror(plan, null) })
+            }
         }
         return
     }
@@ -142,6 +160,23 @@ internal fun PackageSetupPage(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupMirror(plan: LocalInstallerState.Packages, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    SetupCard(Modifier.clip(SetupShape).clickable(role = Role.Button, onClickLabel = L.mirrors.change, onClick = open)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Language, null, Modifier.size(24.dp), tint = colors.primary)
+            Column(Modifier.weight(1f)) {
+                Text(L.mirrors.title, fontWeight = FontWeight.Medium)
+                Text(if (plan.retry && plan.mirror == null) L.mirrors.previous else mirrorLabel(plan.mirror),
+                    fontSize = 13.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant)
+            }
+            Text(L.common.change, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
         }
     }
 }

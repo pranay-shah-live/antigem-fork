@@ -1,7 +1,6 @@
 package ai.antigem.data.remote.services
 
 import android.content.Context
-import android.util.Base64
 import android.util.Log
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -27,7 +26,6 @@ import ai.antigem.i18n.L
  * Uses typed Square Wire AgyLanguageService gRPC client.
  */
 class AgyPluginService(
-    private val projectService: AgyProjectService = AgyProjectService.instance,
     private val mcpService: AgyMcpService = AgyMcpService.instance
 ) {
     companion object {
@@ -91,94 +89,25 @@ class AgyPluginService(
         }
     }
 
-    // Cached dynamically discovered global config URI (e.g. from GetAllPlugins or GetAllSkills)
-    @Volatile
-    private var cachedGlobalConfigUri: String? = null
-
-    /**
-     * Resolves potential mcp_config.json URIs dynamically across Android/Termux and Desktop/Linux.
-     */
-    private fun getCandidateConfigUris(): List<String> {
-        val list = mutableListOf<String>()
-
-        // 1. If discovered from AGY Language Server
-        cachedGlobalConfigUri?.let { list.add(it) }
-
-        // 2. Termux / Android environment HOME
-        val envHome = System.getenv("HOME") ?: System.getenv("TERMUX_HOME")
-        if (!envHome.isNullOrBlank()) {
-            val h = envHome.trimEnd('/')
-            list.add("file://$h/.gemini/config/mcp_config.json")
-            list.add("file://$h/.gemini/antigravity/mcp_config.json")
-        }
-
-        // 3. Android / Termux standard sandboxes
-        list.add("file:///data/data/${ai.antigem.BuildConfig.APPLICATION_ID}/files/home/.gemini/config/mcp_config.json")
-        list.add("file:///data/user/0/${ai.antigem.BuildConfig.APPLICATION_ID}/files/home/.gemini/config/mcp_config.json")
-
-        // 4. Java user.home
-        val userHome = System.getProperty("user.home")
-        if (!userHome.isNullOrBlank()) {
-            val uh = userHome.trimEnd('/')
-            list.add("file://$uh/.gemini/config/mcp_config.json")
-        }
-
-        return list.distinct()
-    }
-
-    /**
-     * Installs an MCP / Cascade plugin by reading mcp_config.json, merging the server spec,
-     * writing via dynamic WriteFile RPC or IdeApiClient, and triggering RefreshMcpServers.
-     */
+    /** Use the same host and merged MCP document as the server editor. */
     suspend fun installCascadePlugin(
         plugin: AvailableCascadePluginDto,
         context: Context,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val candidateUris = getCandidateConfigUris()
-            var currentJsonStr = ""
-            var targetWriteUri: String? = null
-
-            // 1. Try reading via IdeApiClient (works on local Termux / daemon)
-            try {
-                val ideConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
-                if (!ideConfig.isNullOrBlank() && ideConfig.trim().startsWith("{")) {
-                    currentJsonStr = ideConfig
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "IdeApiClient.getMcpConfig failed: ${e.message}")
+            val prefs = AuthPreferences(context)
+            val target = ai.antigem.data.agent.agy.AgyAccessTarget.capture(prefs)
+            check(target.hub == hubUrl.trimEnd('/')) { L.agyAccess.targetChanged }
+            val current = checkNotNull(ai.antigem.data.daemon.IdeApiClient.getMcpConfig(target.bridge)) {
+                L.agent.agyMcpManager.readFailed
             }
-
-            // 2. If not read yet, try reading from candidate URIs via LanguageServer ReadFile RPC
-            if (currentJsonStr.isBlank()) {
-                for (uri in candidateUris) {
-                    val readRes = projectService.readFileAsBase64(uri, hubUrl)
-                    if (readRes.isSuccess) {
-                        val b64 = readRes.getOrThrow()
-                        if (b64.isNotBlank()) {
-                            try {
-                                val decoded = String(Base64.decode(b64, Base64.DEFAULT), Charsets.UTF_8)
-                                if (decoded.trim().startsWith("{")) {
-                                    currentJsonStr = decoded
-                                    targetWriteUri = uri
-                                    cachedGlobalConfigUri = uri
-                                    break
-                                }
-                            } catch (e: Exception) {
-                                Log.w(TAG, "Decode error for $uri: ${e.message}")
-                            }
-                        }
-                    }
-                }
-            }
-
-            val rootObj = if (currentJsonStr.trim().startsWith("{")) JSONObject(currentJsonStr) else JSONObject()
+            val rootObj = JSONObject(current)
             val mcpServersObj = rootObj.optJSONObject("mcpServers") ?: JSONObject().also { rootObj.put("mcpServers", it) }
 
             val serverKey = plugin.id.ifBlank { plugin.title.lowercase().replace("\\s+".toRegex(), "-") }
 
-            // 3. Build server config object
+            // Build the server config object
             val serverSpecObj = JSONObject()
             val commands = plugin.local?.commands.orEmpty()
             val remoteTemplate = plugin.remote?.template
@@ -215,38 +144,16 @@ class AgyPluginService(
                 }
             }
 
+            if (mcpServersObj.optJSONObject(serverKey)?.optBoolean("disabled") == true) {
+                serverSpecObj.put("disabled", true)
+            }
             mcpServersObj.put(serverKey, serverSpecObj)
-
-            // 4. Save updated JSON (multi-strategy: IdeApiClient + WriteFile RPC to discovered URIs)
-            val updatedJsonStr = rootObj.toString(2)
-            var saveSucceeded = false
-
-            // Try IdeApiClient save
-            try {
-                saveSucceeded = ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(updatedJsonStr)
-            } catch (e: Exception) {
-                Log.w(TAG, "IdeApiClient.saveMcpConfig error: ${e.message}")
+            target.requireCurrent(prefs)
+            check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(rootObj.toString(2), target.bridge)) {
+                L.agent.agyMcpManager.failedToSaveConfigurationToMcp
             }
-
-            // Also try WriteFile RPC to candidate URIs
-            val updatedB64 = Base64.encodeToString(updatedJsonStr.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            val writeUris = if (!targetWriteUri.isNullOrBlank()) listOf(targetWriteUri) else candidateUris
-
-            for (wUri in writeUris) {
-                val writeRes = writeFile(wUri, updatedB64, overwrite = true, hubUrl = hubUrl)
-                if (writeRes.isSuccess) {
-                    saveSucceeded = true
-                    cachedGlobalConfigUri = wUri
-                    break
-                }
-            }
-
-            if (!saveSucceeded) {
-                return@withContext Result.failure(Exception("Failed to save mcp_config.json to phone/system paths."))
-            }
-
-            // 5. Trigger RefreshMcpServers
-            mcpService.refreshMcpServers(hubUrl)
+            target.requireCurrent(prefs)
+            mcpService.refreshMcpServers(hubUrl).getOrThrow()
             Result.success(Unit)
         } catch (e: Exception) {
             Log.e(TAG, "installCascadePlugin failed: ${e.message}", e)
@@ -380,17 +287,6 @@ class AgyPluginService(
                 )
             }
 
-            val globalPlugin = list.firstOrNull { it.isGlobal && it.path.isNotBlank() }
-            if (globalPlugin != null) {
-                val p = globalPlugin.path
-                val idx = p.indexOf("/plugins/")
-                if (idx != -1) {
-                    val root = p.substring(0, idx)
-                    val formatted = if (root.startsWith("file://")) root else "file://$root"
-                    cachedGlobalConfigUri = "$formatted/mcp_config.json"
-                }
-            }
-
             list
         }
     }
@@ -418,17 +314,6 @@ class AgyPluginService(
                     discoveredIn = s.discovered_in,
                     discoveryCategory = s.discovery_category.name
                 )
-            }
-
-            val globalSkill = list.firstOrNull { it.path.contains("/.gemini/") }
-            if (globalSkill != null && cachedGlobalConfigUri == null) {
-                val p = globalSkill.path
-                val idx = p.indexOf("/.gemini/")
-                if (idx != -1) {
-                    val root = p.substring(0, idx + "/.gemini".length)
-                    val formatted = if (root.startsWith("file://")) root else "file://$root"
-                    cachedGlobalConfigUri = "$formatted/config/mcp_config.json"
-                }
             }
 
             list

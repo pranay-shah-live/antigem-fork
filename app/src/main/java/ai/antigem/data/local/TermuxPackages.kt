@@ -3,6 +3,8 @@ package ai.antigem.data.local
 import ai.antigem.i18n.L
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,6 +81,12 @@ internal object TermuxPackages {
             val profile = context.assets.open("bootstrap/zshrc").bufferedReader().use { it.readText() }
             File(dir, "zshrc").writeText(profile.replace("@PACKAGE@", context.packageName))
             val script = context.assets.open("bootstrap/install.sh").bufferedReader().use { it.readText() }
+            plan.mirror?.let { id ->
+                // Pass the selected relative ID as data, never as shell source.
+                File(dir, "mirror").writeText(id)
+                val binary = LocalServerManager.bundledBridge(context, currentCoroutineContext().job)
+                File(dir, "bridge").writeText(binary.absolutePath)
+            }
             val command = """
                 setup='${dir.absolutePath}'
                 repair=${if (plan.retry) "yes" else "no"}
@@ -105,6 +113,9 @@ internal object TermuxPackages {
                     if (line.startsWith("exit ")) {
                         val code = line.substringAfter(' ')
                         if (code == "0") return
+                        if (code.startsWith("mirror-")) {
+                            throw IOException(TermuxMirrors.failure(code.removePrefix("mirror-").toIntOrNull()))
+                        }
                         throw IOException(if (code == "130") L.onboarding.packages.interrupted
                             else L.onboarding.packages.exitCode(code))
                     }

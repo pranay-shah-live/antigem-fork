@@ -8,6 +8,7 @@ func TestEarlyDispatch(t *testing.T) {
 		want string
 	}{
 		{[]string{"relocate-debs", "--native-host", "--link-only"}, "relocate-debs"},
+		{[]string{"termux-mirrors", "list"}, "termux-mirrors"},
 		{[]string{"--native-host", "--socket", "test"}, "native-host"},
 		{[]string{"chrome-extension://example/", "--parent-window=33"}, "native-host"},
 		{[]string{"--headless", "--native-host"}, "native-host"},

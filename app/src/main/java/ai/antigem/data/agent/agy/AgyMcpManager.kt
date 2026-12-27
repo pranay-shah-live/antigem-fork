@@ -1,51 +1,63 @@
 package ai.antigem.data.agent.agy
 
-import android.app.Application
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.McpDeviceId
-import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.domain.model.Conversation
-import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ModelQuota
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.currentCoroutineContext
+import ai.antigem.domain.model.McpServerSpec
+import ai.antigem.domain.model.McpServerState
+import ai.antigem.i18n.L
+import android.content.Context
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.encodeToString
-import android.util.Log
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.util.UUID
-import ai.antigem.data.agent.ChatSessionStore
-import kotlinx.coroutines.CoroutineScope
-import ai.antigem.i18n.L
 
-/** Antigravity MCP servers and the Cascade MCP plugin marketplace. Moved out of ChatViewModel unchanged. */
+/** Merge the saved global definition with live tools. A stale daemon cannot re-enable a saved server. */
+internal fun mergedMcpServer(spec: McpServerSpec, live: McpServerState?): McpServerState {
+    if (spec.disabled) return McpServerState(spec.serverName, spec, status = "DISABLED", isEnabled = false)
+    if (live == null) return McpServerState(spec.serverName, spec, status = "MCP_SERVER_STATUS_STOPPED")
+    return live.copy(spec = spec, isEnabled = true)
+}
+
+private fun JSONObject.stringMap(key: String): Map<String, String> {
+    val obj = optJSONObject(key) ?: return emptyMap()
+    return obj.keys().asSequence().associateWith { obj.optString(it, "") }
+}
+
+private fun JSONObject.spec(name: String): McpServerSpec {
+    val args = optJSONArray("args")
+    return McpServerSpec(
+        serverName = name,
+        command = optString("command", ""),
+        args = if (args == null) emptyList() else List(args.length()) { args.optString(it) },
+        env = stringMap("env"),
+        serverUrl = optString("serverUrl", ""),
+        headers = stringMap("headers"),
+        disabled = optBoolean("disabled", false),
+        cwd = optString("cwd", "")
+    )
+}
+
+/** Antigravity MCP servers and the Cascade MCP plugin marketplace. */
 class AgyMcpManager(
     private val backendScope: CoroutineScope,
     private val agyHubClient: AgyHubClient,
-    private val appContext: Context
+    private val appContext: Context,
+    private val prefs: AuthPreferences
 ) {
+    // The global file is a read/modify/write document shared by all chat windows.
+    private companion object { val configLock = Mutex() }
+    private var loadedTarget: AgyAccessTarget? = null
 
-    private val _mcpServers = MutableStateFlow<List<ai.antigem.domain.model.McpServerState>>(emptyList())
-    val mcpServers: StateFlow<List<ai.antigem.domain.model.McpServerState>> = _mcpServers.asStateFlow()
+    private val _mcpServers = MutableStateFlow<List<McpServerState>>(emptyList())
+    val mcpServers: StateFlow<List<McpServerState>> = _mcpServers.asStateFlow()
 
     private val _isMcpLoading = MutableStateFlow(false)
     val isMcpLoading: StateFlow<Boolean> = _isMcpLoading.asStateFlow()
@@ -76,296 +88,180 @@ class AgyMcpManager(
     private val _installingCascadePluginId = MutableStateFlow<String?>(null)
     val installingCascadePluginId: StateFlow<String?> = _installingCascadePluginId.asStateFlow()
 
-    fun loadMcpServers() {
+    private fun updateServers(
+        refresh: Boolean = false,
+        targetServer: String? = null,
+        loadOnly: Boolean = false,
+        change: suspend (AgyAccessTarget) -> Unit = {}
+    ) {
+        val owner = if (loadOnly) null else loadedTarget
         backendScope.launch {
-            _isMcpLoading.value = true
-            _mcpErrorMessage.value = null
-            try {
-                val hubUrl = AuthPreferences.currentHubUrl
-
-                // 1. Fetch live states from AGY daemon
-                val liveResult = agyHubClient.getMcpServerStates(hubUrl)
-                var fetchError: String? = null
-                if (liveResult.isFailure) {
-                    val err = liveResult.exceptionOrNull()?.message ?: L.agent.agyMcpManager.failedToConnectToAntigravityHub
-                    Log.w("ChatViewModel", "loadMcpServers liveResult failed: $err")
-                    fetchError = err
-                }
-                val liveList = liveResult.getOrDefault(emptyList()).toMutableList()
-
-                // 2. Read persistent config from mcp_config.json to ensure any unstarted / disabled servers are also represented
-                val configRaw = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
-                if (!configRaw.isNullOrBlank()) {
-                    try {
-                        val cfgJson = org.json.JSONObject(configRaw)
-                        val serversObj = cfgJson.optJSONObject("mcpServers")
-                        if (serversObj != null) {
-                            val keys = serversObj.keys()
-                            while (keys.hasNext()) {
-                                val serverName = keys.next()
-                                val sObj = serversObj.optJSONObject(serverName) ?: continue
-                                val existing = liveList.find { it.name.equals(serverName, ignoreCase = true) }
-                                val disabled = sObj.optBoolean("disabled", false)
-
-                                val command = sObj.optString("command", "")
-                                val argsList = mutableListOf<String>()
-                                sObj.optJSONArray("args")?.let { arr ->
-                                    for (i in 0 until arr.length()) argsList.add(arr.optString(i))
-                                }
-                                val envMap = mutableMapOf<String, String>()
-                                sObj.optJSONObject("env")?.let { envObj ->
-                                    val envKeys = envObj.keys()
-                                    while (envKeys.hasNext()) {
-                                        val k = envKeys.next()
-                                        envMap[k] = envObj.optString(k, "")
-                                    }
-                                }
-                                val serverUrl = sObj.optString("serverUrl", "")
-                                val headersMap = mutableMapOf<String, String>()
-                                sObj.optJSONObject("headers")?.let { hObj ->
-                                    val hKeys = hObj.keys()
-                                    while (hKeys.hasNext()) {
-                                        val k = hKeys.next()
-                                        headersMap[k] = hObj.optString(k, "")
-                                    }
-                                }
-                                val cwd = sObj.optString("cwd", "")
-
-                                val parsedSpec = ai.antigem.domain.model.McpServerSpec(
-                                    serverName = serverName,
-                                    command = command,
-                                    args = argsList,
-                                    env = envMap,
-                                    serverUrl = serverUrl,
-                                    headers = headersMap,
-                                    disabled = disabled,
-                                    cwd = cwd
-                                )
-
-                                if (existing == null) {
-                                    liveList.add(
-                                        ai.antigem.domain.model.McpServerState(
-                                            name = serverName,
-                                            spec = parsedSpec,
-                                            status = if (disabled) "DISABLED" else "MCP_SERVER_STATUS_STOPPED",
-                                            isEnabled = !disabled
-                                        )
-                                    )
-                                } else {
-                                    // Use the saved URL and headers even while the daemon still reports its last connection.
-                                    val updatedSpec = if (McpDeviceId.isAppEndpoint(parsedSpec.serverUrl)) parsedSpec else existing.spec ?: parsedSpec
-                                    val idx = liveList.indexOf(existing)
-                                    liveList[idx] = existing.copy(
-                                        spec = updatedSpec,
-                                        isEnabled = !updatedSpec.disabled
-                                    )
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e("ChatViewModel", "Error parsing mcp_config.json: ${e.message}")
+            configLock.withLock {
+                _isMcpLoading.value = !refresh
+                _isMcpRefreshing.value = refresh
+                _refreshingMcpServer.value = targetServer
+                _mcpErrorMessage.value = null
+                if (!loadOnly) _mcpStatusMessage.value = null
+                try {
+                    val target = owner ?: AgyAccessTarget.capture(prefs)
+                    target.requireCurrent(prefs)
+                    change(target)
+                    loadServers(target)
+                    if (refresh && _mcpErrorMessage.value == null) {
+                        val rows = _mcpServers.value.filter { targetServer == null || it.name == targetServer }
+                        val problem = rows.singleOrNull()?.error
+                        if (!problem.isNullOrBlank()) _mcpErrorMessage.value = problem
+                        else _mcpStatusMessage.value = L.agent.agyMcpManager.refreshed(rows.sumOf { it.tools.size })
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _mcpStatusMessage.value = null
+                    _mcpErrorMessage.value = e.message ?: L.agent.agyMcpManager.refreshFailed
+                } finally {
+                    _isMcpLoading.value = false
+                    _isMcpRefreshing.value = false
+                    _refreshingMcpServer.value = null
                 }
-
-                if (fetchError != null) {
-                    _mcpErrorMessage.value = "Cannot reach Antigravity daemon ($hubUrl): $fetchError"
-                }
-
-                // If daemon RPC failed and no servers found, preserve existing cached servers if available
-                if (liveList.isEmpty() && fetchError != null && _mcpServers.value.isNotEmpty()) {
-                    Log.w("ChatViewModel", "Retaining ${_mcpServers.value.size} cached MCP servers due to fetch failure")
-                } else {
-                    // Stable alphabetical sorting by name (case-insensitive) to prevent jumping
-                    _mcpServers.value = liveList.sortedBy { it.name.lowercase() }
-                }
-            } catch (e: Exception) {
-                Log.e("ChatViewModel", "loadMcpServers error: ${e.message}", e)
-                _mcpErrorMessage.value = e.message
-            } finally {
-                _isMcpLoading.value = false
             }
         }
     }
 
-    fun refreshMcpServers(targetServer: String? = null) {
-        backendScope.launch {
-            _isMcpRefreshing.value = true
-            _refreshingMcpServer.value = targetServer
-            _mcpErrorMessage.value = null
-            _mcpStatusMessage.value = null
-            try {
-                val hubUrl = AuthPreferences.currentHubUrl
-                val res = agyHubClient.refreshMcpServers(hubUrl)
-                if (res.isFailure) {
-                    val err = res.exceptionOrNull()?.message ?: L.agent.agyMcpManager.refreshFailed
-                    _mcpErrorMessage.value = "Daemon refresh error ($hubUrl): $err"
+    private suspend fun readConfig(target: AgyAccessTarget): JSONObject {
+        val raw = checkNotNull(IdeApiClient.getMcpConfig(target.bridge)) { L.agent.agyMcpManager.readFailed }
+        return JSONObject(raw)
+    }
+
+    private suspend fun loadServers(target: AgyAccessTarget) {
+        val live = agyHubClient.getMcpServerStates(target.hub)
+        val servers = live.getOrDefault(emptyList()).associateBy { it.name }.toMutableMap()
+        val config = readConfig(target).optJSONObject("mcpServers")
+        target.requireCurrent(prefs)
+        if (config != null) {
+            for (name in config.keys()) {
+                val spec = config.optJSONObject(name)?.spec(name) ?: continue
+                if (spec.disabled && servers[name]?.isEnabled == true) {
+                    _mcpErrorMessage.value = L.agent.agyMcpManager.applyFailed
                 }
-                delay(600)
-                loadMcpServers()
-                if (targetServer != null) {
-                    val s = _mcpServers.value.find { it.name.equals(targetServer, ignoreCase = true) }
-                    if (s != null && !s.error.isNullOrBlank()) {
-                        _mcpErrorMessage.value = "'$targetServer': ${s.error}"
-                    } else if (s != null && s.tools.isNotEmpty()) {
-                        _mcpStatusMessage.value = "Refreshed '$targetServer': ${s.tools.size} tool(s) available"
+                servers[name] = mergedMcpServer(spec, servers[name])
+            }
+        }
+        loadedTarget = target
+        _mcpServers.value = servers.values.sortedBy { it.name.lowercase() }
+        if (live.isFailure && _mcpErrorMessage.value == null) {
+            _mcpErrorMessage.value = live.exceptionOrNull()?.message ?: L.agent.agyMcpManager.failedToConnectToAntigravityHub
+        }
+    }
+
+    fun loadMcpServers() = updateServers(loadOnly = true)
+
+    fun refreshMcpServers(targetServer: String? = null) = updateServers(refresh = true, targetServer = targetServer) { target ->
+        if (targetServer != null && _mcpServers.value.any { it.name == targetServer && !it.isEnabled }) {
+            return@updateServers
+        }
+        agyHubClient.refreshMcpServers(target.hub).getOrThrow()
+        delay(600)
+    }
+
+    private suspend fun persist(target: AgyAccessTarget, json: JSONObject) {
+        target.requireCurrent(prefs)
+        check(IdeApiClient.saveMcpConfig(json.toString(2), target.bridge)) {
+            L.agent.agyMcpManager.failedToSaveConfigurationToMcp
+        }
+        target.requireCurrent(prefs)
+    }
+
+    fun toggleMcpServer(serverName: String, enabled: Boolean) = updateServers { target ->
+        val json = readConfig(target)
+        val server = json.optJSONObject("mcpServers")?.optJSONObject(serverName)
+        target.requireCurrent(prefs)
+        if (server == null) {
+            // Plugin and workspace entries are owned by the daemon. Never create a global copy.
+            agyHubClient.toggleMcpServer(serverName, enabled, target.hub).getOrThrow()
+            return@updateServers
+        }
+        val command = server.optString("command").isNotBlank()
+        // Ask the hub to close any in-flight connection while it still knows the server name.
+        val stopFailed = !enabled && agyHubClient.toggleMcpServer(serverName, false, target.hub).isFailure
+        server.put("disabled", !enabled)
+        persist(target, json)
+        val applyFailed = when {
+            // A disabled command is absent from agy's list. Re-read the list after removing or restoring it.
+            command -> agyHubClient.refreshMcpServers(target.hub).isFailure
+            enabled -> agyHubClient.toggleMcpServer(serverName, true, target.hub).isFailure
+            else -> false
+        }
+        if (applyFailed || stopFailed) {
+            _mcpErrorMessage.value = L.agent.agyMcpManager.applyFailed
+        }
+    }
+
+    fun saveMcpServer(spec: McpServerSpec, rawJsonString: String? = null) = updateServers { target ->
+        val json = readConfig(target)
+        val serversObj = json.optJSONObject("mcpServers") ?: JSONObject().also { json.put("mcpServers", it) }
+        val serverObj = if (!rawJsonString.isNullOrBlank()) {
+            JSONObject(rawJsonString)
+        } else {
+            val existing = serversObj.optJSONObject(spec.serverName)?.takeIf {
+                McpDeviceId.isAppEndpoint(spec.serverUrl) && it.optString("serverUrl") == spec.serverUrl
+            }
+            (existing ?: JSONObject()).apply {
+                if (spec.serverUrl.isNotBlank()) {
+                    put("serverUrl", spec.serverUrl)
+                    if (spec.headers.isNotEmpty()) {
+                        val hObj = org.json.JSONObject()
+                        spec.headers.forEach { (k, v) -> hObj.put(k, v) }
+                        put("headers", hObj)
                     } else {
-                        _mcpStatusMessage.value = "Refreshed '$targetServer'"
+                        remove("headers")
                     }
                 } else {
-                    val count = _mcpServers.value.size
-                    val toolsCount = _mcpServers.value.sumOf { it.tools.size }
-                    _mcpStatusMessage.value = "Refreshed: $count server(s) configured, $toolsCount tool(s) discovered"
+                    put("command", spec.command)
+                    if (spec.args.isNotEmpty()) {
+                        val argsArr = org.json.JSONArray()
+                        spec.args.forEach { argsArr.put(it) }
+                        put("args", argsArr)
+                    }
+                    if (spec.cwd.isNotBlank()) {
+                        put("cwd", spec.cwd)
+                    }
+                    val envMap = spec.env.toMutableMap()
+                    // Ensure Termux stdio binaries (npx, python3, etc.) have proper loader and PATH on Android.
+                    // A server runs the MCP on its own Linux: those Termux paths would break it there.
+                    // the Ubuntu chroot is a plain Linux too: no Termux loader or paths there
+                    if (!AuthPreferences.currentRemoteMode && !ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
+                        val files = LocalEnvironmentManager.termuxFilesDir(appContext).path
+                        envMap.putIfAbsent("LD_PRELOAD", "$files/usr/lib/libtermux-exec.so")
+                        envMap.putIfAbsent("PATH", "$files/home/.local/bin:$files/usr/bin:/system/bin")
+                    }
+                    if (envMap.isNotEmpty()) {
+                        val envObj = org.json.JSONObject()
+                        envMap.forEach { (k, v) -> envObj.put(k, v) }
+                        put("env", envObj)
+                    }
                 }
-            } catch (e: Exception) {
-                _mcpErrorMessage.value = e.message
-            } finally {
-                _isMcpRefreshing.value = false
-                _refreshingMcpServer.value = null
+                remove("disabled")
             }
+        }
+        if (spec.disabled) serverObj.put("disabled", true)
+        serversObj.put(spec.serverName, serverObj)
+        persist(target, json)
+        if (agyHubClient.refreshMcpServers(target.hub).isFailure) {
+            _mcpErrorMessage.value = L.agent.agyMcpManager.applyFailed
+        } else {
+            _mcpStatusMessage.value = L.settings.agents.saved(spec.serverName)
         }
     }
 
-    fun toggleMcpServer(serverName: String, enabled: Boolean) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-
-            // 1. Call daemon ToggleMcpServer
-            agyHubClient.toggleMcpServer(serverName, enabled, hubUrl)
-
-            // 2. Persist disabled state in mcp_config.json
-            try {
-                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig() ?: "{}"
-                val json = if (rawConfig.trim().startsWith("{")) org.json.JSONObject(rawConfig) else org.json.JSONObject()
-                val mcpServers = json.optJSONObject("mcpServers") ?: org.json.JSONObject().also { json.put("mcpServers", it) }
-                val targetServer = mcpServers.optJSONObject(serverName)
-                if (targetServer != null) {
-                    targetServer.put("disabled", !enabled)
-                    ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))
-                }
-            } catch (e: Exception) {
-                Log.w("ChatViewModel", "Failed to update disabled flag in mcp_config.json: ${e.message}")
-            }
-
-            // 3. Update local state with stable sort
-            _mcpServers.value = _mcpServers.value.map {
-                if (it.name.equals(serverName, ignoreCase = true)) {
-                    val updatedSpec = it.spec?.copy(disabled = !enabled)
-                    it.copy(
-                        spec = updatedSpec,
-                        isEnabled = enabled,
-                        status = if (!enabled) "DISABLED" else it.status
-                    )
-                } else it
-            }.sortedBy { it.name.lowercase() }
-            _mcpStatusMessage.value = if (enabled) "Enabled '$serverName'" else "Disabled '$serverName'"
+    fun deleteMcpServer(serverName: String) = updateServers { target ->
+        val json = readConfig(target)
+        val servers = json.optJSONObject("mcpServers")
+        if (servers != null && servers.has(serverName)) {
+            servers.remove(serverName)
+            persist(target, json)
         }
-    }
-
-    fun saveMcpServer(spec: ai.antigem.domain.model.McpServerSpec, rawJsonString: String? = null) {
-        backendScope.launch {
-            _isMcpLoading.value = true
-            _mcpErrorMessage.value = null
-            _mcpStatusMessage.value = null
-            try {
-                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig() ?: "{}"
-                val json = if (rawConfig.trim().startsWith("{")) org.json.JSONObject(rawConfig) else org.json.JSONObject()
-                val serversObj = json.optJSONObject("mcpServers") ?: org.json.JSONObject().also { json.put("mcpServers", it) }
-
-                val serverObj: org.json.JSONObject = if (!rawJsonString.isNullOrBlank()) {
-                    org.json.JSONObject(rawJsonString)
-                } else {
-                    val existing = serversObj.optJSONObject(spec.serverName)?.takeIf {
-                        McpDeviceId.isAppEndpoint(spec.serverUrl) && it.optString("serverUrl") == spec.serverUrl
-                    }
-                    (existing ?: org.json.JSONObject()).apply {
-                        if (spec.serverUrl.isNotBlank()) {
-                            put("serverUrl", spec.serverUrl)
-                            if (spec.headers.isNotEmpty()) {
-                                val hObj = org.json.JSONObject()
-                                spec.headers.forEach { (k, v) -> hObj.put(k, v) }
-                                put("headers", hObj)
-                            } else {
-                                remove("headers")
-                            }
-                        } else {
-                            put("command", spec.command)
-                            if (spec.args.isNotEmpty()) {
-                                val argsArr = org.json.JSONArray()
-                                spec.args.forEach { argsArr.put(it) }
-                                put("args", argsArr)
-                            }
-                            if (spec.cwd.isNotBlank()) {
-                                put("cwd", spec.cwd)
-                            }
-                            val envMap = spec.env.toMutableMap()
-                            // Ensure Termux stdio binaries (npx, python3, etc.) have proper loader and PATH on Android.
-                            // A server runs the MCP on its own Linux: those Termux paths would break it there.
-                            // the Ubuntu chroot is a plain Linux too: no Termux loader or paths there
-                            if (!AuthPreferences.currentRemoteMode && !ai.antigem.data.local.chroot.ChrootManager.isActiveNow()) {
-                                val files = LocalEnvironmentManager.termuxFilesDir(appContext).path
-                                envMap.putIfAbsent("LD_PRELOAD", "$files/usr/lib/libtermux-exec.so")
-                                envMap.putIfAbsent("PATH", "$files/home/.local/bin:$files/usr/bin:/system/bin")
-                            }
-                            if (envMap.isNotEmpty()) {
-                                val envObj = org.json.JSONObject()
-                                envMap.forEach { (k, v) -> envObj.put(k, v) }
-                                put("env", envObj)
-                            }
-                        }
-                        if (spec.disabled) {
-                            put("disabled", true)
-                        } else {
-                            remove("disabled")
-                        }
-                    }
-                }
-                serversObj.put(spec.serverName, serverObj)
-
-                val success = ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))
-                if (!success) {
-                    _mcpErrorMessage.value = L.agent.agyMcpManager.failedToSaveConfigurationToMcp
-                } else {
-                    val hubUrl = AuthPreferences.currentHubUrl
-                    agyHubClient.refreshMcpServers(hubUrl)
-                    loadMcpServers()
-                    _mcpStatusMessage.value = L.agent.agyMcpManager.savedServernameTapRefreshOnThe(spec.serverName)
-                }
-            } catch (e: Exception) {
-                Log.e("ChatViewModel", "saveMcpServer error: ${e.message}", e)
-                _mcpErrorMessage.value = e.message
-            } finally {
-                _isMcpLoading.value = false
-            }
-        }
-    }
-
-    fun deleteMcpServer(serverName: String) {
-        backendScope.launch {
-            _isMcpLoading.value = true
-            _mcpErrorMessage.value = null
-            _mcpStatusMessage.value = null
-            try {
-                // Instantly remove from local list for snappy UI
-                _mcpServers.value = _mcpServers.value.filterNot { it.name.equals(serverName, ignoreCase = true) }
-
-                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig() ?: "{}"
-                val json = if (rawConfig.trim().startsWith("{")) org.json.JSONObject(rawConfig) else org.json.JSONObject()
-                val serversObj = json.optJSONObject("mcpServers")
-                if (serversObj != null && serversObj.has(serverName)) {
-                    serversObj.remove(serverName)
-                    ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))
-                }
-
-                val hubUrl = AuthPreferences.currentHubUrl
-                agyHubClient.refreshMcpServers(hubUrl)
-                loadMcpServers()
-                _mcpStatusMessage.value = "Removed '$serverName'."
-            } catch (e: Exception) {
-                Log.e("ChatViewModel", "deleteMcpServer error: ${e.message}", e)
-                _mcpErrorMessage.value = e.message
-            } finally {
-                _isMcpLoading.value = false
-            }
+        if (agyHubClient.refreshMcpServers(target.hub).isFailure) {
+            _mcpErrorMessage.value = L.agent.agyMcpManager.applyFailed
         }
     }
 
@@ -393,7 +289,7 @@ class AgyMcpManager(
             _mcpErrorMessage.value = null
             _mcpStatusMessage.value = null
             try {
-                val res = agyHubClient.installCascadePlugin(plugin, appContext)
+                val res = configLock.withLock { agyHubClient.installCascadePlugin(plugin, appContext) }
                 if (res.isSuccess) {
                     _mcpStatusMessage.value = L.agent.agyMcpManager.installedAndActivatedTitleMcpServer(plugin.title)
                     delay(500)

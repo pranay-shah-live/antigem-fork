@@ -492,6 +492,11 @@ fun ChatInputBar(
             },
             onError = error@{ err ->
                 if (session != speechSession) return@error
+                // Invalidate callbacks before releasing the mic. Keep the text already dictated.
+                speechSession++
+                sm.cancelTranscriptionSession()
+                originalDraft = null
+                waveformAmplitudes.clear()
                 Toast.makeText(context, L.components.chatInputBar.dictationErr(err), Toast.LENGTH_SHORT).show()
                 isLiveDictating = false
                 isDictationPaused = false

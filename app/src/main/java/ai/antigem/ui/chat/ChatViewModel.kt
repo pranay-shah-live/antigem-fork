@@ -83,7 +83,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // long tool outputs as previews (read whole when a card is opened), as for the other agents below
         toolPreviews = true
     )
-    private val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(viewModelScope, agyBackend.agyHubClient, application)
+    private val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(viewModelScope, agyBackend.agyHubClient, application, authPrefs)
     private val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyBackend.agyHubClient, store, mcpManager)
     internal val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(viewModelScope, agyBackend.agyHubClient, authPrefs, store)
     private val agyHubClient get() = agyBackend.agyHubClient
@@ -110,7 +110,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val codexPrefs = ai.antigem.data.agent.codex.CodexPreferences(application)
     val codexBackend = ai.antigem.data.agent.codex.androidCodexBackend(application, viewModelScope, store, codexPrefs, toolPreviews = true)
     /** Dictation for Codex chats: the phone's own speech recognizer, in the device's language (Codex has none of its own). */
-    val codexVoice = ai.antigem.data.jarvis.AndroidSpeechTranscriber(application) { java.util.Locale.getDefault().toLanguageTag() }
+    val codexVoice = ai.antigem.data.jarvis.AndroidSpeechTranscriber(application)
 
     /** Local: on-device models run by the app (LiteRT-LM), plain chat without tools or app context. */
     val localBackend = ai.antigem.data.agent.local.LocalChatBackend(application, viewModelScope, store)

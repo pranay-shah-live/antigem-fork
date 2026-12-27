@@ -9,6 +9,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -18,6 +21,9 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.ui.components.LocalTerminalContent
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.SelectTextSheet
+import ai.antigem.ui.components.readableTranscript
 import ai.antigem.i18n.L
 
 // The terminal emulator can own only one view at a time, including across Settings windows.
@@ -96,11 +102,22 @@ internal fun SetupPtyDialog(
                 var compact by remember(session) { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!compact) {
-                        Text(status, Modifier.weight(1f), fontSize = 13.sp, lineHeight = 18.sp,
+                        Text(status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                            fontSize = 13.sp, lineHeight = 18.sp,
                             color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(onClick = { compact = !compact }) { Text(if (compact) L.common.show else L.common.hide) }
+                }
+            }
+            if (LocalTalkBackOn.current) {
+                var transcript by remember(session) { mutableStateOf<String?>(null) }
+                TextButton(
+                    onClick = { transcript = session.terminalSession.readableTranscript() },
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) { Text(L.components.a11y.readTerminalOutput) }
+                transcript?.let {
+                    SelectTextSheet(it, onDismiss = { transcript = null }, title = L.components.a11y.terminalOutput, plainText = true)
                 }
             }
             if (showProgress) LinearProgressIndicator(Modifier.fillMaxWidth())

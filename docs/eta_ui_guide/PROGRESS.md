@@ -35,6 +35,18 @@
 
 [Alpha onboarding](#2026-12-16--alpha-onboarding) and the [first-launch warning](#2026-12-17--alpha-onboarding--first-launch-warning) are separate changes. Source changes only, awaiting authorized verification.
 
+## 2026-12-27 · 8.5 and 8.7 · Termux package mirrors
+
+- Compared the search, group filter and lazy rows in Mangi-11/Eta `0fbbd4b`, `ui/components/AgentModelPicker.kt`. AntiGem uses an anchored region menu beside search, radio rows and an explicit action in a shared sheet. The optional speed test uses only the current list. Availability, sampled speed and the selected source are distinct.
+- **Choose your tools** and the retry screen stage the choice. **Settings → Terminal** groups **Change package mirror** with **Update Linux system**. The local bridge reads the installed catalog and lets Termux refresh its sources. The normal setup path remains unchanged without a selection.
+- Pending compilation, automated tests and device review. Check narrow and large text, RTL, TalkBack, metered consent, cancellation, retry with tools preserved, refresh failure, and local versus remote or chroot visibility.
+
+## 2026-12-27 · Android voice, accessibility and Settings fixes
+
+- Compared Mangi-11/Eta `0fbbd4b`, `ui/components/chat/AgentChatInputBar.kt` for dictation cancellation. AntiGem keeps its live draft on recognizer failure and releases the microphone. Explicit cancellation still restores the previous draft. Composer layout and motion are unchanged.
+- The foreground update dialog exposes the existing terminal transcript and status to TalkBack. Jarvis uses its current headset switch for double-tap wake. Virtual screen reports shared sleep when the trusted request fails. Opening Antigravity MCP settings reads state without requesting a reconnect.
+- Compilation, automated tests and phone review remain pending. Cover microphone errors and pause/resume, Bluetooth media buttons, TalkBack after minimizing and restoring an update, display sleep, and disabling a command during MCP sign-in.
+
 ## 2026-12-25 · Android menu expansion and refresh feedback
 
 - Compared the pinned Eta `AgentModelPicker.kt` popup. AntiGem keeps its search field, compact toolbar, TalkBack target and agent accent. All six agent model pickers share the same minimum refresh feedback. Codex tracks the list and plan limits together, and Local now observes its model loading state. Project, folder, Claude context and cloud controls also acknowledge refresh taps. Phone review pending with fast responses, slow limits and the keyboard open.

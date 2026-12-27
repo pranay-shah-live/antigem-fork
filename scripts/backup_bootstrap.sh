@@ -133,6 +133,7 @@ if [ "$INCLUDE_SECRETS" != 1 ]; then
         "home/.claude.json"
         "home/.gemini/config/mcp_config.json"
         "home/.gemini/antigravity/mcp_config.json"
+        "*/.gemini/*/antigem_disabled_mcp.json"
         "home/.codex/config.toml"
         # bridge logs print the bridge token and the secret header
         "home/logs/agy-ide-bridge_*.log"

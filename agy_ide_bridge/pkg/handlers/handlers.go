@@ -2172,25 +2172,13 @@ func (h *Handler) McpConfigHandler(w http.ResponseWriter, r *http.Request) {
 
 	ensureLocalToolsScript(h.Cfg.HomeDir)
 
-	primaryConfigPath := filepath.Join(h.Cfg.HomeDir, ".gemini", "config", "mcp_config.json")
-	legacyConfigPath := filepath.Join(h.Cfg.HomeDir, ".gemini", "antigravity", "mcp_config.json")
-
 	if r.Method == "GET" {
-		content, err := os.ReadFile(primaryConfigPath)
-		chosenPath := primaryConfigPath
-		if err != nil || len(strings.TrimSpace(string(content))) == 0 {
-			legacyContent, err2 := os.ReadFile(legacyConfigPath)
-			if err2 == nil && len(strings.TrimSpace(string(legacyContent))) > 0 {
-				content = legacyContent
-				chosenPath = legacyConfigPath
-			} else if err != nil {
-				content = []byte("{\n  \"mcpServers\": {}\n}")
-			}
+		content, path, err := config.ReadMCP(h.Cfg.HomeDir)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
 		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"path":    chosenPath,
-			"content": string(content),
-		})
+		writeJSON(w, http.StatusOK, map[string]string{"path": path, "content": string(content)})
 		return
 	}
 
@@ -2202,27 +2190,12 @@ func (h *Handler) McpConfigHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
 			return
 		}
-		saveContent := injectTermuxEnvIfNeeded(req.Content)
-
-		// Write to both primary (~/.gemini/config/mcp_config.json) and legacy (~/.gemini/antigravity/mcp_config.json).
-		// 0600: the entries carry secret headers (X-Device-Id = the phone tools key). WriteFile keeps the mode of a
-		// file that already exists, so chmod after.
-		_ = os.MkdirAll(filepath.Dir(primaryConfigPath), 0755)
-		errPrimary := os.WriteFile(primaryConfigPath, []byte(saveContent), 0600)
-		_ = os.Chmod(primaryConfigPath, 0600)
-
-		_ = os.MkdirAll(filepath.Dir(legacyConfigPath), 0755)
-		errLegacy := os.WriteFile(legacyConfigPath, []byte(saveContent), 0600)
-		_ = os.Chmod(legacyConfigPath, 0600)
-
-		if errPrimary != nil && errLegacy != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": errPrimary.Error()})
+		path, err := config.SaveMCP(h.Cfg.HomeDir, []byte(injectTermuxEnvIfNeeded(req.Content)))
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"success": true,
-			"path":    primaryConfigPath,
-		})
+		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true, "path": path})
 		return
 	}
 
@@ -2252,7 +2225,7 @@ func injectTermuxEnvIfNeeded(rawContent string) string {
 	}
 	for _, sVal := range servers {
 		sMap, ok := sVal.(map[string]interface{})
-		if !ok {
+		if !ok || sMap["disabled"] == true {
 			continue
 		}
 		if _, hasCmd := sMap["command"]; hasCmd {

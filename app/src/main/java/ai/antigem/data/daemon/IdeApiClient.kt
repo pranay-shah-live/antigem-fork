@@ -656,58 +656,40 @@ object IdeApiClient {
         return "~/.gemini/config/mcp_config.json"
     }
 
-    suspend fun getMcpConfig(): String? = withContext(Dispatchers.IO) {
+    // The bridge merges disabled commands for editing. Never follow a failed write with a raw file
+    // save: that would put those commands straight back in the daemon's launch list.
+    suspend fun getMcpConfig(bridgeUrl: String = baseUrl.trimEnd('/')): String? = withContext(Dispatchers.IO) {
+        if (bridgeUrl != baseUrl.trimEnd('/')) return@withContext null
         try {
-            val req = Request.Builder().url("$baseUrl/api/mcp/config").get().build()
+            val req = Request.Builder().url("$bridgeUrl/api/mcp/config").get().build()
             client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string() ?: return@use null
-                    if (body.trim().startsWith("{")) {
-                        val obj = JSONObject(body)
-                        if (obj.has("content")) return@withContext obj.getString("content")
-                        return@withContext body
-                    }
-                    return@withContext body
-                }
+                if (!resp.isSuccessful) return@withContext null
+                val body = resp.body?.string() ?: return@withContext null
+                val obj = JSONObject(body)
+                if (obj.has("content")) obj.getString("content") else body
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "getMcpConfig via /api/mcp/config failed: ${e.message}")
+            Log.w(TAG, "MCP configuration read failed: ${e.javaClass.simpleName}")
+            null
         }
-        // Fallback to relative file read via IDE daemon
-        try {
-            val content = readFile("~/.gemini/config/mcp_config.json")
-            if (!content.isNullOrBlank()) return@withContext content
-            val legacyContent = readFile("~/.gemini/antigravity/mcp_config.json")
-            if (!legacyContent.isNullOrBlank()) return@withContext legacyContent
-        } catch (e: Exception) {
-            Log.w(TAG, "getMcpConfig file fallback failed: ${e.message}")
-        }
-        null
     }
 
-    suspend fun saveMcpConfig(content: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun saveMcpConfig(content: String, bridgeUrl: String = baseUrl.trimEnd('/')): Boolean = withContext(Dispatchers.IO) {
+        if (bridgeUrl != baseUrl.trimEnd('/')) return@withContext false
         try {
-            val payload = JSONObject().apply {
-                put("content", content)
-            }.toString()
+            val payload = JSONObject().put("content", content).toString()
             val req = Request.Builder()
-                .url("$baseUrl/api/mcp/config")
+                .url("$bridgeUrl/api/mcp/config")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) return@withContext true
-            }
+            client.newCall(req).execute().use { it.isSuccessful }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "saveMcpConfig via /api/mcp/config failed: ${e.message}")
+            Log.w(TAG, "MCP configuration save failed: ${e.javaClass.simpleName}")
+            false
         }
-        // Fallback to relative file save via IDE daemon
-        try {
-            val savedPrimary = saveFile("~/.gemini/config/mcp_config.json", content)
-            val savedLegacy = saveFile("~/.gemini/antigravity/mcp_config.json", content)
-            return@withContext savedPrimary || savedLegacy
-        } catch (e: Exception) {
-            Log.w(TAG, "saveMcpConfig file fallback failed: ${e.message}")
-        }
-        false
     }
 }

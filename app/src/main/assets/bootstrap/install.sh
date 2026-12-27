@@ -40,8 +40,13 @@ report UPGRADE
 if [ "$repair" = yes ]; then
     run dpkg --force-confdef --force-confold --configure -a
 fi
-# pkg upgrade refreshes the mirror's package lists before apt full-upgrade.
-run pkg upgrade "${options[@]}"
+# With an explicit choice the mirror helper has already refreshed apt's lists.
+if [ -f "$setup/mirror" ]; then
+    "$(<"$setup/bridge")" termux-mirrors apply "$(<"$setup/mirror")" --terminal || finish "mirror-$?"
+    run apt full-upgrade "${options[@]}"
+else
+    run pkg upgrade "${options[@]}"
+fi
 report INSTALL
 run pkg install "${options[@]}" "$@"
 

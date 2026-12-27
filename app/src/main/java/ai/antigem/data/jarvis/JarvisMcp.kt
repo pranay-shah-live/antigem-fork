@@ -1715,7 +1715,7 @@ object JarvisMcp {
                 set = { v -> when (v.trim().lowercase()) { "button", "push" -> { P.hotword.set("push"); null }; "wake_phrase", "phrase", "wake" -> { P.hotword.set("phrase"); null }; else -> "Use button or wake_phrase." } }),
             textS("jarvis_wake_phrase", "Wake phrase(s), comma separated", true, { P.wakePhrase.value }, { P.wakePhrase.set(it.lowercase()) }),
             choice("jarvis_wake_match", "Whole phrase, or the name alone wakes Jarvis", true, listOf("phrase", "name"), { P.wakeMatch.value }, { P.wakeMatch.set(it) }),
-            bool("jarvis_headset_button", "Headset button talks and stops (hands-free)", true, { P.headsetButton.value }, { P.headsetButton.set(it) }),
+            bool("jarvis_headset_button", "Hands-free headset button: press to talk or send, double-tap to wake or stop", true, { P.headsetButton.value }, { P.headsetButton.set(it) }),
             // Jarvis may turn hands-free off, never on: only the user decides that the microphone listens with the screen off
             Setting("jarvis_hands_free", "Hands-free mode (mic service, works with the screen off). Jarvis can only turn it off; the user turns it on in Settings → Jarvis.",
                 "true|false", true, get = { P.handsFree.value },

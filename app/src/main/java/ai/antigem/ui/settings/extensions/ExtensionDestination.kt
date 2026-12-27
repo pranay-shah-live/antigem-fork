@@ -31,6 +31,7 @@ private fun AntigravityServers(vm: ChatViewModel, nav: SettingsNavigation) {
         errorMessage = vm.mcpErrorMessage.collectAsState().value,
         statusMessage = vm.mcpStatusMessage.collectAsState().value,
         onClearStatus = { vm.clearMcpStatus() },
+        onLoad = { vm.loadMcpServers() },
         onRefreshAll = { vm.refreshMcpServers() },
         onRefreshServer = { vm.refreshMcpServers(it) },
         onToggleServer = { name, enabled -> vm.toggleMcpServer(name, enabled) },

@@ -171,7 +171,7 @@ object LocalServerManager {
     private val bridgeUnpackLock = Any()
 
     @Volatile private var linkWindow: Job? = null
-    private var cachedLinkBridge: File? = null
+    private var cachedBundledBridge: File? = null
 
     // Explicit UI lease only. Never run the Termux installer, shell, Downloads copy or chroot here.
     internal suspend fun <T> withDeviceLink(
@@ -188,8 +188,7 @@ object LocalServerManager {
                 ) throw LinkFailure(LinkFault.BUSY)
                 val state = File(app.noBackupFilesDir, "device-link")
                 // Same compressed bridge as the normal launcher. Avoid a writable shell prefix.
-                val binary = cachedLinkBridge?.takeIf { it.isFile && it.canExecute() }
-                    ?: extractLinkBridge(app, window).also { cachedLinkBridge = it }
+                val binary = bundledBridge(app, window)
                 window.ensureActive()
                 LinkLaunch(binary, state, port, bind).start(binding)
             }, use)
@@ -198,7 +197,13 @@ object LocalServerManager {
         }
     }
 
-    private fun extractLinkBridge(app: Context, window: Job): File {
+    /** One bundled copy for direct commands, even before the normal Termux server can start. */
+    internal fun bundledBridge(app: Context, window: Job) = synchronized(bridgeUnpackLock) {
+        cachedBundledBridge?.takeIf { it.isFile && it.canExecute() }
+            ?: extractBundledBridge(app, window).also { cachedBundledBridge = it }
+    }
+
+    private fun extractBundledBridge(app: Context, window: Job): File {
         val dir = File(app.codeCacheDir, "device-link")
         if (!dir.isDirectory && !dir.mkdirs()) throw LinkFailure(LinkFault.UNAVAILABLE)
         val binary = File(dir, "agy_ide_bridge")

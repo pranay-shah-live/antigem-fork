@@ -132,9 +132,11 @@ fun rememberSheetStateFullUnderTalkBack(): SheetState {
 fun HideFromTalkBackWhile(view: android.view.View?, hidden: Boolean) {
     val hide = hidden || LocalCoveredForTalkBack.current
     DisposableEffect(view, hide) {
-        view?.importantForAccessibility =
-            if (hide) android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            else android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        view?.importantForAccessibility = when {
+            hide -> android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            view is com.termux.view.TerminalView -> android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            else -> android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
         onDispose { }
     }
 }
@@ -145,11 +147,16 @@ fun HideFromTalkBackWhile(view: android.view.View?, hidden: Boolean) {
  * to show as selectable text. An accessibility action only: nothing changes on screen or for touch.
  */
 fun com.termux.view.TerminalView.addReadOutputA11yAction(onRead: (String) -> Unit) {
+    // The native view supplies the visible rows on screen updates. A restored session may already be idle.
+    if (contentDescription.isNullOrBlank()) contentDescription = L.components.a11y.terminalOutput
     androidx.core.view.ViewCompat.addAccessibilityAction(this, L.components.a11y.readTerminalOutput) { view, _ ->
-        val text = (view as com.termux.view.TerminalView).currentSession?.emulator?.screen
-            ?.getTranscriptTextWithFullLinesJoined()?.trimEnd() ?: ""
-        val lines = text.lines()
-        onRead(if (lines.size > 2000) lines.takeLast(2000).joinToString("\n") else text)
+        onRead((view as com.termux.view.TerminalView).currentSession.readableTranscript())
         true
     }
+}
+
+internal fun com.termux.terminal.TerminalSession?.readableTranscript(): String {
+    val text = this?.emulator?.screen?.getTranscriptTextWithFullLinesJoined()?.trimEnd().orEmpty()
+    val lines = text.lines()
+    return if (lines.size > 2000) lines.takeLast(2000).joinToString("\n") else text
 }
