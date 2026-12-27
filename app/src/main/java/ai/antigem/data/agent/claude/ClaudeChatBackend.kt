@@ -178,9 +178,20 @@ class ClaudeChatBackend(
 
     private val _contextUsage = MutableStateFlow<ClaudeContextUsage?>(null)
     val contextUsage: StateFlow<ClaudeContextUsage?> = _contextUsage.asStateFlow()
+    private val usageRevision = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var previousModelReading: ClaudeTranscript.CacheInfo? = null
+
+    private fun clearUsage() {
+        usageRevision.incrementAndGet()
+        previousModelReading = _cacheInfo.value ?: previousModelReading
+        _contextUsage.value = null
+        _cacheInfo.value = null
+    }
 
     private val _rateLimits = MutableStateFlow<Map<String, ClaudeUnifiedWindow>>(emptyMap())
     val rateLimits: StateFlow<Map<String, ClaudeUnifiedWindow>> = _rateLimits.asStateFlow()
+    /** Windows a fresh usage fetch replaced: the stream does not republish them until new ones arrive. */
+    @Volatile private var supersededLimits: Map<String, ClaudeUnifiedWindow>? = null
     /**
      * One source for the usage pill, like Codex and Antigravity: a fresh plan-usage fetch replaces it with the fetched
      * numbers, and the next rate-limit event from a reply replaces them again.
@@ -197,7 +208,7 @@ class ClaudeChatBackend(
             window(rl.five_hour)?.let { put("five_hour", it) }
             window(rl.seven_day)?.let { put("seven_day", it) }
         }
-        if (map.isNotEmpty()) _rateLimits.value = map
+        if (map.isNotEmpty()) { supersededLimits = transcript.rateLimits; _rateLimits.value = map }
     }
 
     private val _sessionCost = MutableStateFlow(0.0)
@@ -230,6 +241,7 @@ class ClaudeChatBackend(
     private var readingPage = false
     private var processLive = false
     private val outbox = ArrayDeque<String>()
+    private var unsentComposer: Pair<String, String>? = null
     private val replies = HashMap<String, CompletableDeferred<ClaudeControlResponseInner>>()
     // the permission mode was changed in this chat; untouched it is left to the user's settings.json default
     @Volatile private var modeTouched = false
@@ -297,8 +309,6 @@ class ClaudeChatBackend(
         )
         showConversation(conv, loading = false)
         applyChatDefaults()
-        _cacheInfo.value = null
-        _contextUsage.value = null
         backendScope.launch(worker) {
             detachLocked()
             transcript.reset(id)
@@ -356,7 +366,8 @@ class ClaudeChatBackend(
         _isStreaming.value = true
         _needsLogin.value = false
 
-        val uuid = UUID.randomUUID().toString()
+        val start = store.sending
+        val uuid = start?.id ?: UUID.randomUUID().toString()
         backendScope.launch(worker) {
             if (delivery?.immediate == true && (attachedId != conv.id ||
                     store.currentConversation.value?.id != conv.id || delivery.result.isCompleted)) {
@@ -394,8 +405,12 @@ class ClaudeChatBackend(
                     delivery.rejected()
                     return@launch
                 }
-                // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
-                // boundary, or as the next turn. Its replay adds it to the chat once it is delivered ("started").
+                if (start != null && !start.beginWrite()) {
+                    store.onSendCancelled(uuid)
+                    return@launch
+                }
+                if (start != null) store.onSendQueued(uuid)
+                // The CLI queues this until a tool boundary or the next turn, then replays it.
                 synchronized(queuedByChat) {
                     queuedByChat.getOrPut(conv.id) { LinkedHashMap() }[uuid] = ai.antigem.domain.model.QueuedMessage(
                         id = uuid,
@@ -414,7 +429,7 @@ class ClaudeChatBackend(
                 return@launch
             }
             if (delivery != null) pendingDelivery = uuid to delivery
-            transcript.addLocalUserMessage(uuid, displayText, atts)
+            if (start == null) transcript.addLocalUserMessage(uuid, displayText, atts)
             if (!processLive) {
                 awaitingProcess = true
                 startupNoticeJob?.cancel()
@@ -423,7 +438,7 @@ class ClaudeChatBackend(
                     if (awaitingProcess) _startupStatus.value = L.agent.claudeChatBackend.startingClaudeCode
                 }
             }
-            emitNow()
+            if (start == null) emitNow()
             // project checkpoint (when on): the files right before Claude gets the message. The worker waits for it
             // (Claude is not replying in this chat now) so nothing, such as a chat switch, runs between it and the send.
             if (ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(conv.workspaceUri)) {
@@ -432,8 +447,21 @@ class ClaudeChatBackend(
                 }
             }
             val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
+            if (start != null) {
+                if (!start.beginWrite()) {
+                    awaitingProcess = false
+                    startupNoticeJob?.cancel()
+                    _startupStatus.value = null
+                    emitNow()
+                    store.onSendCancelled(uuid)
+                    return@launch
+                }
+                transcript.addLocalUserMessage(uuid, displayText, atts)
+                emitNow()
+            }
             ensureConnected(conv.id)
             send(frame)
+            if (start != null && outbox.lastOrNull() === frame) unsentComposer = uuid to frame
         }
     }
 
@@ -494,7 +522,19 @@ class ClaudeChatBackend(
     }
 
     override fun stopStreaming() {
+        val chat = store.currentConversation.value?.takeIf { it.agent == kind }?.id ?: return
         backendScope.launch(worker) {
+            if (attachedId != chat) return@launch
+            val unsent = unsentComposer
+            if (unsent != null && outbox.remove(unsent.second)) {
+                unsentComposer = null
+                transcript.dropUnsent(unsent.first)
+                awaitingProcess = false
+                clearStartupNotice()
+                emitNow()
+                store.onSendCancelled(unsent.first)
+                return@launch
+            }
             if (socket == null) {
                 transcript.endTurn()
                 emitNow()
@@ -861,6 +901,7 @@ class ClaudeChatBackend(
     }
 
     private fun setSelectedModel(modelId: String) {
+        if (modelId != _selectedModelId.value) clearUsage()
         _selectedModelId.value = modelId
         val conv = store.currentConversation.value
         if (conv != null && conv.agent == AgentKind.CLAUDE) store.currentConversation.value = conv.copy(modelId = modelId)
@@ -1177,11 +1218,19 @@ class ClaudeChatBackend(
     }
 
     fun refreshContextUsage() {
+        val chat = store.currentConversation.value?.takeIf { it.agent == kind }?.id ?: return
+        val model = _selectedModelId.value
+        val revision = usageRevision.incrementAndGet()
         backendScope.launch(worker) {
-            if (!processLive || socket == null) return@launch
+            if (!processLive || attachedId != chat || revision != usageRevision.get()) return@launch
+            val connection = socket ?: return@launch
+            val generation = loadGeneration
             request(ClaudeControlRequestBody(subtype = "get_context_usage"))?.response?.let {
+                if (revision != usageRevision.get() || model != _selectedModelId.value ||
+                    connection !== socket || generation != loadGeneration || attachedId != chat ||
+                    store.currentConversation.value?.id != chat) return@launch
                 _contextUsage.value = runCatching { ClaudeJson.decodeFromJsonElement<ClaudeContextUsage>(it) }.getOrNull()
-                    ?.withRealWindow(contextLengthOf(_selectedModelId.value))
+                    ?.withRealWindow(contextLengthOf(model))
             }
         }
     }
@@ -1525,6 +1574,7 @@ class ClaudeChatBackend(
     // ------------------------------------------------------------------ socket
 
     private fun showConversation(conv: Conversation, loading: Boolean) {
+        clearUsage()
         // the chat being left keeps its controls for when it is opened again (its process may still run with them)
         store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE && it.id != conv.id }?.let { prev ->
             synchronized(chatControls) { chatControls[prev.id] = ChatControls(_selectedModelId.value, _effort.value, _thinkingEnabled.value) }
@@ -1737,7 +1787,10 @@ class ClaudeChatBackend(
         // Teams setup must reach the bridge before a prompt starts the process.
         (teamSetup ?: ai.antigem.data.agent.AgentTeamLinks.claude?.invoke(id))
             ?.let { opened.send(ClaudeJson.encodeToString(BridgeConfigFrame(crew = it))) }
-        while (outbox.isNotEmpty() && opened.send(outbox.first())) outbox.removeFirst()
+        while (outbox.isNotEmpty() && opened.send(outbox.first())) {
+            val sent = outbox.removeFirst()
+            if (sent === unsentComposer?.second) unsentComposer = null
+        }
     }
 
     private fun connect(id: String, since: Long) {
@@ -1826,7 +1879,7 @@ class ClaudeChatBackend(
                 val data = frame.data
                 val isReply = data?.get("type")?.jsonPrimitive?.contentOrNull == "control_response"
                 if (isReply) deliverReply(data!!)
-                val type = if (data != null && !isReply) transcript.applyLive(data) else ""
+                val type = if (data != null && !isReply) transcript.applyLive(data, replay = replayUntilSeq != null) else ""
                 // a queued message was delivered (its replay, or command_lifecycle started / completed / cancelled)
                 when (type) {
                     "command_lifecycle" -> {
@@ -1905,6 +1958,7 @@ class ClaudeChatBackend(
                             } else endCompactingNotice()
                         }
                         "compact_boundary" -> {
+                            clearUsage()
                             endCompactingNotice()
                             // the chat's first message (with the app's global context) was summarized away: resend it next time
                             ai.antigem.data.context.GlobalContext.forget(attachedId ?: store.currentConversation.value?.id)
@@ -1928,7 +1982,10 @@ class ClaudeChatBackend(
                         if (!st.live && transcript.isTurnActive && !awaitingProcess) transcript.endTurn()
                         if (replayUntilSeq != null && st.next_seq - 1 <= lastSeq) finishReplay()
                         // a running process may use other settings than this app last showed for the chat
-                        if (st.live) backendScope.launch(worker) { syncApplied() }
+                        if (st.live) backendScope.launch(worker) {
+                            syncApplied()
+                            if (attachedId == store.currentConversation.value?.id) refreshContextUsage()
+                        }
                     }
                     "spawned" -> {
                         // only when the start-up notice is already shown (a slow start)
@@ -2053,6 +2110,8 @@ class ClaudeChatBackend(
         processId = null
         emitJob?.cancel()
         emitJob = null
+        unsentComposer?.let { store.onSendCancelled(it.first) }
+        unsentComposer = null
         outbox.clear()
         failReplies(L.agent.claudeChatBackend.chatClosed)
         attachedId = null
@@ -2094,8 +2153,13 @@ class ClaudeChatBackend(
             processLive && socket != null && !transcript.hasPending()
         }?.let { QueueTurn(id, it) }
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
-        _cacheInfo.value = transcript.cacheInfo
-        if (transcript.rateLimits.isNotEmpty()) _rateLimits.value = transcript.rateLimits
+        // Switching models does not replace this transcript. Do not republish the previous
+        // model's cache on every stream delta or permission notification.
+        val reading = transcript.cacheInfo?.takeUnless { it === previousModelReading }
+        if (reading?.compacted == true && _cacheInfo.value?.compacted != true) clearUsage()
+        _cacheInfo.value = reading
+        // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden
+        if (transcript.rateLimits.isNotEmpty() && transcript.rateLimits !== supersededLimits) _rateLimits.value = transcript.rateLimits
         if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
         _needsLogin.value = transcript.needsLogin
         transcript.sessionModel?.let { _activeModel.value = it }

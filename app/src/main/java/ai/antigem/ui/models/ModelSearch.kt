@@ -66,7 +66,7 @@ internal fun ModelSearch(
                 Box(Modifier.weight(1f)) {
                     if (state.text.isEmpty()) Text(hint, fontSize = 13.sp, color = scheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    field()
+                    ai.antigem.ui.components.FieldViewport(field)
                 }
                 if (state.text.isNotEmpty()) {
                     IconButton(onClick = { state.clearText() }, modifier = Modifier.size(40.dp)) {

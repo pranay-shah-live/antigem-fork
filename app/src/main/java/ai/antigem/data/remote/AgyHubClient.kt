@@ -305,7 +305,10 @@ class AgyHubClient {
         val nonWorkspaceFileAccessPolicy: String = "AGENT_SETTING_POLICY_ASK",
         val artifactReviewMode: String = "ARTIFACT_REVIEW_MODE_ALWAYS",
         val enableTerminalSandbox: Boolean = false,
-        val globalPermissionGrants: GlobalPermissionGrants = GlobalPermissionGrants()
+        val globalPermissionGrants: GlobalPermissionGrants = GlobalPermissionGrants(),
+        val activeProfile: String = "",
+        val secureMode: Boolean = false,
+        val nativePermissionPreset: String = "AGENT_PERMISSION_PRESET_UNSPECIFIED"
     )
 
     data class ProjectItem(
@@ -362,9 +365,12 @@ class AgyHubClient {
         artifactReviewMode: String? = null,
         enableTerminalSandbox: Boolean? = null,
         globalPermissionGrants: GlobalPermissionGrants? = null,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        expected: GlobalUserSettings? = null,
+        beforeWrite: suspend () -> Unit = {}
     ): Result<Unit> =
-        projectService.writeGlobalUserSettings(autoExecutionPolicy, nonWorkspaceFileAccessPolicy, artifactReviewMode, enableTerminalSandbox, globalPermissionGrants, hubUrl)
+        projectService.writeGlobalUserSettings(autoExecutionPolicy, nonWorkspaceFileAccessPolicy, artifactReviewMode,
+            enableTerminalSandbox, globalPermissionGrants, hubUrl, expected, beforeWrite)
 
     suspend fun fetchAllProjects(
         hubUrl: String = AuthPreferences.currentHubUrl
@@ -380,9 +386,11 @@ class AgyHubClient {
         artifactReviewMode: String? = null,
         sandboxMode: Boolean? = null,
         inheritGlobal: Boolean = false,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        beforeWrite: suspend () -> Unit = {}
     ): Result<Unit> =
-        projectService.updateProjectSettings(projectId, projectName, folderUris, autoExecutionPolicy, fileAccessPolicy, artifactReviewMode, sandboxMode, inheritGlobal, hubUrl)
+        projectService.updateProjectSettings(projectId, projectName, folderUris, autoExecutionPolicy, fileAccessPolicy,
+            artifactReviewMode, sandboxMode, inheritGlobal, hubUrl, beforeWrite)
 
     suspend fun setUserSettings(
         autoExecutionPolicy: String,

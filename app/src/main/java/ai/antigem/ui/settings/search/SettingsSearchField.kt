@@ -79,7 +79,7 @@ internal fun SettingsSearchField(
                         Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                             if (value.text.isEmpty()) Text(L.settings.search.searchSettings,
                                 Modifier.clearAndSetSemantics { }, color = colors.onSurfaceVariant, fontSize = 15.sp)
-                            field()
+                            ai.antigem.ui.components.FieldViewport(field)
                         }
                     }
                 )

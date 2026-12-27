@@ -1,5 +1,7 @@
 package ai.antigem.data.agent.opencode
 
+import ai.antigem.domain.model.RequestUsage
+
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
@@ -144,6 +146,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     private val messages = LinkedHashMap<String, Msg>()
+    var requestUsage: RequestUsage? = null
+        private set
     val pendingPermissions = LinkedHashMap<String, Permission>()
     val pendingForms = LinkedHashMap<String, Form>()
 
@@ -164,6 +168,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     fun reset(id: String) {
         sessionId = id
+        requestUsage = null
         messages.clear(); shellResults.clear(); subagentResults.clear()
         made = HashMap()
         pendingPermissions.clear()
@@ -234,6 +239,13 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     private fun syncActiveState(sorted: List<JsonObject>, active: Boolean, preserveLiveCompacting: Boolean) {
+        if (!preserveLiveCompacting) {
+            // History can include several calls per reply. Stop at a completed summary.
+            val latest = messages.values.lastOrNull {
+                it.role == "summary" || (it.role == "assistant" && !it.local && it.requestTokens() > 0)
+            }
+            requestUsage = latest?.requestUsage()
+        }
         isTurnActive = active
         val hasRunningCompaction = sorted.any { it.str("type") == "compaction" && it.str("status") == "running" }
         compacting = when {
@@ -496,6 +508,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 msg.finish = d.str("finish")
                 msg.completed = System.currentTimeMillis()
                 applyTokens(msg, d.o("tokens"), d.dbl("cost"))
+                if (msg.requestTokens() > 0) requestUsage = msg.requestUsage()
                 msg.parts.forEach { it.streaming = false }
             }
             "session.step.failed" -> {
@@ -570,6 +583,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 compactionEventSeq++
             }
             "session.compaction.ended" -> {
+                requestUsage = RequestUsage(compacted = true)
                 compacting = false
                 retryNotice = null
                 compactionEventSeq++
@@ -776,6 +790,14 @@ class OpenCodeTranscript(var sessionId: String = "") {
         for (msg in messages.values.reversed()) msg.parts.find { it.key == key }?.let { return it }
         return null
     }
+
+    private fun Msg.requestTokens() = inputTokens + outputTokens + reasoningTokens + cacheRead + cacheWrite
+
+    private fun Msg.requestUsage(): RequestUsage =
+        if (role == "summary") RequestUsage(compacted = true) else RequestUsage(
+            used = requestTokens(), model = model, input = inputTokens, output = outputTokens + reasoningTokens,
+            cacheRead = cacheRead, cacheWrite = cacheWrite, atMs = created.takeIf { it > 0 }
+        )
 
     private fun applyTokens(msg: Msg, t: JsonObject?, cost: Double?) {
         if (t == null) return

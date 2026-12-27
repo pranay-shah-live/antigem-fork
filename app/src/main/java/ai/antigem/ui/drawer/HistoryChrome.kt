@@ -235,7 +235,7 @@ internal fun HistoryDock(
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                                 if (query.isEmpty()) Text(searchLabel, fontSize = 15.sp,
                                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                inner()
+                                ai.antigem.ui.components.FieldViewport(inner)
                             }
                         }
                     )

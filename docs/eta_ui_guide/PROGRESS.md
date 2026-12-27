@@ -66,6 +66,26 @@
 
 ## Phase log
 
+### 2026-12-27 · 8.4 · Chat notification sound
+
+Added a searchable **Notification sound** switch in the existing Presentation card in Notifications & alerts. It follows the master switch, defaults on and is stored with this phone’s chat alerts. The synthetic preview stays silent. The in-app player uses the notification audio stream for fresh banners only. Android handles background alerts through the chat channels. Updates and handoffs stay silent. The bundled original chime was generated with Sound and trimmed to 0.67 seconds.
+
+Compilation, tests and phone review pending for sound. Check a fresh install, an upgrade with a muted or customized channel, notification volume, Do Not Disturb, a pending request across a background transition, the same chat on screen and an alert from a different chat. Test mute persistence after restart and independent vibration settings.
+
+### 2026-12-27 · Phase 6 · Codex subagents in history
+
+Compared [Eta’s ConversationPanePanel.kt at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/pane/ConversationPanePanel.kt#L397-L419) by Mangi-11 (GPLv3) with AntiGem’s keyed session rows. Kept the drawer, project grouping, indentation and count control. The Codex backend now combines thread metadata, explicit spawn events and saved turn items. The existing tool link opens an identified child. A hidden Teams or Jarvis parent keeps its descendants out of ordinary chat history.
+
+Added synthetic cases for both payload shapes, nested rows, delayed indexing, duplicate events, hidden parents, archive and deletion. Before the sound change, all four Codex subagent cases passed. The Android run passed 719 tests, with two OpenCode skips and nine Codex cases excluded due to missing recordings. The targeted desktop Codex and sidebar run passed 23 tests. Codex and hub Go packages passed 30 tests with two opt-in live skips. Device review pending. Check a new parent with two live workers, an older parent after restart, grouped and filtered history, a child’s own child and Back after opening a tool link.
+
+### 2026-12-27 · Phases 4, 5 and 8.8 · Chat delivery and agent controls
+
+Compared [Mangi-11’s Eta at 0fbbd4b](https://github.com/Mangi-11/Eta/tree/0fbbd4b0b1a3559815bbc3f2cb830db529775e95) (GPLv3), `AgentChatInputBar.kt:395–445,511–575`, `AgentChatBody.kt:1074–1077`, `ChatStatsPopover.kt:244–300`, `ContextCompactionSheet.kt` and `SettingsScreen.kt:418–445`. AntiGem retains its taller editor, separate Stop, queue controls, project and agent choices, native text state and windowed history. Decorated input fields now pass the available width to the editable content. Git Push has one target for its icon and commit count.
+
+The Android chat shows accepted prompts during preparation, reconciles them by client ID and separates silent AGY refresh from a failed read. Codex compaction uses a live marker until completion. Image reads share the foldable tool attachment path. The six agents share Context and Prompt cache controls in chips and sliders. Global AGY Turbo offers an explicit MCP grant for the selected host. Browser sign-in links are issued on demand and dispatched once.
+
+Automated results are recorded above with Codex subagents. Phone review pending. Exercise immediate Stop, queued follow-ups, history replay, task switching, context after compaction, cursor position and selection at multiple scales, and the badge in a narrow drawer. Check AGY permission readback and first browser launch on a phone with the updated bridge. Preserve the earlier outstanding checks.
+
 ### 2026-12-25 · Sidebar agent filter colors
 
 AntiGem’s direct filters reuse the existing agent logos, following the untinted brand images in Mangi-11’s pinned Eta [AgentModelPicker](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/AgentModelPicker.kt#L914-L923) (GPLv3). The row and Settings preview share a switch that defaults to monochrome. Selection, scrolling, chat markers and the All chats menu keep their existing behavior. Compilation and phone review pending.

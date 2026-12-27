@@ -178,7 +178,7 @@ internal fun ComposerEditor(
                         )
                         Text(hint, style = ChatType.editor, color = ink)
                     }
-                    field()
+                    FieldViewport(field)
                 }
             }
         )

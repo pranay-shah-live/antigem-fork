@@ -9,11 +9,13 @@ import ai.antigem.data.agent.opencode.long
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
+import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChoiceOption
 import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.RequestUsage
 import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
@@ -60,10 +62,17 @@ class CodexTranscript(
         var streaming = false
         /** The item has a final snapshot. Replayed deltas must leave it intact. */
         var completed = false
+        val compactionFailed: Boolean get() = when (json.str("status")) {
+            "failed", "interrupted", "cancelled", "canceled" -> true
+            else -> json.o("error") != null
+        }
+        val compacted: Boolean get() = type == "contextCompaction" && completed && !compactionFailed
         var startedAt: Long? = null
         var completedAt: Long? = null
         /** Its big outputs came cut (a history page's preview): opening its card reads it whole ([applyFullItem]). */
         var detailPending = false
+        /** Decode completed tool images once per item revision, never once per response delta. */
+        var readImages: List<ChatAttachment> = emptyList()
     }
 
     class Turn(val id: String) {
@@ -83,6 +92,7 @@ class CodexTranscript(
         var plan: List<Pair<String, String>>? = null
         /** Token use of this turn (live turns only: history has none). */
         var usage: TokenUsage? = null
+        var requestUsage: RequestUsage? = null
         /** Thread total before this turn's first model request. */
         var usageBase: JsonObject? = null
     }
@@ -174,10 +184,15 @@ class CodexTranscript(
     private val localPrompts = LinkedHashMap<String, LocalPrompt>()
     private val errorCards = mutableListOf<Pair<Long, Pair<String, String>>>()
     /** A prompt was sent and its turn has not started yet. */
-    private var awaitingStart = false
+    internal var awaitingStart = false
+        private set
 
     /** The model of the chat (Codex does not say per reply). */
     var model: String? = null
+
+    /** Updated independently of message rendering, including while a turn is still in progress. */
+    var requestUsage: RequestUsage? = null
+        private set
 
     val isTurnActive: Boolean get() = awaitingStart || turns.values.any { it.status == "inProgress" }
 
@@ -188,6 +203,7 @@ class CodexTranscript(
 
     fun reset(id: String) {
         threadId = id
+        requestUsage = null
         activeCommands.clear()
         turns.clear()
         made = HashMap()
@@ -232,7 +248,15 @@ class CodexTranscript(
         }
         for (t in stored) {
             val turn = turnOf(t)
-            previous[turn.id]?.let { p -> turn.usage = p.usage; turn.model = p.model }
+            previous[turn.id]?.let { p ->
+                turn.usage = p.usage
+                turn.usageBase = p.usageBase
+                turn.model = p.model
+                // A newly learned compaction supersedes the old reading, even in the same turn.
+                if (turn.items.values.none { it.compacted && p.items[it.id]?.compacted != true }) {
+                    turn.requestUsage = p.requestUsage
+                }
+            }
             turns[turn.id] = turn
         }
         if (active) {
@@ -265,12 +289,13 @@ class CodexTranscript(
         }
         if (!active) {
             for (t in turns.values) if (t.status == "inProgress") t.status = "interrupted"
-            awaitingStart = false
         }
         // prompts sent a moment ago stay until their user message shows up
         val seen = turns.values.flatMap { t -> t.items.values.mapNotNull { it.json.str("clientId") } }.toSet()
         localPrompts.keys.removeAll(seen)
+        if (localPrompts.isEmpty()) awaitingStart = false
         for (t in turns.values) finishStreaming(t, t.status == "inProgress")
+        requestUsage = turns.values.lastOrNull { it.requestUsage != null }?.requestUsage
         reconcileCommands()
     }
 
@@ -281,7 +306,12 @@ class CodexTranscript(
         for (it in t.a("items").orEmpty()) {
             val o = it.obj() ?: continue
             val item = itemOf(o)
-            item.completed = turn.hasCompleteHistory || item.completedAt != null
+            item.completed = item.completedAt != null || (turn.hasCompleteHistory &&
+                (item.type != "contextCompaction" || turn.status == "completed"))
+            if (item.type == "contextCompaction" && !item.completed && turn.status == "inProgress") {
+                item.streaming = true
+            }
+            if (item.compacted) turn.requestUsage = RequestUsage(compacted = true)
             turn.items[item.id] = item
         }
         return turn
@@ -327,6 +357,29 @@ class CodexTranscript(
         item.type = o.str("type") ?: item.type
         item.detailPending = o.containsKey("antigem_full_size")
         item.json = if (item.type == "userMessage") withStoredImages(o) else o
+        item.readImages = emptyList()
+        if (item.type == "mcpToolCall" && !item.detailPending) {
+            val result = o.o("result")
+            val parts = result.a("content")
+            if (result != null && parts != null) {
+                val retained = ArrayList<kotlinx.serialization.json.JsonElement>(parts.size)
+                item.readImages = parts.mapIndexedNotNull { index, part ->
+                    val p = part.obj()
+                    val data = p.str("data")
+                    val mime = p.str("mimeType") ?: "image/png"
+                    if (p.str("type") != "image" || data.isNullOrEmpty() || !mime.startsWith("image/")) {
+                        retained.add(part)
+                        return@mapIndexedNotNull null
+                    }
+                    ChatAttachment(id = "${item.id}_image_$index", name = "image", path = "", isImage = true,
+                        localUri = host.storeDataUri("data:$mime;base64,$data"), mimeType = mime)
+                }
+                if (item.readImages.isNotEmpty()) {
+                    val compact = JsonObject(result + ("content" to JsonArray(retained)))
+                    item.json = JsonObject(o + ("result" to compact))
+                }
+            }
+        }
         o.long("startedAtMs")?.let { item.startedAt = it }
         o.long("completedAtMs")?.let { item.completedAt = it }
         when (item.type) {
@@ -435,6 +488,7 @@ class CodexTranscript(
                 val id = o.str("id") ?: return false
                 val existing = t.items[id]
                 val completed = method == "item/completed"
+                val firstCompletion = completed && existing?.completed != true
                 if (t.hasCompleteHistory && existing == null) return false
                 if (!completed && existing?.completed == true) return false
                 if (existing == null) t.items[id] = itemOf(o) else fillFromJson(existing, o)
@@ -442,8 +496,14 @@ class CodexTranscript(
                 it.completed = completed
                 it.streaming = !completed
                 updateCommand(t, it)
+                if (it.compacted && firstCompletion && turns.values.lastOrNull() === t) {
+                    t.requestUsage = RequestUsage(compacted = true)
+                    requestUsage = t.requestUsage
+                }
                 if (it.type == "userMessage") {
-                    it.json.str("clientId")?.let { cid -> localPrompts.remove(cid) }
+                    it.json.str("clientId")?.let { cid ->
+                        if (localPrompts.remove(cid) != null && localPrompts.isEmpty()) awaitingStart = false
+                    }
                 }
             }
             "item/agentMessage/delta", "item/plan/delta" -> {
@@ -492,6 +552,17 @@ class CodexTranscript(
                 // only a turn already known: on resume Codex repeats the last usage of an old turn
                 val t = turns[turnId ?: return false] ?: return false
                 val usage = p.o("tokenUsage") ?: return false
+                val live = t.status == "inProgress"
+                if (turns.values.lastOrNull() === t && (live || t.requestUsage == null)) {
+                    val latest = usage.o("last")?.let {
+                        codexRequestUsage(it, usage.long("modelContextWindow"), p.long("timestampMs"), t.model ?: model)
+                    }
+                    if (latest != null && latest != t.requestUsage?.copy(atMs = null)) {
+                        // A replay for a finished turn must never acquire a fresh hit time.
+                        t.requestUsage = if (live && latest.atMs == null) latest.copy(atMs = System.currentTimeMillis()) else latest
+                        requestUsage = t.requestUsage
+                    }
+                }
                 val total = usage.o("total") ?: return false
                 if (t.usageBase == null) {
                     // the total before this request is the total minus this request
@@ -531,7 +602,12 @@ class CodexTranscript(
             m.model?.let { t.model = it }
             m.durationMs?.let { if (t.durationMs == null || t.durationMs == 0L) t.durationMs = it }
             m.usage?.takeIf { it.totalTokens > 0 }?.let { t.usage = it.copy(model = t.model ?: it.model) }
+            val last = m.lastRequest ?: continue
+            // A live event may have arrived while the metadata request was in flight.
+            val seen = t.requestUsage?.atMs ?: 0
+            if (seen == 0L || (last.atMs ?: 0) > seen) t.requestUsage = last
         }
+        requestUsage = turns.values.lastOrNull { it.requestUsage != null }?.requestUsage
     }
 
     /** Codex says the thread is idle: nothing can still be running (a lost turn/completed would otherwise spin forever). */
@@ -620,8 +696,14 @@ class CodexTranscript(
                     }
                     "contextCompaction" -> {
                         flush(false)
+                        // A turn can keep working after a compact, or end without completing it.
+                        val live = item.streaming && t.status == "inProgress" && !item.completed
+                        if (!live && !item.completed) continue
+                        if (item.compactionFailed) continue
+                        val label = if (live) L.components.agentWorkingSpinner.compacting
+                            else L.agent.codexTranscript.theConversationWasCompacted
                         out.add(ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.SUMMARY,
-                            content = L.agent.codexTranscript.theConversationWasCompacted, contextSummary = L.agent.codexTranscript.theConversationWasCompacted,
+                            content = label, contextSummary = label.takeUnless { live }, isStreaming = live,
                             createdAt = item.startedAt ?: t.startedAt ?: 0L))
                     }
                     else -> group.add(item)
@@ -727,7 +809,7 @@ class CodexTranscript(
         }
         return ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.USER,
             content = text + attachmentsSuffix(names), attachments = images + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
-            checkpointKey = t.id)
+            checkpointKey = t.id, clientMessageId = item.json.str("clientId"))
     }
 
     private fun assistantMessage(conversationId: String, t: Turn, items: List<Item>, turnEnd: Boolean, awaiting: Set<String>, question: Question?): ChatMessage {
@@ -749,7 +831,8 @@ class CodexTranscript(
                 "enteredReviewMode" -> content.add("*Reviewing: ${item.json.str("review").orEmpty()}*")
                 "exitedReviewMode" -> item.json.str("review")?.takeIf { it.isNotBlank() }?.let { content.add(it) }
                 "userMessage", "contextCompaction", "hookPrompt", "functionCallOutput", "sleep" -> Unit
-                else -> toolCall(item, t, awaiting, running)?.let { call ->
+                else -> toolCall(item, t, awaiting, running)?.let { raw ->
+                    val call = foldReadImage(item, raw)
                     if (tools.none { it.id == call.id }) {
                         tools.add(call)
                         content.add("<!-- tool_call:${call.id} -->")
@@ -784,6 +867,35 @@ class CodexTranscript(
             modelId = turnModel
         )
     }
+
+    /** Keep pictures read by tools inside the expandable result. Only image generation
+     * produces a standalone preview. Some older tools return the URI as their entire output. */
+    private fun foldReadImage(item: Item, call: ToolCall): ToolCall {
+        if (call.toolType == ToolType.GENERATE_IMAGE || call.images.isNotEmpty()) return call
+        val source = call.output
+        // A truncated data URI is not an image. Keep the card foldable and let opening
+        // it request the full item through the usual detail path.
+        if (source.startsWith("data:image/") && (item.streaming || call.detailPending)) {
+            return call.copy(output = "")
+        }
+        if (source.startsWith("data:image/") && source.contains(";base64,")) {
+            if (item.readImages.isEmpty()) item.readImages = listOf(ChatAttachment(
+                id = "${call.id}_image", name = "image", path = "", isImage = true,
+                localUri = host.storeDataUri(source), mimeType = source.substringAfter("data:").substringBefore(';')))
+            return call.copy(output = "", images = item.readImages)
+        }
+        if (source.startsWith("file://") && IMAGE_URI.matches(source)) {
+            return call.copy(output = "", images = item.readImages.ifEmpty {
+                listOf(readImage(call.id, source.removePrefix("file://")))
+            })
+        }
+        return if (item.readImages.isEmpty()) call else call.copy(images = item.readImages)
+    }
+
+    private fun readImage(id: String, path: String) = ChatAttachment(
+        id = "${id}_image", name = path.substringAfterLast('/').substringAfterLast('\\'),
+        path = path, isImage = true, url = host.rawFileUrl(path).ifBlank { null }, mimeType = host.mimeOf(path)
+    )
 
     private fun toolCall(item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean): ToolCall? {
         val j = item.json
@@ -837,15 +949,21 @@ class CodexTranscript(
             "webSearch" -> ToolCall(id = id, name = "web_search", toolType = ToolType.SEARCH_WEB,
                 command = j.str("query")?.ifBlank { null } ?: j.o("action").str("query") ?: j.o("action").str("url") ?: "Web search",
                 status = if (turnRunning && item.streaming) "RUNNING" else "SUCCESS", interactionType = "codex")
-            "imageView" -> ToolCall(id = id, name = "view_image", toolType = ToolType.VIEW_FILE,
-                command = j.str("path")?.substringAfterLast('/') ?: "Image", status = "SUCCESS", interactionType = "codex")
+            "imageView" -> {
+                val path = j.str("path")?.removePrefix("file://")?.takeIf { it.isNotBlank() }
+                val state = status(j.str("status") ?: if (item.streaming) "inProgress" else "completed")
+                ToolCall(id = id, name = "view_image", toolType = ToolType.VIEW_FILE,
+                    command = path?.substringAfterLast('/')?.substringAfterLast('\\') ?: "Image",
+                    status = state, interactionType = "codex", filePath = path, durationMs = duration,
+                    images = if (state == "SUCCESS" && path != null) listOf(readImage(id, path)) else emptyList())
+            }
             "imageGeneration" -> ToolCall(id = id, name = "image_generation", toolType = ToolType.GENERATE_IMAGE,
                 command = j.str("revisedPrompt") ?: "Generate an image",
                 status = if (j.o("failure") != null) "FAILED" else status(j.str("status")),
                 output = j.str("savedPath").orEmpty(), interactionType = "codex")
             "collabAgentToolCall", "subAgentActivity" -> ToolCall(id = id, name = "subagent", toolType = ToolType.UNKNOWN,
                 command = j.str("prompt")?.take(80) ?: j.str("agentPath") ?: "Sub-agent", status = status(j.str("status")),
-                interactionType = "codex")
+                linkedConversationId = codexSpawns(threadId, j).singleOrNull()?.id, interactionType = "codex")
             PLAN_TYPE -> {
                 val plan = t.plan ?: return null
                 val done = plan.count { it.second == "completed" }
@@ -880,6 +998,7 @@ class CodexTranscript(
         private const val PLAN_TYPE = "__plan"
         private val USAGE_KEYS = listOf("totalTokens", "inputTokens", "cachedInputTokens", "cacheWriteInputTokens", "outputTokens", "reasoningOutputTokens")
         private val UNSAFE_ID = Regex("[^A-Za-z0-9_-]")
+        private val IMAGE_URI = Regex("""file://.+\.(png|jpe?g|webp|gif|bmp)(\?.*)?""", RegexOption.IGNORE_CASE)
 
         /** Ids as the chat renderer's markers accept them. */
         fun safeId(raw: String): String = raw.replace(UNSAFE_ID, "_")

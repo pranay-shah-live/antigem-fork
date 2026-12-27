@@ -209,7 +209,7 @@ private fun LanguageSearch(query: String, onChange: (String) -> Unit) {
             Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = colors.onSurface.copy(alpha = .7f))
             Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 if (query.isEmpty()) Text(hint, color = colors.onSurface.copy(alpha = .66f), fontSize = 16.sp)
-                field()
+                ai.antigem.ui.components.FieldViewport(field)
             }
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onChange("") }) {

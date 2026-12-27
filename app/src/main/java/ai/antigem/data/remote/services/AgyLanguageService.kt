@@ -24,15 +24,26 @@ import java.io.IOException
  * Connects to the active Hub URL using the shared OkHttpClient connection pool, over gRPC (HTTP/2) or, when the user
  * turned it on, the hub's WebSocket ([ai.antigem.data.remote.core.hubws.HubTransport]).
  */
-val AgyLanguageService: LanguageServerServiceClient by lazy {
-    val hubUrl = AuthPreferences.currentHubUrl.ifBlank { AuthPreferences.DEFAULT_HUB_URL }
-    val normalizedUrl = if (!hubUrl.startsWith("http://") && !hubUrl.startsWith("https://")) {
+private fun normalizeHubUrl(value: String): String {
+    val hubUrl = value.ifBlank { AuthPreferences.DEFAULT_HUB_URL }
+    return if (!hubUrl.startsWith("http://") && !hubUrl.startsWith("https://")) {
         "http://$hubUrl"
     } else {
         hubUrl
     }.trimEnd('/')
+}
 
-    GrpcLanguageServerServiceClient(ai.antigem.data.remote.core.hubws.HubTransport.grpcClient(normalizedUrl))
+private val boundHubUrl by lazy { normalizeHubUrl(AuthPreferences.currentHubUrl) }
+val AgyLanguageService: LanguageServerServiceClient by lazy {
+    GrpcLanguageServerServiceClient(ai.antigem.data.remote.core.hubws.HubTransport.grpcClient(boundHubUrl))
+}
+
+/** The process-wide transport is bound once. A Settings save can never follow a changed endpoint. */
+internal fun settingsClient(hubUrl: String): LanguageServerServiceClient {
+    check(normalizeHubUrl(hubUrl) == boundHubUrl && normalizeHubUrl(AuthPreferences.currentHubUrl) == boundHubUrl) {
+        ai.antigem.i18n.L.agyAccess.targetChanged
+    }
+    return AgyLanguageService
 }
 
 /**

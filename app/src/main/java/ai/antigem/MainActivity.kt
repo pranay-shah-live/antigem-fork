@@ -169,7 +169,7 @@ class MainActivity : ComponentActivity() {
         // the pet over other apps (Settings → Pets → Outside AntiGem)
         ai.antigem.ui.components.pet.PetFloating.attach(this, chatViewModel)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
-        // notifications and the in-app banner when a chat needs you or finishes (Settings → Agents)
+        // Notifications and the in-app banner (Settings → Notifications & alerts)
         ai.antigem.data.attention.AgentNotifier.start(application, chatViewModel)
         ai.antigem.data.memory.MemorySync.start(chatViewModel)
         ai.antigem.data.search.ChatSearchCache.start(chatViewModel)

@@ -126,8 +126,9 @@ class BrowserTabSession(
     initialUrl: String = "",
     initialTitle: String = "New Tab"
 ) {
-    var url by mutableStateOf(initialUrl)
-    var title by mutableStateOf(initialTitle)
+    internal val navigation = BrowserNavigation()
+    var url by mutableStateOf(browserPublicText(initialUrl))
+    var title by mutableStateOf(browserPublicText(initialTitle))
     var isLoading by mutableStateOf(false)
     var progress by mutableStateOf(0)
     var canGoBack by mutableStateOf(false)
@@ -225,6 +226,7 @@ class BrowserTabSession(
     }
 
     fun stopLoading(handler: Handler? = null) {
+        navigation.cancel()
         try {
             webView?.stopLoading()
         } catch (_: Throwable) {}
@@ -1072,6 +1074,7 @@ class BrowserSessionManager private constructor() {
             val list = mutableListOf<TypedHistoryItem>()
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
+                if (containsBrowserLogin(obj.optString("query")) || containsBrowserLogin(obj.optString("url"))) continue
                 list.add(
                     TypedHistoryItem(
                         id = obj.optString("id", java.util.UUID.randomUUID().toString()),
@@ -1085,6 +1088,7 @@ class BrowserSessionManager private constructor() {
                 typedHistory.clear()
                 typedHistory.addAll(list)
             }
+            if (arr.length() != list.size) saveHistory(context)
         } catch (_: Exception) {}
     }
 
@@ -1092,6 +1096,7 @@ class BrowserSessionManager private constructor() {
         val trimmedQuery = query.trim()
         val trimmedUrl = finalUrl.trim()
         if (trimmedQuery.isBlank() || trimmedUrl.isBlank() || trimmedUrl == "about:blank") return
+        if (containsBrowserLogin(trimmedQuery) || containsBrowserLogin(trimmedUrl)) return
 
         loadHistoryIfNeeded(context)
         // Remove duplicate if already exists
@@ -1445,12 +1450,11 @@ class BrowserSessionManager private constructor() {
         val targetTab = if (newTab || tabs.isEmpty()) {
             addNewTab(formatted, formatted, activate = true, desktopMode = desktopMode)
         } else {
-            val t = getTab(tabId) ?: addNewTab(formatted, formatted, activate = true, desktopMode = desktopMode)
+            val t = getTab(tabId) ?: return addNewTab(formatted, formatted, activate = true, desktopMode = desktopMode)
             if (desktopMode != null && t.isDesktopMode != desktopMode) {
                 setDesktopMode(t, desktopMode)
             }
-            t.url = formatted
-            t.title = formatted
+            t.title = browserPublicText(formatted)
             loadUrlInTab(t, formatted)
             t
         }
@@ -1464,7 +1468,8 @@ class BrowserSessionManager private constructor() {
                 tab.clearError()
                 tab.isLoading = true
                 tab.startLoadingWatchdog(mainHandler)
-                tab.webView?.reload() ?: run {
+                if (tab.navigation.awaitingLoad) return@post
+                tab.webView?.takeUnless { containsBrowserLogin(it.url.orEmpty()) }?.reload() ?: run {
                     if (tab.url.isNotBlank()) loadUrlInTab(tab, tab.url)
                 }
             } catch (e: Throwable) {
@@ -1493,6 +1498,9 @@ class BrowserSessionManager private constructor() {
         return false
     }
 
+    private fun loginFailure(url: String): String =
+        if (url.contains("/__antigem/login")) L.agyAccess.browserRetry else L.opencode.chatUi.browserLinkFailed
+
     fun loadUrlInTab(tab: BrowserTabSession, url: String, context: Context? = null) {
         val ctx = context ?: appContext
         var effectiveUrl = url
@@ -1511,33 +1519,34 @@ class BrowserSessionManager private constructor() {
             }
         }
         tab.clearError()
-        tab.url = effectiveUrl
+        val ticket = tab.navigation.reserve()
+        tab.url = browserPublicText(effectiveUrl)
         tab.isLoading = true
         tab.startLoadingWatchdog(mainHandler)
 
         val load: () -> Unit = load@{
+            if (!tab.navigation.claim(ticket) || tab !in tabs) return@load
+            val login = containsBrowserLogin(effectiveUrl)
             try {
                 val effectiveCtx = ctx ?: tab.webView?.context ?: return@load
-                var wv = tab.webView
-                if (wv == null) {
-                    wv = ensureWebViewAttached(effectiveCtx, tab, isDark = true)
-                }
-
+                val wv = tab.webView ?: createWebView(effectiveCtx, tab, isDark = true, loadInitialUrl = false)
                 try {
-                    wv.loadUrl(effectiveUrl)
+                    if (wv.url == null) BrowserExtensionManager.instance.loadWithExtensions(tab, wv, effectiveUrl)
+                    else wv.loadUrl(effectiveUrl)
                 } catch (e: Throwable) {
-                    Log.w(TAG, "WebView loadUrl failed on existing instance, recreating WebView...", e)
-                    wv = createWebView(effectiveCtx, tab, isDark = true)
-                    wv.loadUrl(effectiveUrl)
+                    // The first request may have consumed the sign-in already. Only replay ordinary pages.
+                    if (login) throw e
+                    val replacement = createWebView(effectiveCtx, tab, isDark = true, loadInitialUrl = false)
+                    BrowserExtensionManager.instance.loadWithExtensions(tab, replacement, effectiveUrl)
                 }
             } catch (e: Throwable) {
-                Log.e(TAG, "Fatal error loading page", e)
+                Log.e(TAG, "Page load failed: ${e.javaClass.simpleName}")
                 tab.cancelLoadingWatchdog(mainHandler)
                 tab.isLoading = false
                 tab.lastError = BrowserNetworkError(
-                    url = effectiveUrl,
+                    url = browserPublicText(effectiveUrl),
                     errorCode = -999,
-                    description = "Failed to load page: ${e.message ?: "Unknown WebView Error"}"
+                    description = if (login) loginFailure(effectiveUrl) else "Failed to load page: ${e.message ?: "Unknown WebView Error"}"
                 )
             }
         }
@@ -1595,6 +1604,7 @@ class BrowserSessionManager private constructor() {
                 wv.settings.loadWithOverviewMode = true
             }
 
+            if (tab.navigation.awaitingLoad || containsBrowserLogin(wv.url.orEmpty())) return@post
             val currentUrl = tab.url
             if (currentUrl.isNotBlank() && currentUrl != "about:blank") {
                 if (enable) {
@@ -1641,7 +1651,7 @@ class BrowserSessionManager private constructor() {
     @SuppressLint("SetJavaScriptEnabled")
     fun ensureWebViewAttached(context: Context, tab: BrowserTabSession, isDark: Boolean): WebView {
         tab.webView?.let { return it }
-        return createWebView(context, tab, isDark)
+        return createWebView(context, tab, isDark, loadInitialUrl = !tab.navigation.awaitingLoad)
     }
 
     class BrowserMediaJsInterface(
@@ -1842,7 +1852,7 @@ class BrowserSessionManager private constructor() {
                         tab.url = ""
                         tab.title = "New Tab"
                     } else if (!url.startsWith("data:")) {
-                        tab.url = url
+                        tab.url = browserPublicText(url)
                     }
                     tab.canGoBack = view?.canGoBack() == true
                     tab.canGoForward = view?.canGoForward() == true
@@ -1860,11 +1870,11 @@ class BrowserSessionManager private constructor() {
                         tab.url = ""
                         tab.title = "New Tab"
                     } else if (!url.startsWith("data:")) {
-                        tab.url = url
+                        tab.url = browserPublicText(url)
                     }
                     view?.title?.let {
                         if (it.isNotBlank() && tab.url.isNotBlank() && it != "about:blank") {
-                            tab.title = it
+                            tab.title = browserPublicText(it)
                         }
                     }
                     tab.canGoBack = view?.canGoBack() == true
@@ -1906,9 +1916,9 @@ class BrowserSessionManager private constructor() {
                     val isMain = request?.isForMainFrame ?: true
 
                     val err = BrowserNetworkError(
-                        url = reqUrl,
+                        url = browserPublicText(reqUrl),
                         errorCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.errorCode ?: 0 else 0,
-                        description = desc,
+                        description = browserPublicText(desc),
                         isMainFrame = isMain
                     )
                     tab.addNetworkError(err)
@@ -1927,9 +1937,9 @@ class BrowserSessionManager private constructor() {
                     val isMain = request?.isForMainFrame ?: false
 
                     val err = BrowserNetworkError(
-                        url = reqUrl,
+                        url = browserPublicText(reqUrl),
                         errorCode = status,
-                        description = "HTTP $status: $reason",
+                        description = if (containsBrowserLogin(reqUrl)) loginFailure(reqUrl) else "HTTP $status: $reason",
                         isMainFrame = isMain
                     )
                     tab.addNetworkError(err)
@@ -1990,7 +2000,7 @@ class BrowserSessionManager private constructor() {
                         else -> L.browser.sessionManager.sslHandshakeSecurityFailure
                     }
                     val err = BrowserNetworkError(
-                        url = reqUrl,
+                        url = browserPublicText(reqUrl),
                         errorCode = error?.primaryError ?: 0,
                         description = "SSL Certificate Warning: $primaryMsg",
                         isMainFrame = true
@@ -2116,7 +2126,7 @@ class BrowserSessionManager private constructor() {
                 }
 
                 override fun onReceivedTitle(view: WebView?, title: String?) {
-                    if (!title.isNullOrBlank()) tab.title = title
+                    if (!title.isNullOrBlank()) tab.title = browserPublicText(title)
                 }
 
                 // window.open / target=_blank: open a real tab that keeps window.opener, like Chrome.
@@ -2179,8 +2189,8 @@ class BrowserSessionManager private constructor() {
                         tab.addConsoleLog(
                             BrowserConsoleMessage(
                                 level = level,
-                                message = consoleMessage.message() ?: "",
-                                sourceId = consoleMessage.sourceId() ?: "",
+                                message = browserPublicText(consoleMessage.message().orEmpty()),
+                                sourceId = browserPublicText(consoleMessage.sourceId().orEmpty()),
                                 lineNumber = consoleMessage.lineNumber()
                             )
                         )
@@ -2250,7 +2260,7 @@ class BrowserSessionManager private constructor() {
         )
         wv.layout(0, 0, 1080, 1920)
 
-        // A popup WebView must stay unused until WebViewTransport hands it to the opener
+        // Popups wait for WebViewTransport. Posted navigations own their first load, even if Compose attaches first.
         if (!loadInitialUrl) return wv
         if (tab.url.isNotBlank() && tab.url != "about:blank") {
             BrowserExtensionManager.instance.loadWithExtensions(tab, wv, tab.url)

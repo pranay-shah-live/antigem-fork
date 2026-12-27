@@ -643,7 +643,7 @@ fun BrowserScreen(
                                             )
                                         }
                                         Box(modifier = Modifier.graphicsLayer { alpha = if (showHostOnly) 0f else 1f }) {
-                                            innerTextField()
+                                            ai.antigem.ui.components.FieldViewport(innerTextField)
                                         }
                                     }
                                 }

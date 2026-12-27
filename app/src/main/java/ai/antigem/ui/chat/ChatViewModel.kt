@@ -85,7 +85,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val mcpManager = ai.antigem.data.agent.agy.AgyMcpManager(viewModelScope, agyBackend.agyHubClient, application)
     private val pluginsManager = ai.antigem.data.agent.agy.AgyPluginsManager(viewModelScope, agyBackend.agyHubClient, store, mcpManager)
-    private val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(viewModelScope, agyBackend.agyHubClient, authPrefs, store)
+    internal val securityManager = ai.antigem.data.agent.agy.AgySecuritySettingsManager(viewModelScope, agyBackend.agyHubClient, authPrefs, store)
     private val agyHubClient get() = agyBackend.agyHubClient
     private val agyBridgeService get() = agyBackend.agyBridgeService
 
@@ -354,7 +354,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun clearPendingLoginUrl() = agyBackend.clearPendingLoginUrl()
     val agyLoginIssue = agyBackend.agyLoginIssue
     fun clearAgyLoginIssue() = agyBackend.clearAgyLoginIssue()
-    fun onDrawerOpened() = agyBackend.onDrawerOpened()
+    fun onDrawerOpened() {
+        agyBackend.onDrawerOpened()
+        if (isCodexActive) codexBackend.onDrawerOpened()
+    }
     fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
     fun checkAgyAuthStatus(userInitiated: Boolean = false) = agyBackend.checkAgyAuthStatus(userInitiated)
     fun loginToAgyHub(force: Boolean = false) = agyBackend.loginToAgyHub(force)
@@ -731,6 +734,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startPersistentStream(conversationId: String) = agyBackend.startPersistentStream(conversationId)
     fun deleteConversation(id: String) {
+        _composerSend.value?.takeIf { it.key.chat == id }?.let(::promptDisplayed)
+        startingSends.keys.removeAll { it.chat == id }
         viewModelScope.launch { authPreferences.editBottomNavigation { it.withoutChat(id) } }
         _contextSend.value?.takeIf { it.key.chat == id }?.let {
             discardContextSend = it
@@ -811,6 +816,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
      * hidden list of their paths at the end (the agent opens them in place). Sends once copies still running are done.
      */
     fun sendMessage(content: String): Boolean {
+        if (content.isBlank() && _attachments.value.isEmpty()) return false
         // The empty draft isn't a normal chat while its DM is being created. Leave a second
         // message in the composer instead of accidentally sending it without the member.
         if (preparingTeamDm()) return false
@@ -836,7 +842,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         val jarvis = ai.antigem.data.jarvis.JarvisController
         val chatId = currentConversation.value?.id
-        val destination = currentConversation.value?.let { QueueKey(it.agent, it.id) }
+        val destination = currentConversation.value?.let { queueKey(it.agent, it.id) }
         val question: String? = null
         val attachments = _attachments.value
         // [FORK-UNSHACKLE] "/jarvis …" is handled here; Jarvis answers in this chat and the agent's transcript is never touched.
@@ -858,11 +864,46 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             stopStreaming()
             return true
         }
-        // Local: only what the user typed reaches the model (no app context, memory, commands or files)
+        if (delivery == null) when (messageQueue.enqueueIfNeeded(content, attachments)) {
+            QueueDecision.FULL -> {
+                ai.antigem.ui.components.AppToastHelper.showToast(L.queue.full, ai.antigem.ui.components.ChatToastType.ERROR)
+                return false
+            }
+            QueueDecision.QUEUED -> {
+                rememberCopies(destination?.chat, ai.antigem.data.files.AttachedFiles.refsOf(attachments))
+                _attachments.value = emptyList()
+                return true
+            }
+            QueueDecision.SEND -> Unit
+        }
+        val question = AntiGemGuide.question(content)
+        if (_contextSend.value != null || (memoryWait != null && (question != null || PromptVariables.config.value.enabled) && delivery == null)) {
+            if (delivery == null) {
+                ai.antigem.ui.components.AppToastHelper.showToast(L.chat.screen.preparingContext, ai.antigem.ui.components.ChatToastType.INFO)
+            } else delivery.defer()
+            return false
+        }
+        // Local already emits its user row and starts inference synchronously.
         if (isLocalActive) {
-            localBackend.sendMessage(content)
+            val idle = !localBackend.isStreaming.value
+            localBackend.sendMessage(content, delivery)
+            if (!idle || !localBackend.isStreaming.value) return false
+            if (delivery == null) {
+                // Local's first message already has its final chat ID. Bypass slow history
+                // parsing for that row too, including the preview while images are copied.
+                localBackend.messages.value.lastOrNull { it.role == MessageRole.USER }?.let { user ->
+                    val key = queueKey(AgentKind.LOCAL, user.conversationId)
+                    val start = ai.antigem.data.agent.ComposerStart(user.id).apply { beginWrite() }
+                    val send = ComposerSend(key, start, user.copy(attachments = attachments))
+                    startingSends[key] = send
+                    _composerSend.value = send
+                }
+            }
             return true
         }
+        val outgoing = if (delivery == null && destination != null &&
+            (question != null || hiddenPlacement(content) != HiddenPlacement.HOLD) &&
+            queueTarget()?.busy == false) reserveSend(destination, content, attachments) else null
         if (question != null && destination != null) {
             val cloud = currentConversation.value?.isCloud == true
             prepareContextSend(destination, content, attachments, delivery, prepare = {
@@ -870,19 +911,67 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }) { guide ->
                 val typed = PromptExpansion.withGuide(content, "Active AntiGem agent: ${destination.agent.label()}.\n$guide")
                 withSendAttachments(attachments, delivery) {
-                    sendExpanded(content, typed, attachments, delivery, destination)
+                    sendExpanded(content, typed, attachments, delivery, destination, outgoing)
                 }
             }
             return true
         }
-        val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(chatId))
-        return sendExpanded(content, typed, attachments, delivery, destination)
+        val jarvis = ai.antigem.data.jarvis.JarvisController
+        val typed = PromptExpansion.expand(content, jarvis = jarvis.isAttached && jarvis.isJarvisTarget(currentConversation.value?.id))
+        return sendExpanded(content, typed, attachments, delivery, destination, outgoing)
+    }
+
+    private val _composerSend = MutableStateFlow<ComposerSend?>(null)
+    internal val composerSend = _composerSend.asStateFlow()
+    // After the bubble has been adopted, Stop can still arrive before the first RPC.
+    private val startingSends = mutableMapOf<QueueKey, ComposerSend>()
+
+    private fun reserveSend(key: QueueKey, text: String, files: List<ChatAttachment>): ComposerSend {
+        // Other chats may have detached before their terminal event. Keep only requests
+        // that can still return unsent files or need a deferred interrupt.
+        startingSends.entries.removeAll { it.value.start.submitted() }
+        val id = when (key.agent) {
+            AgentKind.OPENCODE -> ai.antigem.data.agent.opencode.OpenCodeChatBackend.newId("msg", descending = false)
+            AgentKind.CODEX, AgentKind.DSH -> "agm_" + UUID.randomUUID()
+            else -> UUID.randomUUID().toString()
+        }
+        val rowId = when (key.agent) {
+            AgentKind.CLAUDE -> "user_$id"
+            AgentKind.OPENCODE -> id
+            else -> "local_$id"
+        }
+        val prompt = ChatMessage(id = rowId, conversationId = key.chat, role = MessageRole.USER,
+            content = text, attachments = files)
+        return ComposerSend(key, ai.antigem.data.agent.ComposerStart(id), prompt).also {
+            _composerSend.value = it
+        }
+    }
+
+    internal fun ownsSend(send: ComposerSend) = send.key == selectedContextKey()
+
+    /** Called only when the corresponding native row is actually ready to draw. */
+    internal fun promptDisplayed(send: ComposerSend) {
+        _composerSend.compareAndSet(send, null)
+    }
+
+    private fun finishSend(id: String, restore: Boolean) {
+        val send = startingSends.values.firstOrNull { it.start.id == id }
+            ?: _composerSend.value?.takeIf { it.start.id == id } ?: return
+        startingSends.remove(send.key, send)
+        promptDisplayed(send)
+        if (restore) {
+            // The backend never submitted the prompt, so its hidden context still needs to go.
+            GlobalContext.forget(send.key.chat)
+            ai.antigem.data.memory.AgentMemory.forget(send.key.chat)
+            returnDraft(send.key, send.prompt.content, send.prompt.attachments)
+        }
     }
 
     /** Backends synchronously take the composer's files. Preserve files added for the next draft. */
     private inline fun withSendAttachments(attachments: List<ChatAttachment>, delivery: QueueDelivery?, send: () -> Unit) {
         if (delivery != null) return send()
-        val next = _attachments.value
+        val sent = attachments.mapTo(hashSetOf()) { it.id }
+        val next = _attachments.value.filterNot { it.id in sent }
         _attachments.value = attachments
         try {
             send()
@@ -892,7 +981,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun sendExpanded(
-        content: String, typed: String, attachments: List<ChatAttachment>, delivery: QueueDelivery?, destination: QueueKey?
+        content: String, typed: String, attachments: List<ChatAttachment>, delivery: QueueDelivery?, destination: QueueKey?,
+        outgoing: ComposerSend?
     ): Boolean {
         val jarvis = ai.antigem.data.jarvis.JarvisController
         val chatId = destination?.chat ?: currentConversation.value?.id
@@ -903,14 +993,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val expanded = if (listed.isEmpty()) typed
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(listed)).filter { it.isNotBlank() }.joinToString("\n\n")
         // a Jarvis chat on screen: its message carries Jarvis' hidden note (or goes to the voice Jarvis chat as a typed turn)
-        val jarvisIntercepted = (if (jarvis.isAttached) jarvis.interceptScreenMessage(chatId, expanded) else expanded) ?: return true
-        // the sidebar searches the user's own words: index them at send time (before the model sees expansions)
+        val jarvisIntercepted = (if (jarvis.isAttached) jarvis.interceptScreenMessage(chatId, expanded) else expanded)
+            ?: run { outgoing?.let(::promptDisplayed); return true }
+        // [FORK] sidebar search indexes the user's own words at send time
         ai.antigem.data.search.ChatSearchCache.onPromptSent(chatId, content)
         // a Teams member's chat: its turn notes go in front (no global context or Agent Memory: members have their own),
         // or the Team core sends it itself (a new DM's first message, a fresh start) and opens the chat
         val intercepted = (if (jarvisIntercepted === expanded) ai.antigem.data.teams.TeamCore.interceptScreenMessage(chatId, expanded) else jarvisIntercepted)
-            ?: run { _attachments.value = emptyList(); return true }
-        rememberCopies(chatId, refs)
+            ?: run { outgoing?.let(::promptDisplayed); _attachments.value = emptyList(); return true }
         // a normal chat (a Jarvis chat carries its own guide instead): the app's global context goes in front
         val normal = intercepted === expanded
         // ...unless the message starts with the agent's own command: then it goes after the command, or waits
@@ -920,6 +1010,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 GlobalContext.outgoing(chatId, messages.value.any { it.role == MessageRole.USER })
             } else null
             fun dispatch(note: String?, deferred: Boolean = false) {
+                if (outgoing != null && !ownsSend(outgoing)) {
+                    finishSend(outgoing.start.id, restore = true)
+                    return
+                }
+                val target = if (delivery != null) queueTarget() else null
+                if (delivery != null && (target == null || destination != target.key || !target.accepts(delivery.steerTurn))) {
+                    if (deferred || delivery.steerTurn != null) delivery.defer() else delivery.rejected()
+                    return
+                }
                 val blocks = listOfNotNull(memory, note).map(PromptExpansion::hidden)
                 val prompt = if (normal) expanded else intercepted
                 val prepared = when {
@@ -931,9 +1030,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 context?.fingerprint?.let { stampGlobalContext(chatId, it) }
                 if (memory != null) ai.antigem.data.memory.AgentMemory.markSent(chatId ?: currentConversation.value?.id)
                 val backend = backendOf(currentConversation.value?.agent)
-                if (deferred) {
+                if (outgoing != null) startingSends[outgoing.key] = outgoing
+                store.sending = outgoing?.start
+                try {
                     withSendAttachments(attachments, delivery) { backend.sendMessage(prepared, delivery) }
-                } else backend.sendMessage(prepared, delivery)
+                } finally {
+                    store.sending = null
+                }
             }
             if (destination != null && context != null && context.needsResolution) {
                 prepareContextSend(destination, content, attachments, delivery, prepare = {
@@ -952,7 +1055,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Settings → Agents → Agent memory: a chat's first message also carries the memory text from the bridge (it
         // waits for it briefly); messages typed meanwhile go after it, in order
-        memoryWait?.let { w -> w.queue += send; return true }
+        memoryWait?.let { w ->
+            w.queue += send
+            if (delivery == null) {
+                w.followUps += ContextDraft(content, attachments)
+                _attachments.value = emptyList()
+            }
+            return true
+        }
         val conv = currentConversation.value
         val hasEarlier = messages.value.any { m -> m.role == MessageRole.USER }
         // (not an Antigravity cloud chat: it runs in Google's cloud and cannot read the memory files)
@@ -966,7 +1076,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             send(null)
             return true
         }
-        val wait = MemoryWait(chatId).also { it.queue += send }
+        val wait = MemoryWait(outgoing).also { it.queue += send }
+        if (outgoing != null) _attachments.value = emptyList()
         memoryWait = wait
         wait.job = viewModelScope.launch {
             val memory = kotlinx.coroutines.withTimeoutOrNull(ai.antigem.data.memory.AgentMemory.waitMs() + 500) {
@@ -978,8 +1089,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** A chat's first message waiting (briefly) for its Agent memory text, and the messages typed meanwhile. */
-    private class MemoryWait(val chatId: String? = null) {
+    private class MemoryWait(val outgoing: ComposerSend?) {
         val queue = mutableListOf<(String?) -> Unit>()
+        val followUps = mutableListOf<ContextDraft>()
         var job: kotlinx.coroutines.Job? = null
     }
     private var memoryWait: MemoryWait? = null
@@ -989,7 +1101,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (memoryWait !== wait) return
         memoryWait = null
         wait.queue.forEachIndexed { i, send -> send(if (i == 0) memory else null) }
-        if (memory != null) ai.antigem.data.memory.AgentMemory.markSent(wait.chatId ?: currentConversation.value?.id)
+        if (memory != null) ai.antigem.data.memory.AgentMemory.markSent(wait.outgoing?.key?.chat ?: currentConversation.value?.id)
     }
 
     /** Leaving the chat (another one, a new one, a fork): a message still waiting for its memory text goes now, without it. */
@@ -1009,7 +1121,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private var contextSendJob: Job? = null
     private var discardContextSend: ContextSend? = null
 
-    private fun selectedContextKey(): QueueKey? = store.currentConversation.value?.let { QueueKey(it.agent, it.id) }
+    private fun selectedContextKey(): QueueKey? = store.currentConversation.value?.let { queueKey(it.agent, it.id) }
 
     internal fun ownsContextSend(send: ContextSend) = send.key == selectedContextKey()
 
@@ -1025,6 +1137,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (_contextSend.value?.key == selectedContextKey()) contextSendJob?.cancel()
     }
 
+    private fun returnDraft(key: QueueKey, content: String, attachments: List<ChatAttachment>) {
+        _returnedContextDrafts.update { drafts ->
+            val older = drafts[key]
+            val text = listOfNotNull(older?.text, content).filter { it.isNotBlank() }.joinToString("\n")
+            drafts + (key to ContextDraft(text, older?.attachments.orEmpty() + attachments))
+        }
+    }
+
     private fun prepareContextSend(
         key: QueueKey,
         content: String,
@@ -1034,6 +1154,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         dispatch: (String) -> Unit
     ) {
         val pending = ContextSend(key, content)
+        val outgoing = _composerSend.value?.takeIf { delivery == null && it.key == key }
         if (delivery == null && attachments.isNotEmpty()) {
             val sentIds = attachments.map { it.id }.toHashSet()
             _attachments.update { files -> files.filterNot { it.id in sentIds } }
@@ -1044,7 +1165,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val note = prepare()
                 currentCoroutineContext().ensureActive()
-                if (!ownsContextSend(pending)) return@launch
+                if (!ownsContextSend(pending) || queueTarget(forQueue = delivery != null)?.available == false) return@launch
                 // A guide may hand off to a second preparation for global context variables.
                 _contextSend.value = null
                 contextSendJob = null
@@ -1056,13 +1177,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     contextSendJob = null
                 }
                 if (!handedOff) {
+                    outgoing?.let(::promptDisplayed)
                     if (delivery != null) delivery.defer()
                     else if (discardContextSend === pending) attachments.forEach(::discardAttachment)
-                    else _returnedContextDrafts.update { drafts ->
-                        val older = drafts[key]
-                        val text = listOfNotNull(older?.text, content).filter { it.isNotBlank() }.joinToString("\n")
-                        drafts + (key to ContextDraft(text, older?.attachments.orEmpty() + attachments))
-                    }
+                    else returnDraft(key, content, attachments)
                 }
                 discardContextSend = null
             }
@@ -1301,10 +1419,41 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _showArchivedChats = MutableStateFlow(false)
     val showArchivedChats: StateFlow<Boolean> = _showArchivedChats.asStateFlow()
     fun setShowArchivedChats(on: Boolean) { _showArchivedChats.value = on }
+    internal fun stopConfirmation(): () -> Unit {
+        val key = selectedContextKey()
+        fun request() = _composerSend.value?.takeIf { it.key == key } ?: startingSends[key]
+        val start = request()?.start
+        val turn = queueTarget()?.turn
+        return {
+            if (key != null && key == selectedContextKey() && when {
+                start != null -> request()?.start === start || (request() == null && turn != null && queueTarget()?.turn == turn)
+                turn != null -> queueTarget()?.turn == turn
+                else -> isCurrentChatActivelyRunning.value && request() == null
+            }) stopStreaming()
+        }
+    }
+
     fun stopStreaming() {
-        cancelContextSend()
-        val conv = store.currentConversation.value
-        backendOf(conv?.agent).stopStreaming()
+        val key = selectedContextKey() ?: return
+        if (_contextSend.value?.key == key || memoryWait?.outgoing?.key == key) {
+            messageQueue.finished(key.agent, key.chat, stopped = true, userStop = true)
+            if (_contextSend.value?.key == key) cancelContextSend()
+            else memoryWait?.let { wait ->
+                memoryWait = null
+                wait.job?.cancel()
+                wait.outgoing?.let { finishSend(it.start.id, restore = true) }
+                wait.followUps.forEach { returnDraft(key, it.text, it.attachments) }
+                messageQueue.refresh()
+            }
+            return
+        }
+        val send = startingSends[key]
+        // The AGY backend owns cancellation across cloud uploads and cascade creation.
+        if (send != null && key.agent != AgentKind.AGY && send.start.stop()) {
+            messageQueue.finished(key.agent, key.chat, stopped = true, userStop = true)
+            return
+        }
+        store.stop(messageQueue, backendOf(store.currentConversation.value?.agent))
     }
 
     /** Messages sent while the agent was working, waiting to be delivered (queued-messages card). */
@@ -1451,15 +1600,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val conversations: StateFlow<List<Conversation>> = combine(
         // Teams' own chats (a member's seat in a group, side chats, tasks) are not listed; DMs the user opened are
         combine(allConversations, ai.antigem.data.agent.HiddenChats.hiddenFromList) { all, hidden ->
-            if (hidden.isEmpty()) all else all.filter { it.id !in hidden }
+            all.withoutHiddenChats(hidden)
         },
         ai.antigem.data.jarvis.JarvisPreferences.chatIds, ai.antigem.data.jarvis.JarvisPreferences.enabled.state,
         ai.antigem.data.jarvis.JarvisPreferences.jarvisInAll.state, ai.antigem.data.jarvis.JarvisManagers.managers
     ) { all, jarvisIds, jarvisOn, inAll, managers ->
         when {
             !jarvisOn || jarvisIds.isEmpty() || inAll == "all" -> all
-            inAll == "text" -> all.filter { it.id !in jarvisIds || it.id in managers.keys }
-            else -> all.filter { it.id !in jarvisIds }
+            inAll == "text" -> all.withoutHiddenChats(jarvisIds - managers.keys)
+            else -> all.withoutHiddenChats(jarvisIds)
         }
     }.stateIn(historyScope, SharingStarted.Eagerly, emptyList())
 
@@ -2389,6 +2538,115 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isSearchingConversations = MutableStateFlow(false)
     val isSearchingConversations: StateFlow<Boolean> = _isSearchingConversations.asStateFlow()
+    /** A fresh snapshot from the selected backend. Combined UI flows may still describe the previous chat. */
+    private fun queueKey(agent: AgentKind, id: String) = QueueKey(agent, id, when {
+        agent == AgentKind.LOCAL || !AuthPreferences.currentRemoteMode -> "local"
+        agent == AgentKind.AGY -> AuthPreferences.currentHubUrl
+        else -> AuthPreferences.currentBridgeHttpUrl
+    })
+
+    private fun queueTarget(): QueueTarget? = queueTarget(forQueue = true)
+
+    private fun queueTarget(forQueue: Boolean): QueueTarget? {
+        val c = store.currentConversation.value ?: return null
+        if (c.readOnly || c.agent !in enabledAgents.value || ai.antigem.data.agent.HiddenChats.isQuiet(c.id) ||
+            ai.antigem.data.jarvis.JarvisController.isJarvisTarget(c.id) ||
+            ai.antigem.data.teams.TeamCore.memberOfListedChat(c.id) != null) return null
+        val backend = backendOf(c.agent)
+        val turn = backend.queueTurn.value?.takeIf { it.chat == c.id }
+        val available = when (c.agent) {
+            AgentKind.AGY -> systemConnectionState.value.canSend && !agyBackend.isReconnecting.value && !agyBackend.readFailed.value
+            AgentKind.CLAUDE -> claudeAccount.state.value.withCustomModels(
+                ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(claudeBackend.selectedModelId.value).isNotBlank()
+            ) == ai.antigem.data.agent.claude.ClaudeStatus.READY
+            AgentKind.CODEX -> codexBackend.state.value.withCustomModels(
+                ai.antigem.data.agent.codex.codexProviderOf(codexBackend.selectedModelId.value).isNotBlank()
+            ) == ai.antigem.data.agent.codex.CodexState.READY
+            AgentKind.OPENCODE -> openCodeBackend.state.value == ai.antigem.data.agent.opencode.OpenCodeState.READY
+            AgentKind.DSH -> dshBackend.state.value == ai.antigem.data.agent.dsh.DshState.READY
+            AgentKind.LOCAL -> localBackend.state.value == ai.antigem.data.agent.local.LocalState.READY &&
+                (!localBackend.engineBusy.value || turn != null)
+        }
+        val waiting = when (c.agent) {
+            AgentKind.AGY -> agyBackend.hasPendingSend(c.id) || agyBackend.isCurrentChatActivelyRunning.value || agyBackend.isCurrentChatBackgroundActive.value ||
+                trajectoryEngine.isWaitingInteraction || pendingApprovals.value.isNotEmpty() || agyBackend.queuedMessages.value.isNotEmpty()
+            AgentKind.CLAUDE -> claudeBackend.isCurrentChatActivelyRunning.value || claudeBackend.pendingPermissions.value.isNotEmpty() ||
+                claudeBackend.queuedMessages.value.isNotEmpty() || claudeBackend.isCompacting.value
+            AgentKind.CODEX -> codexBackend.pendingApprovals.value.isNotEmpty() || codexBackend.queuedMessages.value.isNotEmpty()
+            AgentKind.OPENCODE -> openCodeBackend.pendingPermissions.value.isNotEmpty()
+            AgentKind.DSH -> dshBackend.pendingApprovals.value.isNotEmpty() || dshBackend.queuedMessages.value.isNotEmpty()
+            AgentKind.LOCAL -> false
+        }
+        val preparing = _contextSend.value?.key == queueKey(c.agent, c.id)
+        val busy = waiting || backend.isStreaming.value || memoryWait != null || preparing || turn != null
+        val ready = available && (!forQueue || (!backend.isLoadingConversation.value &&
+            (c.agent != AgentKind.AGY || !agyBackend.refreshingRead.value)))
+        val canInterrupt = ready && turn != null && memoryWait == null && !preparing && when (c.agent) {
+            AgentKind.AGY -> !agyBackend.hasPendingSend(c.id) && !trajectoryEngine.isWaitingInteraction &&
+                pendingApprovals.value.isEmpty() && agyBackend.queuedMessages.value.isEmpty()
+            AgentKind.CLAUDE -> !claudeBackend.isCompacting.value && claudeBackend.pendingPermissions.value.isEmpty() &&
+                claudeBackend.queuedMessages.value.isEmpty()
+            else -> !waiting
+        }
+        val last = backend.messages.value.lastOrNull()
+        val finished = !busy && last?.conversationId == c.id && last.role == MessageRole.ASSISTANT && !last.isStreaming
+        return QueueTarget(
+            queueKey(c.agent, c.id), busy, ready,
+            failed = backend.conversationError.value != null || (finished && last.content.contains("<!-- error")),
+            completedHistory = finished, canSendNow = canInterrupt, turn = turn,
+            canSteer = c.agent == AgentKind.CODEX && canInterrupt
+        )
+    }
+
+    val messageQueue = MessageQueueManager(
+        viewModelScope, AndroidQueueStorage(application), ::queueTarget,
+        deliver = { key, delivery ->
+            if (key == queueTarget()?.key) sendNow(delivery.message.text, delivery)
+            else if (delivery.steerTurn != null) delivery.defer() else delivery.rejected()
+        },
+        interrupt = { key, turn, message ->
+            backendOf(key.agent).interruptForQueue(turn, message)
+        },
+        storageError = {
+            ai.antigem.ui.components.AppToastHelper.showToast(L.queue.storageError, ai.antigem.ui.components.ChatToastType.ERROR)
+        }
+    )
+
+    init {
+        store.onSendCancelled = { id -> viewModelScope.launch { finishSend(id, restore = true) } }
+        store.onSendQueued = { id -> viewModelScope.launch { finishSend(id, restore = false) } }
+        store.bindQueue(viewModelScope, { agent, chat, failed, stopped ->
+            startingSends.remove(queueKey(agent, chat))?.let {
+                if (failed || stopped) promptDisplayed(it)
+            }
+            messageQueue.finished(agent, chat, failed, stopped)
+        }, { agent, from, to ->
+            fun move(send: ComposerSend?) = if (send != null && send.key.agent == agent && send.key.chat == from)
+                send.moved(to) else send
+            startingSends.remove(queueKey(agent, from))?.moved(to)?.let { startingSends[it.key] = it }
+            _composerSend.update(::move)
+            messageQueue.rekey(agent, from, to)
+        })
+        viewModelScope.launch {
+            store.currentConversation.collect {
+                if (_contextSend.value?.let(::ownsContextSend) == false) contextSendJob?.cancel()
+            }
+        }
+        viewModelScope.launch {
+            // State changes wake the queue. Only a backend terminal event releases the next automatic send.
+            merge(
+                store.currentConversation, isCurrentChatActivelyRunning, isCurrentChatBackgroundActive,
+                isStreaming, agentLoading, conversationError, queuedMessages, selectedModelId, enabledAgents,
+                systemConnectionState, agyBackend.isReconnecting, agyBackend.refreshingRead, agyBackend.readFailed, agyBackend.pendingSendChat, pendingApprovals,
+                claudeAccount.state, claudeBackend.pendingPermissions, claudeBackend.isCompacting,
+                openCodeBackend.state, openCodeBackend.pendingPermissions, codexBackend.state,
+                codexBackend.pendingApprovals, dshBackend.state, dshBackend.pendingApprovals,
+                localBackend.state, localBackend.engineBusy,
+                agyBackend.queueTurn, claudeBackend.queueTurn, codexBackend.queueTurn,
+                openCodeBackend.queueTurn, dshBackend.queueTurn, localBackend.queueTurn
+            ).conflate().collect { messageQueue.refresh() }
+        }
+    }
 
     init {
         try {

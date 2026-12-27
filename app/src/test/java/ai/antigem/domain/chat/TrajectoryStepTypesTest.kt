@@ -160,6 +160,20 @@ class TrajectoryStepTypesTest {
     }
 
     @Test
+    fun aSinglePlannerRequestKeepsItsCacheCountersAndOriginalTimestamp() {
+        val steps = listOf(
+            """{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"$done","user_input":{"query":"go"}}""",
+            """{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"$done","planner_response":{"response":"ok"},"metadata":{"created_at":"1970-01-01T00:00:12.345Z","model_usage":{"input_tokens":"7","output_tokens":"9","cache_read_tokens":"15","cache_write_tokens":"3"}}}"""
+        ).map { HubProtoJson.decode(Step.ADAPTER, it) }
+        val reply = TrajectoryEngine().apply { reset("conv") }.ingestStepsDirect(steps, "conv")
+            .last { it.role == MessageRole.ASSISTANT }
+        val call = reply.tokenUsage!!.apiCalls.single()
+        assertEquals(15, call.cacheRead)
+        assertEquals(3, call.cacheWrite)
+        assertEquals(12345L, call.atMs)
+    }
+
+    @Test
     fun eachModelCallOfAReplyKeepsItsUsage() {
         fun planner(input: Int, output: Int, thinking: Int, cache: Int, id: String) =
             """{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"$done","planner_response":{"response":"ok"},"metadata":{"model_usage":{"input_tokens":"$input","output_tokens":"$output","thinking_output_tokens":"$thinking","cache_read_tokens":"$cache","response_id":"$id"}}}"""

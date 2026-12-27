@@ -85,7 +85,7 @@ fun NewProjectDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     )
                                 }
-                                innerTextField()
+                                ai.antigem.ui.components.FieldViewport(innerTextField)
                             }
                         }
                     )

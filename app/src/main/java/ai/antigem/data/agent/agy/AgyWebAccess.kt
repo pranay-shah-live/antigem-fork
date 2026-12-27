@@ -15,14 +15,20 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /** `GET /api/agy/web`: a one-time login link to agy's own web UI (through the bridge's proxy), opening a chat. */
-data class AgyWebLink(
+class AgyWebLink(
     val success: Boolean,
     val webEnabled: Boolean,
     /** false: the hub is not running (the link would show an error page) */
     val hubOnline: Boolean,
-    val url: String,
-    val error: String?
-)
+    val url: String
+) {
+    companion object {
+        private val login = Regex("""http://127\.0\.0\.1:([1-9][0-9]{0,4})/__antigem/login\?t=[A-Za-z0-9_-]{43}""")
+
+        internal fun valid(url: String, port: Int, ttl: Int): Boolean =
+            port in 1024..65535 && ttl in 1..120 && login.matchEntire(url)?.groupValues?.get(1)?.toIntOrNull() == port
+    }
+}
 
 /**
  * Browser access to Antigravity's web UI. agy is patched to accept only the app's secret header, which its web page
@@ -44,38 +50,46 @@ object AgyWebAccess {
             val isJson = text.trimStart().startsWith("{")
             when {
                 r.code == 404 && !isJson -> error(L.agent.agyWebAccess.thisServerIsOlderThanThe)
-                !isJson -> error(text.trim().take(200).ifBlank { L.agent.agyWebAccess.theServerAnsweredHttpCode(r.code.toString()) })
+                !isJson -> error(L.agent.agyWebAccess.theServerAnsweredHttpCode(r.code.toString()))
                 else -> JSONObject(text)
             }
         }
     }
 
     /** A login link opening chat [cascadeId] (null: the web UI's home). "Off" and "hub not running" are answers, not failures. */
-    suspend fun link(cascadeId: String?): Result<AgyWebLink> = runCatching {
+    suspend fun link(cascadeId: String?, bridge: String = base()): Result<AgyWebLink> = runCatching {
         val q = cascadeId?.takeIf { it.isNotBlank() }?.let { "?cascade=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
-        val o = execute(Request.Builder().url(base() + "/api/agy/web" + q).get().build())
+        check(bridge == base()) { L.agyAccess.targetChanged }
+        val o = execute(Request.Builder().url(bridge + "/api/agy/web" + q).header("Cache-Control", "no-store").get().build())
+        check(bridge == base()) { L.agyAccess.targetChanged }
         val link = AgyWebLink(
             success = o.optBoolean("success"),
             webEnabled = o.optBoolean("web_enabled"),
             hubOnline = o.optBoolean("hub_online", true),
-            url = o.optString("url"),
-            error = o.optString("error").ifBlank { null }
+            url = o.optString("url")
         )
+        if (link.success) check(AgyWebLink.valid(link.url, o.optInt("port"), o.optInt("expires_in"))) {
+            L.agyAccess.browserRetry
+        }
         _enabled.value = link.webEnabled
         link
     }
 
     /** Reads the setting. */
-    suspend fun refresh(): Result<Boolean> = runCatching {
-        val o = execute(Request.Builder().url(base() + "/api/agy/web/settings").get().build())
+    suspend fun refresh(bridge: String = base()): Result<Boolean> = runCatching {
+        check(bridge == base()) { L.agyAccess.targetChanged }
+        val o = execute(Request.Builder().url(bridge + "/api/agy/web/settings").get().build())
+        check(bridge == base()) { L.agyAccess.targetChanged }
         if (!o.optBoolean("success")) error(o.optString("error").ifBlank { "the server did not answer" })
         o.optBoolean("enabled").also { _enabled.value = it }
     }
 
     /** Turns browser access on or off (off signs every browser out). */
-    suspend fun setEnabled(on: Boolean): Result<Boolean> = runCatching {
+    suspend fun setEnabled(on: Boolean, bridge: String = base()): Result<Boolean> = runCatching {
+        check(bridge == base()) { L.agyAccess.targetChanged }
         val body = JSONObject().put("enabled", on).toString().toRequestBody(jsonType)
-        val o = execute(Request.Builder().url(base() + "/api/agy/web/settings").post(body).build())
+        val o = execute(Request.Builder().url(bridge + "/api/agy/web/settings").post(body).build())
+        check(bridge == base()) { L.agyAccess.targetChanged }
         _enabled.value = o.optBoolean("enabled")
         if (!o.optBoolean("success")) error(o.optString("error").ifBlank { "the server did not answer" })
         o.optBoolean("enabled")

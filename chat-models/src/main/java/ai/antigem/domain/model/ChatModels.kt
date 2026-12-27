@@ -95,7 +95,7 @@ data class TokenUsage(
     val requestIds: List<String> = emptyList(),
     /** The permission mode the prompt was sent in (Claude: "auto", "acceptEdits", "plan"…). */
     val permissionMode: String? = null,
-    /** What each API call of the reply used, in order, when the reply took more than one. */
+    /** What each API call used, in order, when the agent reports individual requests. */
     val apiCalls: List<ApiCallUsage> = emptyList()
 )
 
@@ -108,7 +108,9 @@ data class ApiCallUsage(
     val cacheWrite: Int = 0,
     val requestId: String? = null,
     /** What the call cost, when the agent says (OpenCode). */
-    val cost: Double? = null
+    val cost: Double? = null,
+    /** Original request timestamp, never the time a client reopened its history. */
+    val atMs: Long? = null
 )
 
 @Serializable
@@ -152,7 +154,9 @@ data class ChatMessage(
      * Who wrote this message: null = the chat's own agent, "jarvis" = a Jarvis reply the app added to this chat
      * (Jarvis called in with "/jarvis …", see JarvisGuest). The agent's own transcript never contains these.
      */
-    val author: String? = null
+    val author: String? = null,
+    /** The originating composer request when a server row has a different checkpoint key. */
+    @kotlinx.serialization.Transient val clientMessageId: String? = null
 )
 
 @Serializable

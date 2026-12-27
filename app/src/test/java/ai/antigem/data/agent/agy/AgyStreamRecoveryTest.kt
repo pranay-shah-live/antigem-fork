@@ -69,6 +69,40 @@ class AgyStreamRecoveryTest {
         assertTrue(guard.resumed(126_000))
     }
 
+    @Test fun foregroundChecksDoNotImplyAConnectionFailure() {
+        for (away in listOf(3_000L, 14_000L, 15_000L, 120_000L)) {
+            for (recentFrame in listOf(false, true)) {
+                val guard = AgyResumeGuard()
+                val recovery = AgyReadRecovery()
+                guard.hidden(1_000)
+                if (recentFrame) guard.progressed(1_000 + away - 100)
+                if (guard.resumed(1_000 + away)) assertTrue(recovery.beginRefresh())
+                assertEquals(away, guard.lastAbsenceMs)
+                assertFalse(guard.resumed(1_001 + away))
+                assertEquals(away >= 15_000 && !recentFrame, recovery.refreshingRead.value)
+                assertFalse(recovery.isReconnecting.value)
+                if (recovery.refreshingRead.value) assertFalse(recovery.beginRefresh())
+                recovery.finish()
+                assertFalse(recovery.refreshingRead.value)
+                assertFalse(recovery.isReconnecting.value)
+            }
+        }
+    }
+
+    @Test fun lostReadEscalatesASilentRefreshAndCannotBeHiddenByAnotherResume() {
+        val recovery = AgyReadRecovery()
+        assertTrue(recovery.beginRefresh())
+        recovery.retry()
+        assertTrue(recovery.isReconnecting.value)
+        assertFalse(recovery.refreshingRead.value)
+        assertFalse(recovery.beginRefresh())
+        recovery.finish()
+        assertFalse(recovery.isReconnecting.value)
+        assertTrue(recovery.beginRefresh())
+        recovery.finish()
+        assertFalse(recovery.refreshingRead.value)
+    }
+
     @Test fun disconnectsBackOffAndStayCapped() {
         assertEquals(listOf(1000L, 2000L, 4000L, 8000L, 16000L, 30000L, 30000L),
             (0..6).map { liveReadRetryDelay(null, it) })

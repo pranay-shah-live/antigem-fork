@@ -12,8 +12,6 @@ import ai.antigem.data.jarvis.JarvisTasks
 import ai.antigem.i18n.L
 import ai.antigem.ui.chat.ChatViewModel
 import android.app.Application
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -46,8 +44,6 @@ import kotlinx.coroutines.launch
  * Runs on [AttentionHub]'s thread and only when the feed changes.
  */
 object AgentNotifier {
-    internal const val CH_NEEDS = "agent_needs_you"
-    internal const val CH_DONE = "agent_finished"
     private const val NOTIF_ID = 7802
     private const val TAG_NEEDS = "needs:"
     private const val TAG_DONE = "done:"
@@ -59,11 +55,12 @@ object AgentNotifier {
     private var startedAt = 0L
 
     private val _on = MutableStateFlow(true)
-    /** The whole system (Settings → Agents → Chat notifications): off = no notification, no banner, no "Working" line. */
+    /** Settings → Notifications & alerts → Chat notifications. */
     val notificationsOn: StateFlow<Boolean> = _on.asStateFlow()
 
     fun setNotificationsOn(on: Boolean) {
         _on.value = on
+        if (!on) BannerChime.stop()
         prefs?.edit()?.putBoolean("notifications_on", on)?.apply()
         AttentionHub.scope.launch {
             if (!on) {
@@ -91,6 +88,15 @@ object AgentNotifier {
     /** While AntiGem is in front: a banner for other chats. */
     val inAppBanner: StateFlow<Boolean> = _bannerOn.asStateFlow()
 
+    private val _sound = MutableStateFlow(true)
+    val notificationSound = _sound.asStateFlow()
+
+    fun setNotificationSound(enabled: Boolean) {
+        _sound.value = enabled
+        prefs?.edit()?.putBoolean("notification_sound", enabled)?.apply()
+        if (!enabled) BannerChime.stop()
+    }
+
     fun setNotifyNeedsYou(on: Boolean) {
         _needsYou.value = on
         prefs?.edit()?.putBoolean("notify_needs_you", on)?.apply()
@@ -104,7 +110,7 @@ object AgentNotifier {
     }
 
     private val _vibrateNeeds = MutableStateFlow(true)
-    /** A short double buzz when a chat starts waiting for an approval or an answer (Settings → Agents). */
+    /** A short double buzz when a chat starts waiting for an approval or an answer. */
     val vibrateNeedsYou: StateFlow<Boolean> = _vibrateNeeds.asStateFlow()
 
     fun setVibrateNeedsYou(on: Boolean) {
@@ -240,6 +246,7 @@ object AgentNotifier {
             _needsYou.value = p.getBoolean("notify_needs_you", true)
             _finished.value = p.getBoolean("notify_finished", true)
             _bannerOn.value = p.getBoolean("in_app_banner", true)
+            _sound.value = p.getBoolean("notification_sound", true)
             _vibrateNeeds.value = p.getBoolean("vibrate_needs_you", true)
         }
         AttentionHub.scope.launch { AttentionHub.chats.collect { onChats(it) } }
@@ -287,22 +294,13 @@ object AgentNotifier {
             return
         }
         if (!eligible(c)) return
-        if (fresh.isNotEmpty() && fresh.first().since >= startedAt) {
+        val newRequest = fresh.firstOrNull { it.since >= startedAt }
+        if (newRequest != null) {
             petCue(c, PetCue.NEEDS_YOU, visible, open)
             // on any screen, even this chat's: the user may be reading something else while it waits
             if (_vibrateNeeds.value) buzzNeeds()
         }
-        if (fresh.isEmpty()) {
-            // one of several was answered: the notification shows the next, quietly
-            if (!visible && needsOn) postNeeds(c, alert = false)
-            return
-        }
-        when {
-            visible && c.id == open -> Unit
-            // a request that waited from before the app started is in the chat list already: no banner for it
-            visible -> if (bannerOn && fresh.first().since >= startedAt) showBanner(c, BannerKind.NEEDS, fresh.first())
-            needsOn -> postNeeds(c, alert = true)
-        }
+        deliver(c, BannerKind.NEEDS, newRequest, visible, open)
     }
 
     /** Two short pulses, so it does not feel like the single "chat finished" buzz (ChatCompletionMonitor). */
@@ -320,10 +318,20 @@ object AgentNotifier {
         if (!eligible(c)) return
         val failed = c.state == AttentionHub.FAILED
         petCue(c, if (failed) PetCue.FAILED else PetCue.DONE, visible, open)
+        deliver(c, if (failed) BannerKind.FAILED else BannerKind.DONE, null, visible, open)
+    }
+
+    private fun deliver(c: ChatState, kind: BannerKind, request: Item?, visible: Boolean, open: String?) {
+        val needs = kind == BannerKind.NEEDS
+        val delivery = chatAlertDelivery(
+            visible = visible, sameChat = c.id == open, banners = bannerOn,
+            eventEnabled = if (needs) needsOn else doneOn,
+            fresh = !needs || request != null, sound = _sound.value
+        ) ?: return
         when {
-            visible && c.id == open -> Unit
-            visible -> if (bannerOn) showBanner(c, if (failed) BannerKind.FAILED else BannerKind.DONE, null)
-            doneOn -> postDone(c)
+            delivery.banner -> showBanner(c, kind, request, alert = delivery.audible)
+            needs -> postNeeds(c, alert = delivery.audible)
+            else -> postDone(c, alert = delivery.audible)
         }
     }
 
@@ -408,7 +416,7 @@ object AgentNotifier {
      * No timer: a banner stays until the user swipes it away, closes it, opens it, goes to that chat, its request is
      * answered, a newer banner takes its place or the app goes to the background.
      */
-    private fun showBanner(c: ChatState, kind: BannerKind, item: Item?) {
+    private fun showBanner(c: ChatState, kind: BannerKind, item: Item?, alert: Boolean = false) {
         val cur = _banner.value
         // a request of another chat stays up; a "finished" does not push it away
         if (cur != null && cur.kind == BannerKind.NEEDS && cur.chatId != c.id && kind != BannerKind.NEEDS) return
@@ -416,6 +424,15 @@ object AgentNotifier {
         val text = if (item != null) describe(item) else endedText(c)
         val k = ++bannerKey
         _banner.value = Banner(c.id, c.agent, title, kind, text, item, item != null && AttentionHub.canAnswerOutside(c, item), k)
+        // Sound belongs to this fresh event, not to recomposition, a replacement
+        // request after answering, or a second window displaying the same banner.
+        if (alert && _sound.value) {
+            val channel = if (kind == BannerKind.NEEDS) ChatAlertChannel.NEEDS else ChatAlertChannel.FINISHED
+            BannerChime.play(app, channel) {
+                _banner.value?.key == k && bannerOn && _sound.value && AttentionHub.appVisible.value &&
+                    vm?.currentConversation?.value?.id != c.id && (if (kind == BannerKind.NEEDS) needsOn else doneOn)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ notifications
@@ -433,21 +450,6 @@ object AgentNotifier {
         cancel(TAG_DONE + chatId)
     }
 
-    private fun ensureChannels() {
-        if (Build.VERSION.SDK_INT < 26) return
-        val sys = app.getSystemService(NotificationManager::class.java) ?: return
-        if (sys.getNotificationChannel(CH_NEEDS) == null) {
-            sys.createNotificationChannel(NotificationChannel(CH_NEEDS, L.attention.notifier.needsYouChannel, NotificationManager.IMPORTANCE_HIGH).apply {
-                description = L.attention.notifier.needsYouChannelInfo
-            })
-        }
-        if (sys.getNotificationChannel(CH_DONE) == null) {
-            sys.createNotificationChannel(NotificationChannel(CH_DONE, L.attention.notifier.finishedChannel, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = L.attention.notifier.finishedChannelInfo
-            })
-        }
-    }
-
     private fun canPost(): Boolean = started && runCatching { nm().areNotificationsEnabled() }.getOrDefault(false)
 
     private fun notify(tag: String, n: android.app.Notification) {
@@ -458,14 +460,14 @@ object AgentNotifier {
         val item = c.waiting.firstOrNull() ?: return
         if (!canPost()) return
         val title = titleOf(c) ?: return
-        ensureChannels()
+        val channel = ChatAlertChannel.NEEDS.ensure(app)
         val text = describe(item)
         val big = buildString {
             append(text)
             item.detail.takeIf { it.isNotBlank() && it != item.text }?.let { append('\n').append(it) }
             if (c.waiting.size > 1) append('\n').append(L.attention.notifier.moreWaiting(c.waiting.size - 1))
         }
-        val b = NotificationCompat.Builder(app, CH_NEEDS)
+        val b = NotificationCompat.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_notif_attention)
             .setContentTitle(title)
             .setContentText(text)
@@ -478,9 +480,9 @@ object AgentNotifier {
             .setContentIntent(openIntent(c))
             .setAutoCancel(true)
             .setOnlyAlertOnce(!alert)
-            .setSilent(!alert)
+            .chatSound(app, alert && _sound.value)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(CH_NEEDS, L.attention.notifier.aChatNeedsYou))
+            .setPublicVersion(publicVersion(channel, L.attention.notifier.aChatNeedsYou))
         var actions = 0
         if (AttentionHub.canAnswerOutside(c, item)) {
             if (AttentionHub.isYesNo(item)) {
@@ -497,17 +499,18 @@ object AgentNotifier {
         notify(TAG_NEEDS + c.id, b.build())
     }
 
-    private fun postDone(c: ChatState) {
+    private fun postDone(c: ChatState, alert: Boolean) {
         if (!canPost()) return
         val title = titleOf(c) ?: return
-        ensureChannels()
+        val channel = ChatAlertChannel.FINISHED.ensure(app)
         val failed = c.state == AttentionHub.FAILED
         val text = endedText(c)
         val sub = listOfNotNull(
             HomeIcons.agentLabel(c.agent),
             duration(c)?.takeIf { !failed && c.final.isNotBlank() }?.let { L.attention.notifier.finishedInValue(it) }
         ).joinToString(" · ")
-        val b = NotificationCompat.Builder(app, CH_DONE)
+        val b = NotificationCompat.Builder(app, channel)
+            .chatSound(app, alert && _sound.value)
             .setSmallIcon(if (failed) R.drawable.ic_notif_attention else R.drawable.ic_notif_check)
             .setContentTitle(title)
             .setContentText(text)
@@ -518,7 +521,7 @@ object AgentNotifier {
             .setContentIntent(openIntent(c))
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(publicVersion(CH_DONE, L.attention.notifier.aChatFinished))
+            .setPublicVersion(publicVersion(channel, L.attention.notifier.aChatFinished))
             .addAction(replyAction(c, title))
             .addAction(0, L.attention.notifier.open, openIntent(c))
         notify(TAG_DONE + c.id, b.build())
@@ -532,7 +535,7 @@ object AgentNotifier {
             return
         }
         val title = vm?.allConversations?.value?.firstOrNull { it.id == chatId }?.title ?: "AntiGem"
-        val n = NotificationCompat.Builder(app, CH_DONE)
+        val n = NotificationCompat.Builder(app, ChatAlertChannel.FINISHED.ensure(app))
             .setSmallIcon(R.drawable.ic_notif_attention)
             .setContentTitle(title)
             .setContentText(L.attention.notifier.didNotWorkValue(error))

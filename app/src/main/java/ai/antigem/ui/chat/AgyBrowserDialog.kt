@@ -1,17 +1,17 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.agy.AgyWebAccess
-import ai.antigem.data.agent.agy.AgyWebLink
+import ai.antigem.data.agent.agy.AgyAccessTarget
 import ai.antigem.data.clipboard.SafeClipboard
-import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.ui.browser.openSignInBrowser
 import ai.antigem.i18n.L
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.browser.BrowserSessionManager
 import ai.antigem.ui.components.AgyAccent
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -43,46 +43,114 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+private enum class BrowserAction { STATUS, ENABLE, APP, EXTERNAL, COPY }
 
 /**
  * Browser access (the Browser chip of an Antigravity chat): agy's own web UI, the same chats, opened on chat
  * [cascadeId] (null: its home page) through the bridge's one-time login link. Off → offers to turn it on.
  */
 @Composable
-fun AgyBrowserDialog(cascadeId: String?, onDismiss: () -> Unit) {
+fun AgyBrowserDialog(vm: ChatViewModel, cascadeId: String?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(true) }
-    var link by remember { mutableStateOf<AgyWebLink?>(null) }
+    val chat = remember { vm.currentConversation.value?.id }
+    var target by remember { mutableStateOf<AgyAccessTarget?>(null) }
+    var enabled by remember { mutableStateOf<Boolean?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    suspend fun load() {
-        loading = true
+    var pending by remember { mutableStateOf<BrowserAction?>(null) }
+
+    fun run(action: BrowserAction) {
+        if (pending != null) return
+        pending = action
         error = null
-        AgyWebAccess.link(cascadeId)
-            .onSuccess {
-                link = it
-                if (!it.success && it.webEnabled) error = if (!it.hubOnline) L.chat.agyBrowser.theAntigravityHubIsNotRunning else it.error
+        scope.launch {
+            try {
+                val host = target ?: AgyAccessTarget.capture(vm.authPreferences).also { target = it }
+                suspend fun stillHere(): Boolean {
+                    ensureActive()
+                    if (vm.currentConversation.value?.id != chat || AgyAccessTarget.capture(vm.authPreferences) != host) {
+                        onDismiss()
+                        return false
+                    }
+                    return true
+                }
+                if (!stillHere()) return@launch
+                when (action) {
+                    BrowserAction.STATUS -> {
+                        val result = AgyWebAccess.refresh(host.bridge).getOrThrow()
+                        if (stillHere()) enabled = result
+                        return@launch
+                    }
+                    BrowserAction.ENABLE -> {
+                        val result = AgyWebAccess.setEnabled(true, host.bridge).getOrThrow()
+                        if (stillHere()) enabled = result
+                        return@launch
+                    }
+                    else -> Unit
+                }
+                // Start the two-minute clock only after the user has chosen what to do.
+                if (host.remote && action != BrowserAction.COPY) return@launch
+                val link = AgyWebAccess.link(cascadeId, host.bridge).getOrThrow()
+                if (!stillHere()) return@launch
+                enabled = link.webEnabled
+                if (!link.success) {
+                    error = when {
+                        !link.webEnabled -> null
+                        !link.hubOnline -> L.chat.agyBrowser.theAntigravityHubIsNotRunning
+                        else -> L.agyAccess.browserRetry
+                    }
+                    return@launch
+                }
+                when (action) {
+                    BrowserAction.APP -> {
+                        val manager = BrowserSessionManager.instance
+                        manager.ensureInitialized(context.applicationContext)
+                        manager.openUrl(link.url, newTab = true)
+                        vm.requestViewMode("BROWSER")
+                    }
+                    BrowserAction.EXTERNAL -> if (!openSignInBrowser(context, link.url)) {
+                        error = L.agyAccess.browserLaunchFailed
+                        return@launch
+                    }
+                    BrowserAction.COPY -> {
+                        if (!SafeClipboard.copy(context, "Antigravity", link.url, sensitive = true)) return@launch
+                        AppToastHelper.showToast(L.chat.agyBrowser.linkCopied, ChatToastType.SUCCESS)
+                    }
+                    else -> return@launch
+                }
+                onDismiss()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Intent errors can include the entire credential.
+                error = when (e.message) {
+                    L.agent.agyWebAccess.thisServerIsOlderThanThe -> L.agent.agyWebAccess.thisServerIsOlderThanThe
+                    L.agyAccess.targetChanged -> L.agyAccess.targetChanged
+                    else -> L.agyAccess.browserRetry
+                }
+            } finally {
+                pending = null
             }
-            .onFailure { error = it.message }
-        loading = false
+        }
     }
-    LaunchedEffect(Unit) { load() }
-    // the link points at 127.0.0.1 of the machine the server runs on
-    val otherMachine = AuthPreferences.currentRemoteMode || AuthPreferences.pcOverride != null
-    val l = link
+    LaunchedEffect(Unit) { run(BrowserAction.STATUS) }
+    val otherMachine = target?.remote == true
+    val loading = pending != null || enabled == null && error == null
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.Language, null, tint = AgyAccent) },
         title = { Text(L.chat.agyBrowser.openInABrowser, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
                     // (the button below shows the progress: one spinner only)
                     loading -> Text(L.chat.agyBrowser.gettingTheLink, fontSize = 13.sp, lineHeight = 18.sp)
-                    l != null && !l.webEnabled -> Text(L.chat.agyBrowser.browserAccessIsOffTurnIt, fontSize = 13.sp, lineHeight = 18.sp)
-                    l != null && l.success -> {
+                    enabled == false -> Text(L.chat.agyBrowser.browserAccessIsOffTurnIt, fontSize = 13.sp, lineHeight = 18.sp)
+                    enabled == true -> {
                         Text(
                             if (cascadeId != null) L.chat.agyBrowser.antigravitysWebPageOpensOnThis else L.chat.agyBrowser.antigravitysWebPageOpensOnIts,
                             fontSize = 13.sp, lineHeight = 18.sp
@@ -95,7 +163,7 @@ fun AgyBrowserDialog(cascadeId: String?, onDismiss: () -> Unit) {
         },
         confirmButton = {
             val progress = when {
-                busy -> L.chat.agyBrowser.turningOn
+                pending == BrowserAction.ENABLE -> L.chat.agyBrowser.turningOn
                 loading -> L.chat.agyBrowser.opening
                 else -> null
             }
@@ -105,47 +173,29 @@ fun AgyBrowserDialog(cascadeId: String?, onDismiss: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text(progress)
                 }
-                l != null && !l.webEnabled -> Button(
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            AgyWebAccess.setEnabled(true)
-                                .onSuccess { busy = false; load() }
-                                .onFailure { busy = false; error = it.message }
-                        }
-                    },
+                enabled == false -> Button(
+                    onClick = { run(BrowserAction.ENABLE) },
                     colors = ButtonDefaults.buttonColors(containerColor = AgyAccent, contentColor = Color.White)
                 ) { Text(L.chat.agyBrowser.turnOn) }
-                l != null && l.success && l.url.isNotBlank() -> Column(horizontalAlignment = Alignment.End) {
-                    Button(
-                        onClick = {
-                            BrowserSessionManager.instance.openUrl(l.url, newTab = true)
-                            ChatViewModelHolder.peek()?.requestViewMode("BROWSER")
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AgyAccent, contentColor = Color.White)
-                    ) {
-                        Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(L.chat.agyBrowser.inTheAppsBrowser)
-                    }
-                    TextButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        onDismiss()
-                    }) { Text(L.chat.agyBrowser.inYourBrowser) }
-                    TextButton(onClick = {
-                        // a sign-in link for 2 minutes: kept out of keyboards' clipboard history
-                        if (SafeClipboard.copy(context, "Antigravity", l.url, sensitive = true)) {
-                            AppToastHelper.showToast(L.chat.agyBrowser.linkCopied, ChatToastType.SUCCESS)
+                enabled == true -> Column(horizontalAlignment = Alignment.End) {
+                    if (!otherMachine) {
+                        Button(
+                            onClick = { run(BrowserAction.APP) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AgyAccent, contentColor = Color.White)
+                        ) {
+                            Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L.chat.agyBrowser.inTheAppsBrowser)
                         }
-                        onDismiss()
-                    }) {
+                        TextButton(onClick = { run(BrowserAction.EXTERNAL) }) { Text(L.chat.agyBrowser.inYourBrowser) }
+                    }
+                    TextButton(onClick = { run(BrowserAction.COPY) }) {
                         Icon(Icons.Outlined.ContentCopy, null, Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(L.chat.agyBrowser.copyTheLink)
                     }
                 }
-                else -> TextButton(onClick = { scope.launch { load() } }) { Text(L.chat.agyBrowser.tryAgain) }
+                else -> TextButton(onClick = { run(BrowserAction.STATUS) }) { Text(L.chat.agyBrowser.tryAgain) }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L.chat.agyBrowser.close) } }

@@ -91,7 +91,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `HOME_SCRIPTS` | Android host | Pending | Keep on phone, review any portable controls |
 | `HOME_TERMINAL` | Android host | Pending | Keep on phone, review any portable controls |
 | `HOME_SECURITY` | Android host | Pending | Keep on phone, review any portable controls |
-| `NOTIFICATIONS` | [37](37.md) | Pending | Pending |
+| `NOTIFICATIONS` | [37](37.md) | Android · `LOCAL` | Chat sound defaults on for this installation across all agent hosts. Requires Chat notifications and the matching event. Foreground also requires the banner. Phone notifications follow Android permission and channel settings. No host write or new remote control. |
 | `CONNECTIONS` | [22](22.md) | Pending | Pending |
 | `DEVICE_TOOLS` | [38](38.md) | Pending | Pending |
 | `EXTENSIONS` | [25](25.md) | Pending | Pending |
@@ -159,12 +159,12 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `BACKUPS` | [38](38.md) | Pending | Pending |
 | `DATA_PROTECTION` | [38](38.md) | Pending | Pending |
 | `PROJECT_CHECKPOINTS` | [29](29.md) | Pending | Pending |
-| `COMMANDS` | [24](24.md) | Pending | Pending |
+| `COMMANDS` | [24](24.md) | Global Turbo and its optional MCP rule affect the selected AGY host, environment and active profile. Require a live settings read, explicit choice and confirmed hub write. Each Android installation remembers the decision locally for that owner. Chat has the same choice on non-cloud AGY sessions. [Source](../../app/src/main/java/ai/antigem/data/agent/agy/AgySecuritySettingsManager.kt), checks pending. | Pending |
 | `ANTIGRAVITY` | [23](23.md) | Pending | Pending |
 | `AGY_ACCOUNT` | [23](23.md) | Pending | Pending |
 | `AGY_ACCOUNTS` | [23](23.md) | Pending | Pending |
 | `AGY_PRIVACY` | [23](23.md) | Pending | Pending |
-| `AGY_RULES` | [23](23.md) | Pending | Pending |
+| `AGY_RULES` | [23](23.md) | Inherits the AGY host and active profile from `COMMANDS`. Manual edits and removals take priority over the Turbo offer. Project presets and artifact review never create a global MCP grant. [Source](../../app/src/main/java/ai/antigem/data/agent/agy/AgyTurboMcp.kt), checks pending. | Pending |
 | `AGY_PROJECTS` | [23](23.md) | Pending | Pending |
 | `AGY_APPROVAL` | [23](23.md) | Pending | Pending |
 | `AGY_CLI` | [23](23.md) | Pending | Pending |

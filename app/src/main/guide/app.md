@@ -66,13 +66,38 @@ Open Settings → Chat & navigation → Sidebar. Turn on **Show agent filter row
 
 Turn on **Show agent icons on chats** to add an icon beside each title. Turn on **Use color for chat icons** to show agent colors independently of the new-chat picker. Agent names, project names and time since last activity have separate switches. Project names are omitted when the workspace is already selected or chats are grouped by workspace. **Icons in the All chats menu** affects only the dropdown.
 
+## Find Codex subagents
+Open the chat sidebar and find the Codex chat that started the work. Tap the number and arrow beside its title to expand its subagents. Tap a child to open its conversation. A child with its own number can also be expanded. If a filter hides the parent, switch to **All chats** and **All projects**.
+
+In the parent chat, a tool card that identifies one spawned thread also offers **Open subagent chat**. If you missed a live update, reopen the parent chat to load its saved subagent activity.
+
 ## Quick chat controls
 Open Settings → Chat & navigation → Agent picker and turn on **Show control chips above the message box**. Swipe the chips sideways to see more. Tap a level to choose another, a switch such as Thinking to toggle it, or Context to inspect usage. Available chips depend on the agent and model. The sliders beside the model still open the full menu.
+
+## Chat notification sound
+Open **Settings → Notifications & alerts** and turn on **Chat notifications**. Under **Presentation**, **Notification sound** is on by default. Turn it off to keep chat alerts quiet. The two vibration switches are independent.
+
+An approval, question, completed reply or error in another chat can play a short chime. With **Banner while AntiGem is open** enabled, you hear it with the banner. In the background, Android handles the notification. Opening a chat or moving an existing request to the notification shade does not play it again.
+
+If alerts stay silent, check notification volume, silent mode and Do Not Disturb. Tap **Android notification settings** on the same page to check the sound assigned to each channel. AntiGem keeps your existing channel choices.
 
 ## Model, thinking, permissions and context
 Tap the model name in the composer to search models, filter providers and see usage when the provider reports it. A missing model can mean the wrong agent, provider, account or an unfinished download. If an agent is busy, it may require waiting for the reply to finish before switching.
 Tap the sliders beside the model name for thinking, effort, mode, permissions, context or prompts. Available controls depend on the agent and model. A two-way choice may be a switch. For agent setup use Settings at the bottom of this menu, equivalent to Settings → Agents → the current agent. Back returns to chat.
 Approvals apply to the requested operation. Read the target and scope before allowing anything. A model's context window is the amount of conversation it can use. A provider's usage quota is a separate limit. Compact summarizes earlier messages and can lose detail. Preserve important instructions before compacting.
+
+## Context and prompt cache
+Tap **Context** above the message box or open the sliders beside the model and choose **Context**. The latest request shows how much of the model’s window the conversation uses. A reply that made several requests can have a larger total in its footer. In Codex, **Compacting** means the summary is still being prepared. After compaction the meter may wait for another request.
+
+Choose **Prompt cache** to see reported reads and writes. When a lifetime is available, the remaining time is an estimate. Reopening the chat does not restart it. **Expiry unknown** means the agent reported cache activity without enough timing information. Some agents provide no cache report.
+
+## Antigravity Turbo and MCP tools
+In a local Antigravity chat, open the sliders and choose **Permissions** → **Turbo**. Check the host shown. **Turbo only** keeps the existing MCP rules. **Also allow all MCP tools** adds a global rule for current and future MCP tools across projects on that host. Only choose this if you trust the tools. Host and administrator restrictions can still require approval.
+
+If Turbo was already on, choose **Keep current rules** to decline the one-time offer. To review or remove a rule, open Antigravity’s **Commands & Permissions** → **Permission rules**. Leaving Turbo removes the rule AntiGem added only if the grant lists are unchanged. A pre-existing or edited rule can stay active. If the hub cannot supply the full configuration, reconnect and refresh before changing permissions.
+
+## Open an Antigravity chat in a browser
+In a non-cloud Antigravity chat, open the sliders and tap **Browser**. Turn on access if needed. Choose **In the app's browser**, **In your browser** or **Copy the link**. When the agent runs on another machine, copy the link and open it on that machine. Each sign-in link works once for two minutes. If it expires, reopen **Browser** to get a fresh link. Keep the link private.
 
 ## Variables in global context
 Open Settings → Agents → Global context. Under Your context, tap Add or open an entry. Place the cursor in the title or instructions, then tap Insert variable to see built-in examples and saved variables. Tap a name to insert it or replace selected text. You can also type `{{` and start a name for suggestions.
@@ -126,6 +151,10 @@ For one agent, open its CLI settings and tap **Check for updates**. If a newer c
 If Codex runs in Termux and reports a missing `libssl.so.4` or `libcrypto.so.4`, open Settings → Agents → Codex → Account & CLI and tap **Refresh and update Codex and OpenSSL**. This requests both OpenSSL and Codex even if Codex is already current. You can also run `pkg install openssl codex` in the phone's Termux terminal.
 
 ## Sending and revisiting work
+After Send, the outgoing message and Stop can appear while the app is still preparing the request. To cancel, tap **Stop** and confirm. If preparation was cancelled before submission, check the message box for your returned draft and files. If delivery was uncertain, check the conversation before sending again.
+
+To see an image Codex inspected, expand the group of steps and then the file tool. Close either to hide the preview. Generated images remain visible on their own.
+
 Tap + and choose Camera to take a picture or Photo to pick one. Document copies a file from your phone to the agent’s machine. Wait for the upload to finish. From Files shares a reference to the original file, which the agent can read or change if it has access. You can also type @ to find a project file.
 While an answer is running, queue controls can hold a follow-up. Sending now can interrupt the current turn depending on the agent. Stop affects the running work. Review the queue separately. Use the prompt list to revisit earlier questions.
 Conversation history, model context, agent memory and project files are separate. For persistent instructions look under Settings → Agents → Global context. Agent memory and Teams member knowledge have their own scopes. Project checkpoints concern files. Before restoring one, review the affected files and preserve later work.

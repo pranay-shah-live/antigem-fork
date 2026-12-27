@@ -1,6 +1,7 @@
 package ai.antigem.ui.attention
 
 import ai.antigem.data.attention.AgentNotifier
+import ai.antigem.data.attention.ChatAlertChannel
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
@@ -55,6 +56,7 @@ fun ChatAlertsSettings() {
     val needsYou by AgentNotifier.notifyNeedsYou.collectAsState()
     val finished by AgentNotifier.notifyFinished.collectAsState()
     val banner by AgentNotifier.inAppBanner.collectAsState()
+    val sound by AgentNotifier.notificationSound.collectAsState()
     ai.antigem.ui.settings.search.searchDependency(!on, "attention.settings.chatNotifications",
         L.attention.settings.chatNotifications) { it.startsWith("attention.settings.") }
     val ready = ai.antigem.ui.settings.LocalSettingsReady.current
@@ -70,12 +72,13 @@ fun ChatAlertsSettings() {
     val system by androidx.compose.runtime.produceState<AlertStatus?>(null, ready, on, resume) {
         if (ready && on) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val manager = NotificationManagerCompat.from(context)
-            fun channel(id: String): ChannelStatus? {
+            fun channel(type: ChatAlertChannel): ChannelStatus? {
                 if (Build.VERSION.SDK_INT < 26) return null
-                val c = manager.getNotificationChannel(id) ?: return null
+                val sys = context.getSystemService(NotificationManager::class.java) ?: return null
+                val c = type.existing(sys) ?: return null
                 return ChannelStatus(c.importance, c.sound != null)
             }
-            AlertStatus(manager.areNotificationsEnabled(), channel(AgentNotifier.CH_NEEDS), channel(AgentNotifier.CH_DONE))
+            AlertStatus(manager.areNotificationsEnabled(), channel(ChatAlertChannel.NEEDS), channel(ChatAlertChannel.FINISHED))
         }
     }
     val allowed = system?.allowed
@@ -134,6 +137,13 @@ fun ChatAlertsSettings() {
             SearchableSetting(SettingsSection.NOTIFICATIONS, L.attention.settings.banner,
                 hint = L.attention.settings.bannerInfo, keywords = "in-app popup top notification") {
                 SettingsSwitch(L.attention.settings.banner, banner, AgentNotifier::setInAppBanner)
+            }
+            SettingsRule()
+            SearchableSetting(SettingsSection.NOTIFICATIONS, L.attention.settings.notificationSound,
+                hint = L.attention.settings.notificationSoundInfo,
+                keywords = "chime tone ping audio mute silent completion question permission approval") {
+                SettingsSwitch(L.attention.settings.notificationSound, sound, AgentNotifier::setNotificationSound,
+                    hint = L.attention.settings.notificationSoundInfo)
             }
             SettingsRule()
             Column(Modifier.searchableSetting(SettingsSection.NOTIFICATIONS, L.attention.settings.soundAndPopUp,

@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.local
 
+import ai.antigem.data.agent.queue.QueueDelivery
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
@@ -284,9 +285,12 @@ class LocalChatBackend(
         prefs.setModel(modelId)
         val c = chat
         if (c != null) {
-            chat = c.copy(modelId = modelId)
-            backendScope.launch(Dispatchers.IO) { chats.save(chat!!); reloadList() }
-            store.currentConversation.value = chat!!.toConversation()
+            // A count from a different tokenizer is no longer a measurement of this chat.
+            val changed = if (c.modelId == modelId) c else c.copy(modelId = modelId, lastTokens = 0)
+            chat = changed
+            if (changed !== c) _contextUsed.value = estimate(changed)
+            backendScope.launch(Dispatchers.IO) { chats.save(changed); reloadList() }
+            store.currentConversation.value = changed.toConversation()
         } else {
             store.currentConversation.value?.takeIf { it.agent == AgentKind.LOCAL }?.let { store.currentConversation.value = it.copy(modelId = modelId) }
         }
@@ -315,11 +319,12 @@ class LocalChatBackend(
 
     // ------------------------------------------------------------------ sending
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String, delivery: QueueDelivery? = null) {
         val text = content.trim()
-        val attachments = store.attachments.value
-        if (text.isEmpty() && attachments.isEmpty()) return
+        val attachments = delivery?.message?.attachments ?: store.attachments.value
+        if (text.isEmpty() && attachments.isEmpty()) { delivery?.rejected(); return }
         if (streamingId != null) {
+            delivery?.rejected()
             _conversationError.value = if (streamingId == openId) L.agent.localChatBackend.waitForTheAnswerToFinish
                 else L.agent.localChatBackend.anotherOnDeviceChatIsStill
             return
@@ -336,6 +341,7 @@ class LocalChatBackend(
                 else -> null
             }
             if (problem != null) {
+                delivery?.rejected()
                 _conversationError.value = problem
                 return@launch
             }
@@ -350,6 +356,7 @@ class LocalChatBackend(
                 messages = base.messages + LocalMessage(id = UUID.randomUUID().toString(), role = "user", content = text),
                 updatedAt = now(), modelId = _selectedModelId.value
             )
+            delivery?.accepted()
             runTurn(withUser, images)
         }
     }
@@ -383,7 +390,7 @@ class LocalChatBackend(
         val i = c.messages.indexOfFirst { it.id == messageId && it.role == "user" }
         if (i < 0 || i <= c.summaryIndex) return
         val text = c.messages[i].content
-        val changed = c.copy(messages = c.messages.take(i), updatedAt = now())
+        val changed = c.copy(messages = c.messages.take(i), updatedAt = now(), lastTokens = 0)
         chat = changed
         backendScope.launch(Dispatchers.IO) { chats.save(changed); reloadList() }
         _contextUsed.value = estimate(changed)
@@ -556,7 +563,7 @@ class LocalChatBackend(
             live = null
             save(done)
             store.onTurnEnded(kind, c.id, false, false)
-            _contextUsed.value = total
+            if (openId == c.id && _selectedModelId.value == model.id) _contextUsed.value = total
             return Outcome.Done
         } catch (e: java.util.concurrent.CancellationException) {
             // Stop (while loading or answering): nothing is saved, the message can be sent again
@@ -638,7 +645,7 @@ class LocalChatBackend(
         )
         val est = tokens(systemPrompt(settings, text))
         save(compacted.copy(lastTokens = est))
-        _contextUsed.value = est
+        if (openId == c.id) _contextUsed.value = est
         return compacted.copy(lastTokens = est)
     }
 

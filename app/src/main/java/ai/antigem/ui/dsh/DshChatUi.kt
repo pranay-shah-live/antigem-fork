@@ -1,9 +1,12 @@
 package ai.antigem.ui.dsh
 
 import ai.antigem.ui.components.AgentControlMenu
-import ai.antigem.ui.components.ChipOrder
+import ai.antigem.domain.model.RequestUsage
+import ai.antigem.ui.components.UsageActions
+import ai.antigem.ui.components.hasChatMessages
+import ai.antigem.ui.components.rememberUsageControls
 import ai.antigem.ui.components.ContextDropdown
-import ai.antigem.ui.components.ContextMeter
+import ai.antigem.ui.components.ContextReading
 import ai.antigem.ui.components.ContextTokenRow
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import ai.antigem.ui.models.ModelPickerPanel
@@ -41,7 +44,6 @@ import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -210,8 +212,19 @@ fun DshControlsStrip(backend: DshChatBackend) {
     val plan by backend.planMode.collectAsState()
     val approvalMode by backend.approvalMode.collectAsState()
     val todos by backend.todos.collectAsState()
-    val context by backend.contextInfo.collectAsState()
+    val info by backend.contextInfo.collectAsState()
+    val model by backend.selectedModelId.collectAsState()
+    val models by backend.availableModels.collectAsState()
+    val hasMessages = hasChatMessages(backend.messages)
+    val reported = info.takeIf { model.isBlank() || it.model == null || it.model == model } ?: DshTranscript.ContextInfo()
+    val usage = RequestUsage(
+        used = reported.tokens, model = model, input = reported.input, output = reported.output,
+        window = reported.window.takeIf { it > 0 } ?: models.firstOrNull { it.id == model }?.contextLimit?.toLong() ?: 0,
+        cacheRead = reported.cacheRead, cacheWrite = reported.cacheWrite, atMs = reported.atMs,
+        compacted = reported.compacted
+    )
     var contextOpen by remember(ai.antigem.ui.components.LocalChatKey.current) { mutableStateOf(false) }
+    val controls = rememberUsageControls(usage, hasMessages) { contextOpen = true }
     var browserDialog by remember { mutableStateOf(false) }
     val modeName = if (plan) L.dsh.chatUi.plan else L.dsh.chatUi.code
     AgentControlMenu(
@@ -239,16 +252,7 @@ fun DshControlsStrip(backend: DshChatBackend) {
             options = listOf("") + efforts, selected = effort, label = ::dshEffortLabel,
             off = { it == "off" }, select = { backend.selectEffort(it) }
         )
-        val used = context.tokens
-        val window = context.window
-        if (used > 0 || window > 0) {
-            val share = if (window > 0 && used > 0) (used * 100 / window).toInt() else -1
-            Action(
-                L.dsh.chatUi.context, Icons.Outlined.DataUsage,
-                if (share >= 0) "$share%" else tokens(used),
-                if (share >= 80) ai.antigem.theme.AppColors.warning else MaterialTheme.colorScheme.onSurfaceVariant, chip = ChipOrder.Context
-            ) { contextOpen = true }
-        }
+        UsageActions(controls)
         if (todos.isNotEmpty()) {
             val done = todos.count { it.second == "completed" }
             Section(
@@ -269,7 +273,7 @@ fun DshControlsStrip(backend: DshChatBackend) {
     }
     ContextDropdown(contextOpen, { contextOpen = false }) {
         val streaming by backend.isStreaming.collectAsState()
-        DshContextDetails(context, canCompact = !streaming) {
+        DshContextDetails(usage, hasMessages, canCompact = !streaming) {
             contextOpen = false
             backend.compact()
         }
@@ -285,20 +289,10 @@ fun DshControlsStrip(backend: DshChatBackend) {
  * chat).
  */
 @Composable
-private fun DshContextDetails(info: DshTranscript.ContextInfo, canCompact: Boolean, onCompact: () -> Unit) {
+private fun DshContextDetails(info: RequestUsage, hasMessages: Boolean, canCompact: Boolean, onCompact: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
-    val used = info.tokens
-    if (used <= 0) {
-        Text(if (info.compacted) L.dsh.chatUi.compactedSizeLater else L.claude.chatControls.contextUsageShowsOnceThisChat, fontSize = 13.sp)
-    } else {
-        if (info.window > 0) {
-            val fraction = used.toDouble() / info.window
-            ContextMeter(
-                L.claude.chatControls.compacttokensOfCompacttokens2TokensUsed(
-                    tokens(used), tokens(info.window), (fraction * 100).toInt()
-                ), fraction
-            )
-        } else Text(L.dsh.chatUi.tokensTokens(tokens(used)), fontSize = 13.sp)
+    ContextReading(info, hasMessages)
+    if (info.used > 0) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         listOf(
             L.dsh.chatUi.newInput to info.input, L.dsh.chatUi.cacheRead to info.cacheRead,
