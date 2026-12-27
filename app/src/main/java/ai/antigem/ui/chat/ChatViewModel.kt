@@ -2543,6 +2543,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         else -> AuthPreferences.currentBridgeHttpUrl
     })
 
+    /** A fresh snapshot from the selected backend. Combined UI flows may still describe the previous chat. */
     private fun queueTarget(): QueueTarget? = queueTarget(forQueue = true)
 
     private fun queueTarget(forQueue: Boolean): QueueTarget? {
