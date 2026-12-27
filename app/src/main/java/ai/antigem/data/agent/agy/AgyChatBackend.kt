@@ -2366,6 +2366,7 @@ class AgyChatBackend(
             composerId?.let { store.onSendCancelled(it) }
         }
         val conv = _currentConversation.value?.takeIf { it.agent == kind } ?: return reject()
+        val text = content.trim()
         if (content.isBlank() && (delivery?.message?.attachments ?: _attachments.value).isEmpty()) return reject()
 
         if (delivery != null && refreshingRead.value) return delivery.defer()
