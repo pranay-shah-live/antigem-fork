@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.agy
 
+import ai.antigem.data.agent.queue.PendingMessage
 import ai.antigem.data.agent.queue.QueueDelivery
+import ai.antigem.data.agent.queue.QueueTurn
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -134,6 +136,8 @@ class AgyChatBackend(
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
 
     private val _isStreaming = MutableStateFlow(false)
+    private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    override val queueTurn: kotlinx.coroutines.flow.StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
@@ -2362,6 +2366,7 @@ class AgyChatBackend(
             composerId?.let { store.onSendCancelled(it) }
         }
         val conv = _currentConversation.value?.takeIf { it.agent == kind } ?: return reject()
+        val text = content.trim()
         if (content.isBlank() && (delivery?.message?.attachments ?: _attachments.value).isEmpty()) return reject()
 
         if (delivery != null && refreshingRead.value) return delivery.defer()
