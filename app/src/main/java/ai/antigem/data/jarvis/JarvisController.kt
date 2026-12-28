@@ -14,6 +14,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.claude.ClaudeBridgeClient
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.audio.SpeechTranscriber
+import ai.antigem.data.voice.AgyVoiceCall
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.AgentKind
@@ -918,6 +919,11 @@ object JarvisController {
 
     fun startListening(initial: String = "", origin: Origin = Origin.BUTTON): Boolean {
         if (!JarvisPreferences.enabled.value) return false
+        // A button request can resume after a permission prompt or an asynchronous recognizer retry.
+        if (origin == Origin.BUTTON && AgyVoiceCall.state.value.active) {
+            JarvisLauncher.reportTalkFailure(L.jarvis.launcher.callActive)
+            return false
+        }
         if (!JarvisPreferences.voiceAssistant.value) {
             showNotice(L.jarvis.controller.jarvisIsSetToChatOnly, "settings")
             return false
@@ -1155,7 +1161,7 @@ object JarvisController {
             sttFallback = true
             scope.launch { delay(300); startListening(origin = origin) }
         } else {
-            showNotice(err)
+            if (origin == Origin.BUTTON) JarvisLauncher.reportTalkFailure(err) else showNotice(err)
             inConversation = false
         }
     }

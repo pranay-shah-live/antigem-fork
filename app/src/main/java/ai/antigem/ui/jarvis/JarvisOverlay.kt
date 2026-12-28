@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisController.Phase
+import ai.antigem.data.jarvis.JarvisLauncher
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisTasks
 import kotlinx.coroutines.delay
@@ -150,7 +151,7 @@ fun JarvisOverlay() {
     }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) JarvisController.onMicPressed()
+        if (granted) JarvisLauncher.launch(JarvisController.app, inApp = true)
     }
     val onTap: () -> Unit = {
         when {

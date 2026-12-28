@@ -90,6 +90,11 @@ class JarvisService : Service() {
         }
         when (intent?.action) {
             ACTION_TALK -> {
+                // Only a new one-shot start carries a request. Leave an existing hands-free service alone.
+                if (request != null && !JarvisLauncher.acceptServiceTalk(this)) {
+                    stopSelfResult(startId)
+                    return START_NOT_STICKY
+                }
                 if (JarvisController.isAttached) JarvisController.onMicPressed()
                 return START_STICKY
             }

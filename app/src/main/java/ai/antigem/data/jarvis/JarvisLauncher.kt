@@ -1,15 +1,17 @@
 package ai.antigem.data.jarvis
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import ai.antigem.MainActivity
 import ai.antigem.R
+import ai.antigem.data.voice.AgyVoiceCall
 import ai.antigem.data.voice.VoiceCallLauncher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,11 +23,25 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 
+internal enum class JarvisTalkRoute { CALL_ACTIVE, OPEN_APP, SETTINGS, LISTEN_IN_APP, TALK_OUTSIDE }
+
+/** A restored pet can be running before MainActivity has loaded the Jarvis preferences. */
+internal fun jarvisTalkRoute(
+    callActive: Boolean, attached: Boolean, voiceEnabled: Boolean, hasMic: Boolean, inApp: Boolean
+): JarvisTalkRoute = when {
+    callActive -> JarvisTalkRoute.CALL_ACTIVE
+    !attached -> JarvisTalkRoute.OPEN_APP
+    !voiceEnabled -> JarvisTalkRoute.SETTINGS
+    // In the app, startListening supplies the actionable microphone permission notice.
+    inApp -> JarvisTalkRoute.LISTEN_IN_APP
+    !hasMic -> JarvisTalkRoute.OPEN_APP
+    else -> JarvisTalkRoute.TALK_OUTSIDE
+}
+
 /**
- * Talking to Jarvis from outside the app: the Jarvis Quick Settings tile, the "Jarvis" app shortcut and the floating
- * orb. Outside the app Jarvis hears through its microphone service: [talkOutside] starts it (Android lets it use the
- * microphone because it starts while something of AntiGem is on screen: the invisible [JarvisTalkActivity] or the
- * floating orb) and it stops again once Jarvis has been idle a while, unless hands-free is on. When Jarvis then wants
+ * Talking to Jarvis from the Quick Settings tile, app shortcut, floating orb or pet. [talkOutside] starts
+ * the microphone service while [JarvisTalkActivity] or an overlay is visible. The service stops again
+ * once Jarvis has been idle a while, unless hands-free is on. When Jarvis then wants
  * to show something in the app (a chat, the IDE, settings), AntiGem comes to the front.
  */
 object JarvisLauncher {
@@ -41,7 +57,7 @@ object JarvisLauncher {
     private const val BUSY_USE_MS = 15 * 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var app: Context? = null
+    private var observing = false
     /** A talk from outside started the microphone service (hands-free was off): it stops it again when Jarvis is idle. */
     private var startedService = false
     @Volatile private var lastUse = 0L
@@ -53,9 +69,9 @@ object JarvisLauncher {
 
     /** Starts following Jarvis (once; after [JarvisController.attach]). Main thread. */
     fun attach(context: Context) {
-        if (app != null || !JarvisController.isAttached) return
+        if (observing || !JarvisController.isAttached) return
         val a = context.applicationContext
-        app = a
+        observing = true
 
         // the microphone service a talk from outside started stops again once Jarvis has been idle a while
         scope.launch {
@@ -97,12 +113,51 @@ object JarvisLauncher {
             JarvisController.panelOpen.value || JarvisController.quickSettingsOpen.value
     }
 
-    /**
-     * Talk to Jarvis with the app in the background: through the microphone service (started if it isn't up). Call it
-     * while something of AntiGem is on screen (the invisible screen, the floating orb), or Android refuses the mic.
-     */
-    fun talkOutside() {
-        val a = app ?: return
+    /** [inApp] resumes a signed talk request once MainActivity is in front. Recheck after that handoff. */
+    fun launch(context: Context, inApp: Boolean = false) {
+        if (!readyForService(context, inApp)) return
+        attach(context)
+        talkOutside(context.applicationContext)
+    }
+
+    /** A call can start while Android is bringing up the one-shot microphone service. */
+    internal fun acceptServiceTalk(context: Context): Boolean {
+        if (readyForService(context, inApp = false)) return true
+        startedService = false
+        return false
+    }
+
+    /** Handle setup and foreground requests here. Only a ready background talk needs the service. */
+    private fun readyForService(context: Context, inApp: Boolean): Boolean {
+        val attached = JarvisController.isAttached
+        if (inApp && !attached) return false
+        if (attached && !JarvisController.userPresent()) {
+            Toast.makeText(context, L.homescreen.scriptControls.unlockThePhoneFirst, Toast.LENGTH_LONG).show()
+            return false
+        }
+        val route = jarvisTalkRoute(
+            callActive = AgyVoiceCall.state.value.active,
+            attached = attached,
+            voiceEnabled = JarvisPreferences.enabled.value && JarvisPreferences.voiceAssistant.value,
+            hasMic = attached && JarvisController.hasMic(),
+            inApp = inApp
+        )
+        when (route) {
+            JarvisTalkRoute.CALL_ACTIVE ->
+                Toast.makeText(context, L.jarvis.launcher.callActive, Toast.LENGTH_LONG).show()
+            JarvisTalkRoute.OPEN_APP ->
+                openApp(context, Intent().putExtra(JarvisTileService.EXTRA_TALK, true))
+            JarvisTalkRoute.SETTINGS -> {
+                JarvisController.vm.requestSettingsSection("JARVIS")
+                if (!inApp) openApp(context)
+            }
+            JarvisTalkRoute.LISTEN_IN_APP -> JarvisController.startListening()
+            JarvisTalkRoute.TALK_OUTSIDE -> return true
+        }
+        return false
+    }
+
+    private fun talkOutside(a: Context) {
         noteUse()
         if (JarvisService.isRunning) {
             JarvisController.onMicPressed()
@@ -111,36 +166,29 @@ object JarvisLauncher {
         val started = runCatching { JarvisService.talk(a) }
         if (started.isFailure) {
             Log.w(TAG, "talk: ${started.exceptionOrNull()?.message}")
-            JarvisController.showProblem(REFUSED)
+            reportTalkFailure(L.jarvis.launcher.microphoneRefused)
             return
         }
         startedService = true
         // the service says nothing when Android refuses it: check that it came up
         scope.launch {
             delay(2500)
-            if (!JarvisService.isRunning) {
+            if (startedService && !JarvisService.isRunning) {
                 startedService = false
-                JarvisController.showProblem(REFUSED)
+                reportTalkFailure(L.jarvis.launcher.microphoneRefused)
             }
         }
     }
 
-    private const val REFUSED = "Android didn't let Jarvis use the microphone from here. Open AntiGem, or turn on hands-free mode."
-
-    /** [JarvisTalkActivity] is in front: talk now, or open the app when Jarvis isn't ready for that. */
-    fun launch(activity: Activity) {
-        when {
-            // the app hasn't run yet: it starts listening once it is up (as the tile always did)
-            !JarvisController.isAttached ->
-                openApp(activity, Intent().putExtra(JarvisTileService.EXTRA_TALK, true))
-            !JarvisPreferences.enabled.value || !JarvisPreferences.voiceAssistant.value -> {
-                JarvisController.requestSettings("JARVIS")
-                openApp(activity)
-            }
-            // the microphone permission needs the app
-            !JarvisController.hasMic() ->
-                openApp(activity, Intent().putExtra(JarvisTileService.EXTRA_TALK, true))
-            else -> talkOutside()
+    /** A pet or shortcut works even when the user has turned off the floating Jarvis notices. */
+    internal fun reportTalkFailure(message: String) {
+        JarvisController.showProblem(message)
+        scope.launch {
+            if (VoiceCallLauncher.appVisible.value) return@launch
+            val context = JarvisController.app
+            val floating = JarvisPreferences.floating.value && !JarvisPreferences.floatingHidden.value &&
+                !AgyVoiceCall.state.value.active && runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+            if (!floating) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -149,10 +197,15 @@ object JarvisLauncher {
         JarvisController.quickSettingsOpen.value = false
         val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         extras?.extras?.let { intent.putExtras(it) }
-        if (intent.getBooleanExtra(JarvisTileService.EXTRA_TALK, false)) {
-            ai.antigem.data.security.AppIntentKey.sign(context, intent, ai.antigem.data.security.AppIntentKey.JARVIS_TALK)
+        runCatching {
+            if (intent.getBooleanExtra(JarvisTileService.EXTRA_TALK, false)) {
+                ai.antigem.data.security.AppIntentKey.sign(context, intent, ai.antigem.data.security.AppIntentKey.JARVIS_TALK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            Log.w(TAG, "open app: ${it.message}")
+            Toast.makeText(context, L.jarvis.launcher.openFailed, Toast.LENGTH_LONG).show()
         }
-        runCatching { context.startActivity(intent) }.onFailure { Log.w(TAG, "open app: ${it.message}") }
     }
 
     private fun shortcut(context: Context): ShortcutInfoCompat =

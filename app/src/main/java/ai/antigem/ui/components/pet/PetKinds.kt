@@ -181,7 +181,9 @@ data class PetSettings(
                     moveFps = o.optInt("moveFps", 0).coerceIn(0, 120),
                     outside = o.optBoolean("outside", false),
                     outsideWhen = o.optInt("outsideWhen", OUTSIDE_ALWAYS).coerceIn(OUTSIDE_ALWAYS, OUTSIDE_WORKING),
-                    outsideDoubleTap = o.optInt("outsideTap", TAP_NOTHING).coerceIn(TAP_NOTHING, TAP_JARVIS),
+                    // Never turn an unknown or malformed action into a microphone shortcut.
+                    outsideDoubleTap = (o.opt("outsideTap") as? Int)
+                        ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_NOTHING,
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

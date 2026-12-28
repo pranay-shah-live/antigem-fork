@@ -2,6 +2,7 @@ package ai.antigem.ui.components.pet
 
 import ai.antigem.MainActivity
 import ai.antigem.data.homescreen.HomeLinks
+import ai.antigem.data.jarvis.JarvisLauncher
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.service.BackgroundRecovery
 import ai.antigem.data.voice.VoiceCallLauncher
@@ -512,52 +513,27 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         return false
     }
 
-    /**
-     * Double-tap (when set to) and the menu's Open chat / Float: the chat that needs the user most (waiting for an
-     * approval or an answer the longest, else the one working that started last; else the chat it was on), in the
-     * floating chat window ([float]) or in AntiGem. The floating activity can load the shared chat state on demand
-     * after an overlay-only restart.
-     */
-    /** The pet's short hop first ([PetSim.onOpenChat]), then [openChat] once it has landed; one at a time. */
+    /** Both menu actions and double-taps wait for the same hop. Only accept one action at a time. */
     private var openJob: Job? = null
 
-    /** [target]: the chat to open (id, agent); null: the one that needs the user most. */
-    private fun hopThenOpen(sim: PetSim, float: Boolean, target: Pair<String, AgentKind>? = null) {
+    private fun afterHop(sim: PetSim, action: () -> Unit) {
         if (openJob?.isActive == true) return
         sim.onOpenChat()
         openJob = scope.launch {
             delay(OPEN_AFTER_HOP_MS)
-            openChat(target ?: ai.antigem.data.attention.AgentNotifier.bestChatToOpen(), float)
+            action()
         }
     }
 
-    /** Talk to Jarvis directly from the floating pet (double-tap when set to [PetSettings.TAP_JARVIS], or the menu's Talk chip). */
-    private fun hopThenTalkToJarvis(sim: PetSim) {
-        val a = app ?: return
-        if (openJob?.isActive == true) return
-        sim.onOpenChat()
-        openJob = scope.launch {
-            delay(OPEN_AFTER_HOP_MS)
-            val ctrl = ai.antigem.data.jarvis.JarvisController
-            val launcher = ai.antigem.data.jarvis.JarvisLauncher
-            val prefs = ai.antigem.data.jarvis.JarvisPreferences
-            val extraTalk = Intent().putExtra(ai.antigem.data.jarvis.JarvisTileService.EXTRA_TALK, true)
-            when {
-                !ctrl.isAttached -> launcher.openApp(a, extraTalk)
-                !prefs.enabled.value || !prefs.voiceAssistant.value -> {
-                    ctrl.requestSettings("JARVIS")
-                    launcher.openApp(a)
-                }
-                !ctrl.hasMic() -> {
-                    ctrl.showProblem(L.jarvis.floating.jarvisNeedsTheMicrophoneAllowIt)
-                    launcher.openApp(a, extraTalk)
-                }
-                else -> {
-                    launcher.attach(a)
-                    launcher.talkOutside()
-                }
-            }
-        }
+    /** Open the selected chat or the one that needs the user most, including after an overlay-only restart. */
+    private fun hopThenOpen(sim: PetSim, float: Boolean, target: Pair<String, AgentKind>? = null) = afterHop(sim) {
+        openChat(target ?: ai.antigem.data.attention.AgentNotifier.bestChatToOpen(), float)
+    }
+
+    private fun hopThenTalkToJarvis(sim: PetSim) = afterHop(sim) {
+        // The overlay can disappear or be replaced during the hop.
+        val view = petWin?.view ?: return@afterHop
+        if (session?.sim === sim && view.isShown) JarvisLauncher.launch(view.context)
     }
 
     private fun openChat(best: Pair<String, AgentKind>?, float: Boolean) {
@@ -787,10 +763,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     // with a chat shown above, its own Open chat / Float are there
                     onOpenChat = if (noChat) ({ hopThenOpen(s, float = false) }) else null,
                     onFloat = if (noChat) ({ hopThenOpen(s, float = true) }) else null,
-                    onTalk = {
-                        s.menuOpen = false
-                        hopThenTalkToJarvis(s)
-                    }
+                    onTalk = { hopThenTalkToJarvis(s) }
                 )
             }
         }
