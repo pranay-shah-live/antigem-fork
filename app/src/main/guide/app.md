@@ -125,6 +125,11 @@ On-device runs downloaded models locally. Check the runtime and installed model 
 Open Settings → Agents → Environment variables → Add variable. Choose Global for local terminals, runs and agents or select one agent under Scope. Enter the name and value, choose whether to keep Private on and tap Save. Tap an existing name to edit or delete it. An agent’s value overrides a global variable with the same name. These settings stay on this phone.
 Private is on by default. It encrypts the saved value and hides it in Settings. A running program can read its variables and may pass them to child processes. To change a private value, enter a replacement. Leave it blank to keep it private and unchanged.
 
+## Check a Codex MCP server
+Open Settings → Agents → Codex → MCP servers. Choose a preset or tap **Edit** beside a server. For a slow server, enter a positive whole number in **Startup timeout (seconds)**, for example 60. Clear the field to use the Codex default. This affects only that server’s startup, not how long a tool can run.
+
+Tap **Save** and check the server’s status. If the connection check fails, the saved entry stays available. Tap **Details** to read a longer error, **Edit** to correct the settings or **Retry** to check again. If Codex couldn’t reload the saved changes, tap **Retry MCP reload**. A successful check applies to the selected Codex host. Open a new chat if an existing chat still lacks the tools.
+
 ## Use a saved variable in an MCP server
 Open the agent’s MCP servers page on this phone and tap **Use saved variable** in the server editor. Private entries are locked because saving the server creates a plain-text copy. Copying from another agent asks for confirmation.
 - For Stdio, choose a variable under Environment to add its name and value.

@@ -113,3 +113,7 @@ Keep Quick presets visible on arrival for all five supported agents. Use a compa
 Codex Plugins retains AntiGem's grouped Settings controls and per-plugin actions. The pinned Eta reference (`0fbbd4b0`, `ui/components/pane/ConversationPanePanel.kt`, project-more row) expands an existing collection. Here Previous page and Next page replace the visible results and only cursor history is kept. Remote browsing is opt-in. Discover search includes remote results without fetching the full list first.
 
 Android CodexPluginsTest passed. Live Codex 0.177.4 returned installed plugins, local marketplace summaries, two local pages and two cursor-based search pages. A synthetic 24,347-plugin bridge test streamed 222 MiB of keywords. Phone testing with 0.179.0 remains pending.
+
+### 2026-12-28 · Codex MCP save feedback
+
+Compared Mangi-11/Eta `0fbbd4b` (GPL-3.0), `ui/components/pane/ConversationPanePanel.kt` and its inline project action. AntiGem keeps its shared configured-server row, wrapping text actions and existing editor. Retry checks the selected server. Retry MCP reload applies saved changes without rewriting them. Both command and HTTP entries support optional startup seconds. Compilation, automated tests and phone review remain pending.

@@ -56,7 +56,7 @@ kotlin {
             "queue/QueueFiles.kt", "queue/MessageQueueManager.kt", "queue/QueueLimits.kt",
             "opencode/JsonHelpers.kt", "claude/BridgeUnreachable.kt",
             "codex/CodexBridgeClient.kt", "codex/CodexChatBackend.kt", "codex/CodexProviders.kt",
-            "codex/CodexSettings.kt", "codex/CodexTranscript.kt", "codex/CodexSubagents.kt",
+            "codex/CodexSettings.kt", "codex/CodexMcpSettings.kt", "codex/CodexTranscript.kt", "codex/CodexSubagents.kt",
             "MemoryPage.kt", "SlashCommandItem.kt", "AgentUninstallInfo.kt",
             "ai/**", "BridgeProtocol.kt", "TransportPolicy.kt", "LocalDirectProxySelector.kt", "HostFileUri.kt",
             "hubws/HubProtoJson.kt", "hubws/HubProtoSchema.kt", "hubws/HubWebSocket.kt",

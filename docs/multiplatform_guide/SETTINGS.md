@@ -281,7 +281,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `USAGE` | [10](10.md) | Pending | Pending |
 | `PROVIDERS` | [10](10.md) | Pending | Pending |
 | `PERMISSIONS` | [10](10.md) | Pending | Pending |
-| `MCP` | [10](10.md) | Pending | Pending |
+| `MCP` | [10](10.md) | Android client in existing Codex modes. The selected bridge’s Codex user config owns server definitions, enabled state and optional startup seconds. Reads, writes, reload and status checks require that same reachable bridge and Codex. No local fallback. | Shared Codex settings service, desktop UI pending |
 | `PLUGINS` | [10](10.md) | Pending | Pending |
 | `SKILLS` | [10](10.md) | Pending | Pending |
 

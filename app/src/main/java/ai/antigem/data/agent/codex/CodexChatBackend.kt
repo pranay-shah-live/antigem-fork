@@ -2079,77 +2079,10 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ MCP servers (Codex's config.toml)
 
-    /** One MCP server of Codex's config, with its live state (null until a chat connected it). */
-    data class McpServer(val name: String, val config: JsonObject, val status: String?, val error: String?, val toolCount: Int)
+    /** Bind the editor and all follow-up checks to this bridge. */
+    internal fun mcpSettings() = CodexMcpSettings(client.forCurrentBridge(), host)
 
-    private suspend fun readMcpConfig(): JsonObject =
-        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }).getOrThrow()
-            .obj().o("config").o("mcp_servers") ?: JsonObject(emptyMap())
-
-    /** The MCP servers in Codex's config (`mcp_servers`), with their state. */
-    suspend fun mcpList(): Result<List<McpServer>> = runCatching {
-        val cfg = readMcpConfig()
-        val live = client.rpc("mcpServerStatus/list", buildJsonObject { put("detail", "toolsAndAuthOnly") }, timeoutMs = 60_000).getOrNull()
-            .obj().a("data").orEmpty().mapNotNull { it.obj() }.associateBy { it.str("name").orEmpty() }
-        cfg.keys.sorted().map { name ->
-            val st = live[name]
-            val config = cfg[name].obj() ?: JsonObject(emptyMap())
-            McpServer(
-                name = name,
-                config = config,
-                // a turned-off server is still listed live, with no status and no error
-                status = if (config.bool("enabled") == false) "disabled"
-                    else st.str("runtimeStatus") ?: if (st != null && st.str("toolsError") == null) "connected" else if (st?.str("toolsError") != null) "failed" else null,
-                error = st.str("toolsError"),
-                toolCount = st.o("tools")?.size ?: 0
-            )
-        }
-    }
-
-    /** Names of the MCP servers in Codex's config. */
-    suspend fun mcpServerNames(): Result<Set<String>> = runCatching { readMcpConfig().keys }
-
-    private suspend fun writeMcp(name: String, value: JsonElement): Result<Unit> = runCatching {
-        client.rpc("config/batchWrite", buildJsonObject {
-            put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
-            put("reloadUserConfig", true)
-        }).getOrThrow()
-        client.rpc("config/mcpServer/reload")
-    }
-
-    /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */
-    suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>): Result<Unit> {
-        if (command.isEmpty()) return Result.failure(IllegalArgumentException("The command is empty"))
-        return writeMcp(name, buildJsonObject {
-            put("command", command.first())
-            if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
-            if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
-        })
-    }
-
-    /** Adds (or replaces) a remote (HTTP) MCP server for every Codex chat. */
-    suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>): Result<Unit> =
-        writeMcp(name, buildJsonObject {
-            put("url", url)
-            if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        })
-
-    /** Edits the saved headers in place, including for a server that is turned off. */
-    internal suspend fun updateMcpHeaders(name: String, url: String, headers: Map<String, String>): Result<Unit> = runCatching {
-        val config = readMcpConfig().o(name)
-        check('.' !in name && host.isLocalAppMcpEndpoint(url) && config.str("url") == url &&
-            config.o("env_http_headers").orEmpty().keys.none(host::isMcpDeviceIdHeader)) { L.settings.mcpDeviceId.serverChanged }
-        writeConfigValue("mcp_servers.$name.http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        client.rpc("config/mcpServer/reload")
-    }
-
-    suspend fun removeMcp(name: String): Result<Unit> = writeMcp(name, JsonNull)
-
-    /** Turns server [name] off or on for every Codex chat (`enabled` of its entry in config.toml). */
-    suspend fun setMcpEnabled(name: String, enabled: Boolean): Result<Unit> = runCatching {
-        writeConfigValue("mcp_servers.$name.enabled", JsonPrimitive(enabled))
-        client.rpc("config/mcpServer/reload")
-    }
+    suspend fun mcpServerNames(): Result<Set<String>> = runCatching { mcpSettings().config().keys }
 
     /** Turns installed plugin [pluginId] (name@marketplace) off or on: `[plugins."<id>"] enabled` in config.toml. */
     suspend fun setPluginEnabled(pluginId: String, enabled: Boolean): Result<Unit> = runCatching {

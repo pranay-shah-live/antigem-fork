@@ -170,6 +170,18 @@ class CodexBridgeClient(
 ) {
     private val jsonType = "application/json".toMediaType()
 
+    /** An open settings editor must never follow a host switch to another bridge. */
+    internal fun forCurrentBridge(): CodexBridgeClient {
+        val original = transport
+        val target = original.baseHttpUrl()
+        return CodexBridgeClient(object : CodexBridgeTransport by original {
+            override fun baseHttpUrl(): String {
+                check(original.baseHttpUrl() == target) { ai.antigem.i18n.L.settings.mcpDeviceId.serverChanged }
+                return target
+            }
+        }, ioDispatcher)
+    }
+
     private fun url(path: String) = transport.baseHttpUrl().trimEnd('/') + "/api/codex" + path
 
     /** A cold app-server start can take a while on a phone (the bridge waits up to 45 s). */

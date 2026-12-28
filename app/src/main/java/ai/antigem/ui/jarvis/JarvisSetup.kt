@@ -182,6 +182,7 @@ private fun ToolConnection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val name = AndroidLocalBridgeServer.JARVIS_MCP_NAME
+    val codex = remember(agent, vm) { if (agent == AgentKind.CODEX) vm.codexBackend.mcpSettings() else null }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf(false) }
@@ -199,10 +200,12 @@ private fun ToolConnection(
                 found = server != null
                 status = server?.error ?: server?.status
             }.onFailure { error = it.message ?: L.settings.dialog.pageUnavailable }
-            AgentKind.CODEX -> vm.codexBackend.mcpList().onSuccess { servers ->
-                val server = servers.find { it.name == name }
+            AgentKind.CODEX -> checkNotNull(codex).list(only = name).onSuccess { inventory ->
+                val server = inventory.servers.find { it.name == name }
                 found = server != null
-                status = server?.error ?: server?.status
+                status = server?.status
+                error = server?.error ?: if (server != null && server.status == null)
+                    inventory.statusFailure?.message ?: L.codex.mcp.statusUnavailable else null
             }.onFailure { error = it.message ?: L.settings.dialog.pageUnavailable }
             AgentKind.LOCAL -> Unit
         }
@@ -274,10 +277,13 @@ private fun ToolConnection(
                         AgentKind.CODEX, AgentKind.OPENCODE -> {
                             busy = true
                             scope.launch {
-                                val result = if (agent == AgentKind.CODEX) vm.codexBackend.addRemoteMcp(name, url, headers)
+                                val result = if (agent == AgentKind.CODEX) checkNotNull(codex).remote(name, url, headers)
                                     else vm.openCodeBackend.client.addRemoteMcp(name, url, headers)
                                 result.onSuccess { retry() }.onFailure {
-                                    Toast.makeText(context, it.message ?: L.jarvis.settings.couldNotAddIt, Toast.LENGTH_LONG).show()
+                                    if (it is ai.antigem.data.agent.codex.CodexMcpSettings.ReloadFailed) {
+                                        Toast.makeText(context, L.codex.mcp.reloadFailed, Toast.LENGTH_LONG).show()
+                                        retry()
+                                    } else Toast.makeText(context, it.message ?: L.jarvis.settings.couldNotAddIt, Toast.LENGTH_LONG).show()
                                 }
                                 busy = false
                             }
