@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ai.antigem.data.attention.AttentionHub
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.SystemConnectionState
@@ -1175,6 +1176,7 @@ class AgyChatBackend(
     private fun reloadCloudForNewAccount() {
         val activeId = _currentConversation.value?.id
         synchronized(summariesLock) {
+            AttentionHub.onAgyRemoved(cloudUpdatedAt.keys.toList())
             cloudUpdatedAt.clear()
             val all = _conversations.value
             if (all.any { it.isCloud && it.id != activeId }) {
@@ -1199,6 +1201,8 @@ class AgyChatBackend(
             cloudSyncHealthy = false
             val activeId = _currentConversation.value?.id
             synchronized(summariesLock) {
+                AttentionHub.onAgyRemoved(cloudUpdatedAt.keys.toList())
+                cloudUpdatedAt.clear()
                 val all = _conversations.value
                 if (all.any { it.isCloud && it.id != activeId }) {
                     _conversations.value = all.filter { !it.isCloud || it.id == activeId }
@@ -1215,19 +1219,33 @@ class AgyChatBackend(
             while (currentCoroutineContext().isActive) {
                 try {
                     agyHubClient.subscribeToSummaries(AuthPreferences.currentHubUrl, cloud = true).collect { update ->
+                        currentCoroutineContext().ensureActive()
                         backoff = 15_000L
                         cloudSyncHealthy = true
                         val activeId = _currentConversation.value?.id
                         val byId = synchronized(summariesLock) {
                             val map = _conversations.value.associateBy { it.id }.toMutableMap()
+                            AttentionHub.onAgyRemoved(update.removedIds)
                             for (id in update.removedIds) {
+                                cloudUpdatedAt.remove(id)
                                 if (map[id]?.isCloud == true && (id != activeId || _messages.value.isEmpty())) {
                                     map.remove(id)
                                     knownDaemonCascadeIds.remove(id)
                                 }
                             }
                             for (c in update.updated) {
-                                map[c.id] = steadyCloudTime(c)
+                                val old = map[c.id]
+                                val raw = update.summaries[c.id]
+                                if (old == null && c.title == "Conversation" && c.stepCount == 0 && !c.isRunning &&
+                                    !c.notFullyIdle && raw?.waiting_steps.isNullOrEmpty() && raw?.summary.isNullOrBlank() &&
+                                    raw?.annotations?.title.isNullOrBlank()) continue
+                                val fresh = if (old == null) c else c.copy(
+                                    title = c.title.takeUnless { it == "Conversation" } ?: old.title,
+                                    stepCount = c.stepCount.takeIf { it > 0 } ?: old.stepCount,
+                                    cloudProjectId = c.cloudProjectId?.takeIf { it.isNotBlank() } ?: old.cloudProjectId ?: ""
+                                )
+                                map[c.id] = steadyCloudTime(fresh)
+                                raw?.let { AttentionHub.onAgySummary(c.id, it) }
                                 knownDaemonCascadeIds.add(c.id)
                             }
                             _conversations.value = map.values.sortedByDescending { it.updatedAt }
@@ -1238,14 +1256,20 @@ class AgyChatBackend(
                         val fresh = activeId?.let { byId[it] }
                         if (curr != null && fresh != null && fresh.isCloud && curr.id == fresh.id) {
                             val title = fresh.title.takeIf { it.isNotBlank() && it != "Conversation" && it != "New Chat" } ?: curr.title
-                            if (title != curr.title || curr.isRunning != fresh.isRunning || curr.notFullyIdle != fresh.notFullyIdle) {
+                            if (title != curr.title || curr.isRunning != fresh.isRunning || curr.notFullyIdle != fresh.notFullyIdle ||
+                                curr.hasActivity != fresh.hasActivity || curr.stepCount != fresh.stepCount) {
                                 _currentConversation.value = curr.copy(
                                     title = title, isRunning = fresh.isRunning, notFullyIdle = fresh.notFullyIdle,
-                                    hasActivity = fresh.hasActivity, cloudProjectId = curr.cloudProjectId ?: fresh.cloudProjectId
+                                    hasActivity = fresh.hasActivity, stepCount = fresh.stepCount,
+                                    cloudProjectId = curr.cloudProjectId?.takeIf { it.isNotBlank() } ?: fresh.cloudProjectId
                                 )
                             }
                         }
                     }
+                    // Clean EOF is a dropped subscription, not an account or server error.
+                    cloudSyncHealthy = false
+                    delay(1_000L)
+                    continue
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) break
                     val msg = e.message.orEmpty()
@@ -1284,7 +1308,11 @@ class AgyChatBackend(
                             val currentMap = _conversations.value.associateBy { it.id }.toMutableMap()
 
                             // Remove empty, deleted, or abandoned sessions
-                            for (delId in update.removedIds) {
+                            // The hub also replays remembered cloud rows. While the dedicated
+                            // stream is live those must not undo a newer run or approval.
+                            val removed = update.removedIds.filterNot { cloudSyncHealthy && currentMap[it]?.isCloud == true }
+                            AttentionHub.onAgyRemoved(removed)
+                            for (delId in removed) {
                                 if (delId != activeId || _messages.value.isEmpty()) {
                                     currentMap.remove(delId)
                                     // the open chat stays known: one with only a voice call has no steps, so the hub lists
@@ -1297,6 +1325,10 @@ class AgyChatBackend(
                             for (conv in update.updated) {
                                 // a cloud chat the hub lists itself, while cloud agents are off in Settings
                                 if (conv.isCloud && !AgyCloud.enabled.value && conv.id != activeId) continue
+                                if (cloudSyncHealthy && currentMap[conv.id]?.isCloud == true) continue
+                                if (!conv.isCloud || AgyCloud.enabled.value) {
+                                    update.summaries[conv.id]?.let { AttentionHub.onAgySummary(conv.id, it) }
+                                }
                                 currentMap[conv.id] = steadyCloudTime(conv)
                                 knownDaemonCascadeIds.add(conv.id)
                             }
@@ -1504,6 +1536,13 @@ class AgyChatBackend(
             target.remote == AuthPreferences.currentRemoteMode && target.pc == AuthPreferences.pcOverride?.pcId &&
             target.providerGeneration == AgyProvider.state.value.generation &&
             (target.account == null || target.account.equals(_agyAuthInfo.value.email.trim(), ignoreCase = true))
+
+    /** A Jarvis send can suspend to read the pre-send step count. Keep that
+     * read and its write on the same hub, account and provider. */
+    internal fun currentTargetGuard(): () -> Boolean {
+        val target = captureTarget()
+        return { currentTarget(target) }
+    }
 
     private fun leaveStream() {
         resumeGuard = AgyResumeGuard()
@@ -1905,6 +1944,34 @@ class AgyChatBackend(
                             // still tells us about a missing tail, even without a sidebar.
                             val expected = maxOf(trajectoryEngine.totalStepsLength, summary?.stepCount ?: 0)
                             val running = summary?.isRunning ?: run.loopRunning
+                            if (expected <= steps && AgyCloud.enabled.value &&
+                                _currentConversation.value?.let { it.id == conversationId && it.isCloud } == true &&
+                                watchdog.shouldCheckCloud(now, now - frameAt, run.loopRunning, hasPendingSend(conversationId))) {
+                                if (!currentRead()) break
+                                val probe = try {
+                                    withTimeoutOrNull(5_000L) {
+                                        agyHubClient.readAgentSnapshot(conversationId, exa.language_server_pb.Slice(0, 1),
+                                            disableRehydration = true)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null // Keep the live reader on a failed probe.
+                                }
+                                if (!currentRead()) break
+                                if (lastFrame.get() != frameAt) continue
+                                val count = probe?.main_trajectory_update?.steps_update?.total_length ?: 0
+                                val changed = when (probe?.status) {
+                                    exa.language_server_pb.CascadeRunStatus.CASCADE_RUN_STATUS_RUNNING -> !run.loopRunning
+                                    exa.language_server_pb.CascadeRunStatus.CASCADE_RUN_STATUS_IDLE -> run.loopRunning
+                                    else -> false
+                                }
+                                if (count > steps || (count == steps && changed)) {
+                                    stale = true
+                                    collector.cancel()
+                                    break
+                                }
+                            }
                             // The sidebar may still be waiting for a just-sent prompt. Once it
                             // advances, recover even before the optimistic send timer expires.
                             if (expected <= steps && (summary == null || (hasPendingSend(conversationId) && !running))) {

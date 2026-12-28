@@ -128,7 +128,8 @@ internal object ChatTails {
         if (msgs.isNotEmpty() && msgs.last().conversationId == id) {
             waitingNow = false
             val s = showing
-            if (s != null && loading && msgs.none { it.id in s.ids }) {
+            if (s != null && loading && msgs.none { it.id in s.ids } &&
+                (agent != AgentKind.AGY || msgs.all { it.stepIndex == null && (it.role == MessageRole.USER || it.isStreaming) })) {
                 // the agent has only what was sent while it loads the chat (a prompt), not its history yet: shown
                 // under the tail until the history comes (it is not kept as the chat's tail either)
                 s.sawLoading = true

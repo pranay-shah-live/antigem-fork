@@ -134,6 +134,11 @@ abstract class TrajectoryProcessor(
             CortexStepType.CORTEX_STEP_TYPE_CONVERSATION_HISTORY, CortexStepType.CORTEX_STEP_TYPE_KNOWLEDGE_ARTIFACTS,
             CortexStepType.CORTEX_STEP_TYPE_DIRECTORY_RULES
         )
+
+        fun isInternalStep(step: Step): Boolean =
+            step.type in INTERNAL_STEP_TYPES || step.ephemeral_message != null || step.finish != null ||
+                step.suggested_responses != null || step.plan_input != null ||
+                step.generic?.result?.step_render_info?.hidden == true
     }
 
     /**
@@ -194,6 +199,9 @@ abstract class TrajectoryProcessor(
     private var activeTurnStartStep: Int = 0
     /** Steps below this one are the part of a reply left out at a page's start (see ingestInitialFullSync); 0: none. */
     private var hiddenBelow: Int = 0
+    // A page wholly inside a long reply has no prompt to anchor its blocks yet.
+    // Keep just that exceptional page until a prompt gives it a real turn id.
+    private var unanchoredTail: java.util.SortedMap<Int, Step>? = null
     private var pendingUserTurn: ChatTurn.User? = null
     // A pending prompt has no server index. Only use this lower bound for a legacy
     // hub that echoes neither the client_message_id nor the client_msg: tag.
@@ -432,6 +440,7 @@ abstract class TrajectoryProcessor(
         messageCache = java.util.IdentityHashMap()
         firstSeenAt.clear()
         hiddenBelow = 0
+        unanchoredTail = null
         _turns.value = emptyList()
         _artifacts.value = emptyList()
     }
@@ -593,7 +602,7 @@ abstract class TrajectoryProcessor(
             }
             if (isInitialFullSync) {
                 ingestInitialFullSync(effectiveIndices, effectiveSteps, daemonRunning)
-            } else {
+            } else if (!anchorTail(effectiveIndices, effectiveSteps, totalLength, daemonRunning)) {
                 ingestIncrementalDeltas(effectiveIndices, effectiveSteps, totalLength)
             }
             if (pendingUserTurn != null && effectiveSteps.any { it.user_input != null }) reconcilePrompt()
@@ -767,10 +776,14 @@ abstract class TrajectoryProcessor(
         // rows changed keys, and the list could not keep its place). A page without any prompt (one reply longer than
         // the page) keeps all of it. A history from the first step (export, Jarvis, a whole chat) is never cut.
         hiddenBelow = 0
+        unanchoredTail = null
         var indices = pageIndices
         var steps = pageSteps
         if ((pageIndices.firstOrNull() ?: 0) > 0) {
             val firstPrompt = pageSteps.indexOfFirst { it.type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || it.user_input != null }
+            if (firstPrompt < 0 && pageIndices.size == pageSteps.size) {
+                unanchoredTail = pageIndices.zip(pageSteps).toMap(sortedMapOf())
+            }
             if (firstPrompt > 0 && pageIndices.size == pageSteps.size) {
                 hiddenBelow = pageIndices[firstPrompt]
                 indices = pageIndices.drop(firstPrompt)
@@ -828,6 +841,27 @@ abstract class TrajectoryProcessor(
             val tokenUsage = totalUsage(savedUsage.values)
             completedTurns.add(ChatTurn.Assistant(turnId = turnId, blocks = currentTurnBlocks.toList(), isStreaming = false, tokenUsage = tokenUsage, modelId = turnModel(currentTurnSteps), createdAt = turnTime(currentTurnSteps)))
         }
+    }
+
+    /** An earlier prompt in a sparse delta belongs before the cached reply. Rebuild once,
+     * in step order, including edits received while the prompt was missing. */
+    private fun anchorTail(indices: List<Int>, steps: List<Step>, total: Int, running: Boolean): Boolean {
+        val tail = unanchoredTail ?: return false
+        if (steps.size != indices.size) return false
+        val end = tail.lastKey()
+        val prompt = steps.indices.filter { i ->
+            steps[i].type == CortexStepType.CORTEX_STEP_TYPE_USER_INPUT || steps[i].user_input != null
+        }.minOfOrNull { indices[it] }
+        if (prompt != null && prompt > end) {
+            // A genuinely new turn. Keep the previous partial reply as it was.
+            unanchoredTail = null
+            return false
+        }
+        if (total > 0 && total <= end) tail.keys.removeAll { it >= total }
+        indices.forEachIndexed { i, index -> tail[index] = steps[i] }
+        if (prompt == null) return false
+        ingestInitialFullSync(tail.keys.toList(), tail.values.toList(), running)
+        return true
     }
 
     /**
@@ -1234,7 +1268,7 @@ abstract class TrajectoryProcessor(
                             if (block is TurnBlock.Checkpoint) {
                                 if (part.isNotEmpty()) messages.add(assistantMessage(convId, partId, turn, part, streaming = false, withUsage = false))
                                 part = mutableListOf()
-                                messages.add(checkpointMessage(convId, block))
+                                if (block.summary.isNotBlank()) messages.add(checkpointMessage(convId, block))
                                 partId = "${aId}_after_${block.stepIndex}"
                             } else {
                                 part.add(block)
@@ -1690,11 +1724,6 @@ abstract class TrajectoryProcessor(
     }
 
     /** Bookkeeping steps of the agent: never a card ("Ran unknown tool" before). */
-    private fun isInternalStep(step: Step): Boolean =
-        step.type in INTERNAL_STEP_TYPES || step.ephemeral_message != null || step.finish != null ||
-            step.suggested_responses != null || step.plan_input != null ||
-            step.generic?.result?.step_render_info?.hidden == true
-
     /** The hub's own title of a step: "Killed task · Start background HTTP server on port 8123". */
     private fun renderTitle(info: exa.language_server_pb.StepRenderInfo?): String? {
         info ?: return null

@@ -217,8 +217,13 @@ object AttentionHub {
     }
 
     fun onAgyRemoved(ids: Collection<String>) {
-        if (ids.isEmpty() || ids.none { _chats.value[it]?.agent == AgentKind.AGY }) return
-        scope.launch { _chats.value = _chats.value.filterKeys { k -> k !in ids || _chats.value[k]?.agent != AgentKind.AGY } }
+        if (ids.isEmpty()) return
+        scope.launch {
+            for (id in ids) agyEnd.remove(id)?.cancel()
+            if (ids.any { _chats.value[it]?.agent == AgentKind.AGY }) {
+                _chats.value = _chats.value.filterKeys { k -> k !in ids || _chats.value[k]?.agent != AgentKind.AGY }
+            }
+        }
     }
 
     private fun agyItem(step: AgyStep, index: Int): Item {

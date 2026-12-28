@@ -143,6 +143,41 @@ class TrajectoryIdleTest {
         assertEquals(0, engine.receivedStepsLength)
     }
 
+    @Test fun sparseEarlierPromptAnchorsAnEditedTailWithoutReorderingOrDuplication() {
+        for (idle in listOf(true, false)) {
+            val engine = TrajectoryEngine()
+            engine.ingestAgentStateUpdate(frame(idle, 8, reply("draft", 1, 1)), initialPage = true)
+            engine.ingestAgentStateUpdate(frame(idle, 8, reply("edited", 2, 2)))
+            val earlier = frame(idle, 0).copy(main_trajectory_update = TrajectoryUpdate(steps_update =
+                StepsUpdate(indices = listOf(0, 1, 4), steps = listOf(prompt, reply("first", 1, 1), prompt), total_length = 9)))
+            repeat(2) {
+                engine.ingestAgentStateUpdate(earlier)
+                val rows = engine.toChatMessages()
+                assertEquals(listOf("Start", "first", "Start", "edited"), rows.map { it.content })
+                assertEquals("test_5", rows.last().id)
+                assertEquals(!idle, rows.last().isStreaming)
+            }
+        }
+    }
+
+    @Test fun aNewPromptAfterAPromptlessPageKeepsItsPrecedingReply() {
+        val engine = TrajectoryEngine()
+        engine.ingestAgentStateUpdate(frame(true, 8, reply("previous", 1, 1)), initialPage = true)
+        engine.ingestAgentStateUpdate(frame(true, 9, prompt, reply("next", 1, 2)))
+        assertEquals(listOf("previous", "Start", "next"), engine.toChatMessages().map { it.content })
+    }
+
+    @Test fun checkpointAppearsOnlyWhenItsSummaryArrives() {
+        val engine = TrajectoryEngine()
+        val checkpoint = Step(type = CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT, status = done,
+            checkpoint = CortexStepCheckpoint())
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, checkpoint))
+        assertFalse(engine.toChatMessages().any { it.role == MessageRole.SUMMARY })
+        assertEquals(listOf(1), engine.takeCheckpointsToLoad())
+        engine.applyCheckpointDetails(1, CortexStepCheckpoint(session_summary = "Summary"))
+        assertEquals("Summary", engine.toChatMessages().single { it.role == MessageRole.SUMMARY }.content)
+    }
+
     @Test fun sparseReplayOfFirstPromptPreservesLatestReplyAndItsIdentity() {
         val engine = TrajectoryEngine()
         val answer = "Result\n\n| Test | Status |\n| --- | --- |\n| A | OK |\n\nDone"

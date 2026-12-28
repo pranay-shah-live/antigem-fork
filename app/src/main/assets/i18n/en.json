@@ -6343,6 +6343,7 @@
     "rea.manager.adbInTheTerminalForReas": "adb in the terminal for REA's phone tools (installed apps, logcat, screenshots). Connect it in ADB Connect.",
     "rea.manager.adbAndFastboot": "adb and fastboot",
     "rea.manager.ubuntusAdbAndFastbootForReas": "Ubuntu's adb and fastboot for REA's phone tools (installed apps, logcat, screenshots); no sudo needed. Connect adb in ADB Connect.",
+    "rea.manager.installNotVerified": "Setup finished, but AntiGem could not verify {label}. Check the setup files for updates and review the installation log.",
     "rea.manager.labelInstalled": "{label} installed.",
     "rea.manager.filesJsonHasNoVersion": "files.json has no version",
     "rea.manager.filesJsonListsNoFiles": "files.json lists no files",

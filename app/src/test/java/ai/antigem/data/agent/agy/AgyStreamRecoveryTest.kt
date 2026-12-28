@@ -144,6 +144,16 @@ class AgyStreamRecoveryTest {
         assertFalse(AgyHistoryRequest(0, 120, 0).adjust(0, -1, 0, -1))
     }
 
+    @Test fun cloudChecksAreBoundedAndRequireWorkOrAPendingSend() {
+        val watch = AgyStreamWatchdog()
+        assertFalse(watch.shouldCheckCloud(60_000L, 60_000L, running = false, pending = false))
+        assertFalse(watch.shouldCheckCloud(61_000L, 9_000L, running = false, pending = true))
+        assertTrue(watch.shouldCheckCloud(62_000L, 10_000L, running = false, pending = true))
+        assertFalse(watch.shouldCheckCloud(63_000L, 11_000L, running = false, pending = true))
+        assertFalse(watch.shouldCheckCloud(92_000L, 1_000L, running = true, pending = false))
+        assertTrue(watch.shouldCheckCloud(122_000L, 31_000L, running = true, pending = false))
+    }
+
     @Test fun quietBuildAndIdleChatDoNotCauseReads() {
         for (running in listOf(true, false)) {
             val watch = AgyStreamWatchdog()

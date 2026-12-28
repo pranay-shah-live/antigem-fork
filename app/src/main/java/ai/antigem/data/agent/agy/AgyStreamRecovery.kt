@@ -93,6 +93,18 @@ internal fun liveReadRetryDelay(failure: Exception?, attempt: Int): Long? {
 /** One per open chat. A quiet tool is fine. Require independent evidence of a missed
  * update and probe an unchanged disagreement only once (e.g. background work). */
 internal class AgyStreamWatchdog {
+    private var lastCloudCheck = -1L
+
+    /** Both feeds can miss the same cloud update. Probe one step only when
+     * expecting work, never on an idle chat or while frames keep arriving. */
+    fun shouldCheckCloud(now: Long, silentMs: Long, running: Boolean, pending: Boolean): Boolean {
+        if (!pending && !running) return false
+        if (silentMs < (if (pending) 10_000L else 30_000L)) return false
+        if (lastCloudCheck >= 0 && now - lastCloudCheck < 30_000L) return false
+        lastCloudCheck = now
+        return true
+    }
+
     private var mismatchSince = -1L
     private var lastProbe = -1L
     private var probedSteps = -1
