@@ -92,6 +92,11 @@
 
 ## Phase log
 
+### 2026-12-28 · Phase 4 · Grid by default in Android chat
+
+- Restored the single horizontal scroll from Mangi-11/Eta’s [MarkdownContent.kt at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/markdown/MarkdownContent.kt#L672-L792) (GPLv3). Every column uses the same 72–260 dp limits. The first column scrolls away with its header. Wide tables open in Grid and still offer Cards for three or more columns.
+- Updated the [Android guide](../../app/src/main/guide/app.md#read-a-wide-table-in-chat), `ChatTableLayoutTest` and `ChatTableUiTest`. Compilation, test execution and phone review remain pending.
+
 ### 2026-12-28 · Phase 4 · Wide tables in Android chat
 
 - Compared Mangi-11/Eta [MarkdownContent.kt at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/markdown/MarkdownContent.kt#L672-L792), [AgentWorkProcess.kt](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/AgentWorkProcess.kt#L498-L544) and the local pinned `AgentChatInputBar.kt` (GPLv3). Retained the 72–260 dp grid widths, 12 dp corners, single horizontal scroll and top-aligned disclosure motion. AntiGem adds compact row cards and a pinned identifier for the wide grids in [#495](https://github.com/antigem/antigem/issues/495).

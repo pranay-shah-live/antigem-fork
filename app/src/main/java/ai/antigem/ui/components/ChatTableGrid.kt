@@ -2,11 +2,9 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.LocalChatType
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -17,7 +15,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
@@ -27,12 +24,11 @@ internal fun tablePart(row: Int, column: Int, columns: Int) = row.toLong() * (co
 @Composable
 internal fun ChatGridRow(
     values: List<String>, row: Int, widths: IntArray, alignments: List<TableAlignment>,
-    ink: MessageInk, talkBack: Boolean, pinnedScroll: ScrollState?
+    ink: MessageInk, talkBack: Boolean
 ) {
     val density = LocalDensity.current
     val style = LocalChatType.current!!.table
     @Composable fun Cell(column: Int) {
-        val pinned = column == 0 && pinnedScroll != null
         FormattedInlineText(
             text = values[column],
             style = style.copy(
@@ -51,9 +47,8 @@ internal fun ChatGridRow(
                     val stroke = .5.dp.toPx()
                     if (row == 0) drawRect(ink.tableHeader)
                     else drawRect(ink.border, size = Size(size.width, stroke))
-                    if (pinned || column > (if (pinnedScroll == null) 0 else 1)) {
-                        val right = (layoutDirection == LayoutDirection.Rtl) != pinned
-                        val x = if (right) size.width - stroke else 0f
+                    if (column > 0) {
+                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - stroke else 0f
                         drawRect(ink.border, Offset(x, 0f), Size(stroke, size.height))
                     }
                 }.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -64,14 +59,6 @@ internal fun ChatGridRow(
         )
     }
     Row(Modifier.height(IntrinsicSize.Min)) {
-        if (pinnedScroll == null) {
-            for (column in widths.indices) Cell(column)
-        } else {
-            Cell(0)
-            // Clip before shifting. Hidden links cannot be tapped through the first column.
-            Row(Modifier.fillMaxHeight().clipToBounds().offset { IntOffset(-pinnedScroll.value, 0) }) {
-                for (column in 1 until widths.size) Cell(column)
-            }
-        }
+        for (column in widths.indices) Cell(column)
     }
 }

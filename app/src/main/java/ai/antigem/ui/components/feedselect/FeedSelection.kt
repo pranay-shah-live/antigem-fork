@@ -500,8 +500,7 @@ class FeedSelectionState internal constructor(
             if (!anyIsland && node.island != island) continue
             val c = node.coords?.takeIf { it.isAttached } ?: continue
             if (node.layout == null || node.root !== listRoot) continue
-            // Respect inner viewports too. A cell scrolled behind a pinned column still has
-            // coordinates inside the feed, but its clipped part is not a selection target.
+            // Only the part of a cell visible inside a scrolling table is a selection target.
             val bounds = list.localBoundingBoxOf(c, clipBounds = true)
             if (bounds.isEmpty || bounds.top > listH || bounds.bottom < 0f ||
                 bounds.left > listW || bounds.right < 0f) continue

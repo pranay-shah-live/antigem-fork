@@ -8,18 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatTableLayoutTest {
-    @Test fun wideTablesSkipSizingHiddenCellsButNarrowAndHeaderOnlyTablesStayGrids() {
-        assertNull(chatGridWidths(10, 5, 320, 72, 260, true) { _, _ ->
-            error("Minimum widths already exceed the viewport")
-        })
+    @Test fun overflowKeepsEveryColumnEvenWhenMinimumWidthsExceedTheViewport() {
+        val wide = chatGridWidths(10, 5, 320, 72, 260) { row, column ->
+            if (row == 5 && column == 9) 180 else 40
+        }
+        assertArrayEquals(IntArray(10) { if (it == 9) 180 else 72 }, wide)
         assertArrayEquals(intArrayOf(260, 260),
-            chatGridWidths(2, 4, 320, 72, 260, true) { _, _ -> 320 })
+            chatGridWidths(2, 4, 320, 72, 260) { _, _ -> 320 })
         assertArrayEquals(intArrayOf(72, 72, 72),
-            chatGridWidths(3, 0, 180, 72, 260, true) { _, _ -> 40 })
+            chatGridWidths(3, 0, 180, 72, 260) { _, _ -> 40 })
     }
 
-    @Test fun theWidestCellInAnyVisibleRowCountsAndExactFitsStayGrids() {
-        fun size(available: Int) = chatGridWidths(3, 3, available, 72, 260, true) { row, column ->
+    @Test fun theWidestCellInAnyVisibleRowCountsEvenJustPastAnExactFit() {
+        fun size(available: Int) = chatGridWidths(3, 3, available, 72, 260) { row, column ->
             when {
                 row == 0 && column == 1 -> 85
                 row == 3 && column == 2 -> 136
@@ -27,15 +28,14 @@ class ChatTableLayoutTest {
             }
         }
         assertArrayEquals(intArrayOf(72, 85, 136), size(293))
-        assertNull(size(292))
-        assertEquals(340, size(340)!!.sum())
+        assertArrayEquals(intArrayOf(72, 85, 136), size(292))
+        assertEquals(340, size(340).sum())
     }
 
-    @Test fun manualGridKeepsRoomForValuesAlongsideThePinnedColumn() {
-        val widths = chatGridWidths(5, 2, 300, 72, 260, false) { _, _ -> 280 }!!
-        assertEquals(150, widths.first())
-        assertTrue(widths.drop(1).all { it + widths.first() <= 300 })
-        val tiny = chatGridWidths(5, 2, 110, 72, 260, false) { _, _ -> 50 }!!
+    @Test fun wideGridUsesTheSameWidthLimitsForEveryColumn() {
+        val widths = chatGridWidths(5, 2, 300, 72, 260) { _, _ -> 280 }
+        assertArrayEquals(IntArray(5) { 260 }, widths)
+        val tiny = chatGridWidths(5, 2, 110, 72, 260) { _, _ -> 50 }
         assertTrue(tiny.all { it == 72 })
     }
 

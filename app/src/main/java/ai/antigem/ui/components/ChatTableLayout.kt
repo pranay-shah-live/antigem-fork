@@ -21,6 +21,7 @@ internal fun tableSummaryWidths(natural: IntArray, available: Int, gap: Int): In
 
 /** A choice belongs to one Markdown block. Only exceptions to the bulk choice need saving. */
 internal data class ChatTableState(
+    // null opens in Grid until the user chooses a view for this table.
     val cards: Boolean? = null,
     val showAllRows: Boolean = false,
     val expandFields: Boolean = false,
@@ -44,8 +45,7 @@ internal data class ChatTableState(
 }
 
 /**
- * Widths in pixels, including cell padding. A null result selects cards. Stop as soon as
- * overflow is certain so a ten-column table on a phone needs no speculative text layouts.
+ * Widths in pixels, including cell padding. Wide grids scroll at their natural column widths.
  * Row zero is the header. The caller supplies only the rows being presented.
  */
 internal inline fun chatGridWidths(
@@ -54,27 +54,17 @@ internal inline fun chatGridWidths(
     available: Int,
     minimum: Int,
     maximum: Int,
-    allowCards: Boolean,
     cellWidth: (row: Int, column: Int) -> Int
-): IntArray? {
-    val adaptive = allowCards && rows > 0 && columns >= 3
-    var total = columns.toLong() * minimum
-    if (adaptive && total > available) return null
+): IntArray {
     val widths = IntArray(columns) { minimum }
     for (r in 0..rows) {
         for (c in widths.indices) {
             if (widths[c] == maximum) continue
-            val measured = cellWidth(r, c).coerceIn(widths[c], maximum)
-            total += measured - widths[c]
-            widths[c] = measured
-            if (adaptive && total > available) return null
+            widths[c] = cellWidth(r, c).coerceIn(widths[c], maximum)
         }
     }
-    if (total > available && columns >= 3 && available >= 2 * minimum) {
-        // Leave room to see a whole value alongside the pinned identifier, even in split screen.
-        widths[0] = widths[0].coerceAtMost(available / 2)
-        for (c in 1 until columns) widths[c] = widths[c].coerceAtMost(available - widths[0])
-    } else if (total in 1L until available.toLong() && available != Int.MAX_VALUE) {
+    val total = widths.sumOf { it.toLong() }
+    if (total in 1L until available.toLong() && available != Int.MAX_VALUE) {
         var remaining = available - total.toInt()
         for (c in widths.indices) {
             val share = if (c == columns - 1) remaining else ((available - total) * widths[c] / total).toInt()

@@ -60,9 +60,14 @@ class ChatTableUiTest {
         val restoration = StateRestorationTester(compose)
         var rows by mutableIntStateOf(7)
         restoration.setContent { Sample(table(rows), large = true) }
+        action(L.components.markdown.tableGrid).assertIsSelected()
+        action(L.components.markdown.tableCards).performClick()
         action(L.components.markdown.tableCards).assertIsSelected()
         value("R1C10").assertDoesNotExist()
         action(L.components.markdown.tableRow(1) + ", " + L.components.markdown.tableMoreFields(6)).performClick()
+        compose.runOnIdle { rows++ }
+        restoration.emulateSavedInstanceStateRestore()
+        action(L.components.markdown.tableCards).assertIsSelected()
         value("R1C10").assertExists()
         value("R2C10").assertDoesNotExist()
         action(L.components.markdown.tableGrid).performClick()
@@ -78,6 +83,7 @@ class ChatTableUiTest {
 
     @Test fun expandAllIncludesFoldedRowsAndFoldingIsIndependentOfFields() {
         compose.setContent { Sample(table()) }
+        action(L.components.markdown.tableCards).performClick()
         value("R6C1").assertDoesNotExist()
         action(L.components.markdown.tableExpandAll).performClick()
         value("R1C10").assertExists()
@@ -93,6 +99,7 @@ class ChatTableUiTest {
 
     @Test fun disclosureAnimatesBelowTheTappedRowAndCanReverse() {
         compose.setContent { Sample(table(rows = 2), reduced = false) }
+        action(L.components.markdown.tableCards).performClick()
         fun top(text: String) = value(text).fetchSemanticsNode().positionInRoot.y
         val first = top("R1C1")
         val second = top("R2C1")
@@ -113,19 +120,23 @@ class ChatTableUiTest {
 
     @Test fun fourColumnCardsShowEveryValueWithoutAnExtraAction() {
         compose.setContent { Sample(table(rows = 2, columns = 4)) }
+        action(L.components.markdown.tableCards).performClick()
         action(L.components.markdown.tableCards).assertIsSelected()
         value("R2C4").assertExists()
         action(L.components.markdown.tableExpandAll).assertDoesNotExist()
     }
 
-    @Test fun gridPinsTheFirstColumnWhileTheValuesMove() {
+    @Test fun wideTablesOpenInGridAndScrollTheFirstColumnOffscreenWithItsHeader() {
         compose.setContent { Sample(table(rows = 2)) }
-        action(L.components.markdown.tableGrid).performClick()
-        val left = value("R1C1").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+        action(L.components.markdown.tableGrid).assertIsSelected()
+        value("Field 1").assertIsDisplayed()
+        value("R1C1").assertIsDisplayed()
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
             .performSemanticsAction(SemanticsActions.ScrollBy) { it(10_000f, 0f) }
+        value("Field 10").assertIsDisplayed()
         value("R1C10").assertIsDisplayed()
-        assertEquals(left, value("R1C1").fetchSemanticsNode().boundsInRoot.left, 1f)
+        value("Field 1").assertIsNotDisplayed()
+        value("R1C1").assertIsNotDisplayed()
     }
 
     @Test fun twoColumnsRetainTheGridEvenWithLargeText() {

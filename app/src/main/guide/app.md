@@ -46,7 +46,7 @@ Tap the tool count in chat to show the steps. Tap a command to inspect its outpu
 Check **Failed** for tool errors and commands left unresolved at the end of a reply. For long results, tap **Open full output** to read the complete result.
 
 ## Read a wide table in chat
-Use the stacked cards and grid icons above a wide table to switch between **Cards** and **Grid**. In Grid, swipe sideways to compare values. The first column stays in view when there’s room. Two-column tables stay in Grid.
+Tables open in **Grid**. Swipe sideways to scroll all columns together, including the first. On wide tables with three or more columns, tap the stacked cards icon above the table to switch to **Cards**. Tap the grid icon to switch back.
 
 In Cards, tap the chevron beside the number of extra fields to open one row. Tap the double arrow above the cards to **Expand all rows and fields** or **Collapse all cards**. Tables show up to five rows at first. For a seven-row table, tap **Show all 7 rows** to see the rest or **Show fewer rows** to fold them again.
 
