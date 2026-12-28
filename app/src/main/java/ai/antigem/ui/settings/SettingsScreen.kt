@@ -30,6 +30,7 @@ internal fun SettingsScreen(
     launch: SettingsLaunch?,
     availability: SettingsAvailability,
     mcpNames: @Composable () -> List<String>,
+    petSettings: kotlinx.coroutines.flow.Flow<String>,
     windowVisible: Boolean,
     onDismiss: () -> Unit,
     serverDrafts: MutableMap<Long, ai.antigem.ui.settings.connections.ServerDraft>? = null,
@@ -129,7 +130,7 @@ internal fun SettingsScreen(
             }
         }
         if (searching && presented) {
-            SettingsSearchOverlay(nav, search, load, settled) { retry++ }
+            SettingsSearchOverlay(nav, search, load, settled, petSettings) { retry++ }
         }
     }
 }

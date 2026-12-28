@@ -4,6 +4,7 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.LocalUiSurfaceConfig
 import ai.antigem.theme.adjustBlur
 import ai.antigem.theme.isAppInDarkTheme
+import ai.antigem.ui.foundation.dropdownOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -217,8 +218,13 @@ internal fun Modifier.uiGlassPanel(
         alpha = opacity,
         material = if (popup) GlassMaterials.popupViewGlass(dark) else GlassMaterials.puredThinGlass(dark),
         stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark),
+        shadow = if (popup) null else GlassShadows.Regular,
     )
 }
+
+@Composable
+internal fun Modifier.solidDropdown(shape: Shape, color: Color): Modifier =
+    clip(shape).background(color).border(dropdownOutline(), shape)
 
 /** Flat material fallback when blur effects are off or unsupported on the graphics device. */
 @Composable
@@ -238,6 +244,8 @@ internal fun Modifier.uiSurfacePanel(
     val config = LocalUiSurfaceConfig.current
     return if (backdrop != null && shape is CornerBasedShape && config.live) {
         uiGlassPanel(backdrop, shape, opacity, popup)
+    } else if (popup) {
+        solidDropdown(shape, AppColors.card.copy(alpha = opacity))
     } else {
         uiFlatSurface(shape, opacity)
     }

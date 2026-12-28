@@ -47,6 +47,7 @@ import ai.antigem.data.remote.BridgeInfo
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.label
@@ -182,7 +183,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
             val running = job?.running == true
             when {
-                error != null -> Text(error!!, fontSize = 12.sp, color = Color.Red, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                error != null -> Text(error!!, fontSize = 12.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 cli == null -> Text(L.common.checking, fontSize = 12.5.sp, color = subtle)
                 cli!!.installed -> {
                     Text(cli!!.version.ifBlank { L.agents.bridgeUi.installedVersionUnknown }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -190,7 +191,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 }
                 else -> {
                     Text(
-                        "agy is not installed on ${if (remote) "the server" else "this device"}.",
+                        L.common.notInstalled + " · " + if (remote) L.agents.bridgeUi.theServer else L.agents.bridgeUi.thisDevice,
                         fontSize = 12.5.sp, color = Warn
                     )
                     if (cli!!.path.isNotBlank()) Text(cli!!.path, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = subtle)
@@ -198,10 +199,9 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
             if (cli?.installed == false && error == null) {
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsActions {
                     Button(onClick = { BridgeInfo.installAgy() }, enabled = !running) { Text(L.agents.bridgeUi.installAgy) }
                     if (running) {
-                        Spacer(Modifier.width(10.dp))
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 }
@@ -209,14 +209,13 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             if (cli?.installed == true) {
                 val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsActions {
                     ai.antigem.ui.settings.CliUpdateCheck(
                         ai.antigem.domain.model.AgentKind.AGY, running,
                         Modifier.searchableSetting(SettingsSection.AGY_CLI, L.common.checkForUpdates),
                         Modifier.searchableSetting(SettingsSection.AGY_CLI, L.common.update)
                     )
                     if (running) {
-                        Spacer(Modifier.width(10.dp))
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     }
                 }
@@ -265,14 +264,13 @@ fun AgyAccountCard(
             when {
                 entry == null -> Text(L.common.checking, fontSize = 12.5.sp, color = subtle)
                 cli?.installed == false -> Text(L.agents.bridgeUi.installAgyAboveThenSignIn, fontSize = 12.5.sp, color = subtle)
-                entry.isReady -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                entry.isReady -> SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Column {
                         Text(auth.displayName.ifBlank { auth.email.ifBlank { L.common.signedIn } }, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                         listOf(auth.email.takeIf { it != auth.displayName }.orEmpty(), auth.userTier.ifBlank { auth.planName })
                             .filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotBlank() }
                             ?.let { Text(it, fontSize = 12.sp, color = subtle) }
                     }
-                    Spacer(Modifier.width(8.dp))
                     // asks first: this button takes the place of Check the moment the sign-in lands, so a repeated tap hit it
                     var confirmSignOut by remember { mutableStateOf(false) }
                     OutlinedButton(onClick = { confirmSignOut = true }) { Text(L.common.signOut, color = MaterialTheme.colorScheme.error) }
@@ -281,19 +279,18 @@ fun AgyAccountCard(
                 entry.isSignedOut -> {
                     Text(L.agents.bridgeUi.signInWithGoogleToChat, fontSize = 12.5.sp, color = subtle)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { entry.action?.onClick?.invoke() }) { Text(L.agents.bridgeUi.signInWithGoogle) }
+                    Button(enabled = entry.action != null, onClick = { entry.action?.onClick?.invoke() }) { Text(L.agents.bridgeUi.signInWithGoogle) }
                 }
                 // signing in: Check (the browser sign-in finished) or Cancel
                 entry.pending && entry.action != null -> {
                     entry.detail?.let { Text(it, fontSize = 12.5.sp, color = subtle, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsActions {
                         // tapped: shows "Checking…" until the sign-in state changes (agy needs a few seconds after the browser)
                         var checking by remember(entry.label) { mutableStateOf(false) }
                         Button(enabled = !checking, onClick = { checking = true; entry.action.onClick() }) {
                             Text(if (checking) L.common.checking else entry.action.label)
                         }
-                        Spacer(Modifier.width(8.dp))
                         TextButton(onClick = onCancelSignIn) { Text(L.common.cancel) }
                     }
                 }

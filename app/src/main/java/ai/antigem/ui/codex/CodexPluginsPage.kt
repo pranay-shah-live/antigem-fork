@@ -1,10 +1,10 @@
 package ai.antigem.ui.codex
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
+import ai.antigem.ui.settings.components.SettingsActions
+import ai.antigem.ui.settings.components.SettingsSwitch
+import ai.antigem.ui.settings.components.settingsToggle
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,8 +62,6 @@ import kotlinx.serialization.json.put
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 
 private fun toast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
@@ -262,20 +259,23 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
             complete = !loading
         ) {
             item("tabs") { tabs() }
+            // Keep the field above the conditional remote switch and load status. Neither
+            // typing the first character nor receiving results should move the keyboard focus.
+            if (tab == 1) item(key = "search") { ai.antigem.ui.settings.agents.AgentCard {
+                OutlinedTextField(query, { query = it }, singleLine = true,
+                    placeholder = { Text(L.codex.plugins.searchCatalog) },
+                    modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.CODEX_PAGE, L.codex.plugins.searchCatalog, page = "PLUGINS"))
+            } }
             if (tab != 0 && (tab == 2 || term.isEmpty())) item("remote") {
                 ai.antigem.ui.settings.agents.AgentCard {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .searchableSetting(SettingsSection.CODEX_PAGE, L.codex.plugins.includeRemote, page = "PLUGINS")
-                            .toggleable(remote, role = Role.Switch) { remote = it; expandedMarket = null; marketQuery = "" },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(L.codex.plugins.includeRemote, modifier = Modifier.weight(1f))
-                        Switch(checked = remote, onCheckedChange = null)
-                    }
+                    SettingsSwitch(L.codex.plugins.includeRemote, remote, {
+                        remote = it; expandedMarket = null; marketQuery = ""
+                    }, horizontalPadding = 0.dp, modifier = Modifier.searchableSetting(
+                        SettingsSection.CODEX_PAGE, L.codex.plugins.includeRemote, page = "PLUGINS"))
                 }
             }
-            if (loading) item("loading") { Hint(L.codex.plugins.loadingPlugins) }
+            val loadingMarket = market != null && d.marketplaces.any { it.name == market }
+            if (loading && !loadingMarket) item("loading") { Hint(L.codex.plugins.loadingPlugins) }
             error?.let { message -> item(key = "error") {
                 ai.antigem.ui.settings.agents.AgentCard {
                     Text(message, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -287,13 +287,12 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                 if (history.size == 1 && next == null) return
                 item("pager") {
                     ai.antigem.ui.settings.agents.AgentCard {
-                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
-                            OutlinedButton(modifier = Modifier.weight(1f).fillMaxHeight().searchableSetting(SettingsSection.CODEX_PAGE, L.components.sharedChatViewerModal.previousPage, page = "PLUGINS"), onClick = {
+                        SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                            OutlinedButton(modifier = Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.components.sharedChatViewerModal.previousPage, page = "PLUGINS"), onClick = {
                                 if (history.size > 1) history = history.dropLast(1)
                                 scrollToMarket = market
                             }, enabled = !loading && history.size > 1) { Text(L.components.sharedChatViewerModal.previousPage) }
-                            Spacer(Modifier.width(8.dp))
-                            OutlinedButton(modifier = Modifier.weight(1f).fillMaxHeight().searchableSetting(SettingsSection.CODEX_PAGE, L.components.sharedChatViewerModal.nextPage, page = "PLUGINS"), onClick = {
+                            OutlinedButton(modifier = Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.components.sharedChatViewerModal.nextPage, page = "PLUGINS"), onClick = {
                                 if (next != null && next != history.last()) history = history + next
                                 scrollToMarket = market
                             }, enabled = !loading && next != null) { Text(L.components.sharedChatViewerModal.nextPage) }
@@ -328,11 +327,6 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     }
                 }
                 1 -> {
-                    item(key = "search") { ai.antigem.ui.settings.agents.AgentCard {
-                        OutlinedTextField(query, { query = it }, singleLine = true,
-                            placeholder = { Text(L.codex.plugins.searchCatalog) },
-                            modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.CODEX_PAGE, L.codex.plugins.searchCatalog, page = "PLUGINS"))
-                    } }
                     if (!loading && error == null) item(key = "count") { Hint(L.settings.targets.plugins(rows.size)) }
                     items(rows.size, key = { "a_" + rows[it].id }) { i ->
                         val p = rows[i]
@@ -432,6 +426,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                         placeholder = { Text(L.codex.plugins.searchMarket) }, modifier = Modifier.fillMaxWidth())
                                 }
                             }
+                            if (loading && loadingMarket) item("loading") { Hint(L.codex.plugins.loadingPlugins) }
                             if (m.count == 0 && !loading) item(key = "me_" + m.name) {
                                 Column(Modifier.padding(start = 12.dp)) { Hint(L.codex.plugins.noPluginsInThisMarketplaceYet) }
                             }
@@ -484,18 +479,15 @@ private fun Progress(action: String) {
 @Composable
 private fun PluginCard(p: CxPlugin, op: String?, onToggle: ((Boolean) -> Unit)? = null, action: @Composable () -> Unit) {
     ClaudeCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val toggle = if (op == null && p.installed && onToggle != null) Modifier.settingsToggle(p.enabled, onToggle)
+            else Modifier
+        Row(toggle.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 Hint(listOfNotNull(p.version?.let { "v$it" }, p.category, p.marketplace, if (p.installed && !p.enabled) L.common.disabled else null).joinToString(" · "))
             }
             if (op != null) Progress(op)
-            else if (p.installed && onToggle != null) Switch(
-                checked = p.enabled, onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                // TalkBack: which one this turns on or off
-                modifier = Modifier.semantics { contentDescription = p.title }
-            )
+            else if (p.installed && onToggle != null) Switch(checked = p.enabled, onCheckedChange = null)
             else if (p.installed) Text(L.common.installed, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         }
         if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,

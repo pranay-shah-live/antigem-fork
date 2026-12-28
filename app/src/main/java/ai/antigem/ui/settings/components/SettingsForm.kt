@@ -22,6 +22,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -66,16 +68,26 @@ internal fun SettingsForm(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSlider(
     title: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int,
     format: (Float) -> String, onChange: (Float) -> Unit, onReset: (() -> Unit)? = null,
     onFinished: (() -> Unit)? = null, typography: Boolean = false, adjustment: Float? = null,
-    numericButtons: Boolean = false
+    numericButtons: Boolean = !typography, resetEnabled: Boolean = true
 ) {
     val c = MaterialTheme.colorScheme
     val fraction = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+    val current = format(value)
+    val valueStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    // Reserve the endpoints so a change in digit count doesn't reflow the title during a drag.
+    val low = format(range.start)
+    val high = format(range.endInclusive)
+    val defaultLabel = if (onReset == null) "" else L.common.default
+    val valueWidth = remember(measurer, valueStyle, low, high, defaultLabel) {
+        listOf(low, high, defaultLabel).maxOf { measurer.measure(it, valueStyle).size.width }
+    }
     @Composable fun adjust(up: Boolean) {
         val description = when {
             numericButtons && up -> L.settings.alpha.increaseValue(title)
@@ -88,18 +100,23 @@ internal fun SettingsSlider(
             onChange((value + if (up) increment else -increment).coerceIn(range))
             onFinished?.invoke()
         }, enabled = if (up) value < range.endInclusive else value > range.start,
-            modifier = Modifier.semantics { contentDescription = description }) {
+            modifier = Modifier.semantics { contentDescription = description; stateDescription = current }) {
             if (numericButtons) Icon(if (up) Icons.Outlined.Add else Icons.Outlined.Remove, null)
             else Text(L.settings.alpha.letter, Modifier.clearAndSetSemantics {}, fontSize = if (up) 23.sp else 13.sp)
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
-            Text(format(value), Modifier.weight(1f, fill = false).widthIn(min = if (typography) 56.dp else 0.dp),
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            // The adjustable control below already announces the label and the formatted value.
+            Text(title, Modifier.padding(end = 8.dp).clearAndSetSemantics {}, fontSize = 16.sp,
+                lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            Text(current, Modifier.widthIn(min = with(LocalDensity.current) { valueWidth.toDp() }).clearAndSetSemantics {},
                 color = c.primary, textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-            if (onReset != null) TextButton(onClick = onReset) { Text(L.settings.dialog.reset) }
+                style = valueStyle)
+            if (onReset != null) TextButton(onClick = onReset, enabled = resetEnabled, modifier = Modifier.semantics {
+                contentDescription = L.settings.dialog.reset + " · " + title
+            }) { Text(L.settings.dialog.reset, Modifier.clearAndSetSemantics {}) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (typography || adjustment != null) adjust(false)
@@ -112,7 +129,7 @@ internal fun SettingsSlider(
                 onValueChangeFinished = onFinished,
                 modifier = Modifier.weight(1f).settingsFocusRing().heightIn(min = 48.dp).semantics {
                     contentDescription = title
-                    stateDescription = format(value)
+                    stateDescription = current
                 },
                 thumb = { Box(Modifier.size(20.dp).background(c.primary, CircleShape)) },
                 track = {
@@ -130,6 +147,42 @@ internal fun SettingsSlider(
                     }
                 })
             if (typography || adjustment != null) adjust(true)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsStepper(
+    title: String, hint: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stack = maxWidth < 128.dp + with(LocalDensity.current) { 144.sp.toDp() }
+        @Composable fun label(modifier: Modifier) {
+            Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                Text(hint, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        @Composable fun controls() {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onChange(value - 1) }, enabled = value > min,
+                    modifier = Modifier.semantics { stateDescription = value.toString() }) {
+                    Icon(Icons.Outlined.Remove, L.settings.alpha.decreaseValue(title))
+                }
+                Text(value.toString(), Modifier.widthIn(min = 28.dp), fontWeight = FontWeight.SemiBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                IconButton(onClick = { onChange(value + 1) }, enabled = value < max,
+                    modifier = Modifier.semantics { stateDescription = value.toString() }) {
+                    Icon(Icons.Outlined.Add, L.settings.alpha.increaseValue(title))
+                }
+            }
+        }
+        if (stack) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            label(Modifier.fillMaxWidth())
+            controls()
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            label(Modifier.weight(1f).padding(end = 8.dp))
+            controls()
         }
     }
 }

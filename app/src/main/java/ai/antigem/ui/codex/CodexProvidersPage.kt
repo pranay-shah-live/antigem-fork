@@ -5,24 +5,19 @@ import ai.antigem.ui.settings.components.SettingsActions
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import ai.antigem.ui.settings.components.settingsScroll
@@ -37,8 +32,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -49,8 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,11 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -96,13 +82,12 @@ import ai.antigem.theme.QuotaGreen
 import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.CodexAccent
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.agents.ProviderModelChoices
+import ai.antigem.ui.agents.ProviderModelEditorRow
+import ai.antigem.ui.settings.components.SettingsSwitch
 import kotlinx.coroutines.launch
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.components.LocalTalkBackOn
-import ai.antigem.ui.components.a11yMinTouchTarget
 
 /** Reasoning efforts Codex knows, least first. */
 private val EFFORTS = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -387,7 +372,7 @@ private fun ProviderCard(
         }
         Text(L.settings.agents.testRequest(p.models.firstOrNull()?.id ?: L.codex.providers.theFirstModel),
             style = MaterialTheme.typography.bodySmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        SettingsActions {
             TextButton(enabled = !testing && p.models.isNotEmpty(), onClick = onTest) {
                 Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp), tint = CodexAccent)
                 Spacer(Modifier.width(6.dp))
@@ -554,7 +539,9 @@ private fun ProviderEditor(
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = closeEditor) { Icon(Icons.Outlined.Close, L.common.close) }
-                    Text(if (isNew) L.codex.providers.addProvider else L.codex.providers.editName(initial.name), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(if (isNew) L.codex.providers.addProvider else L.codex.providers.editName(initial.name),
+                        fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
                     TextButton(
                         enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank(),
                         onClick = {
@@ -599,13 +586,12 @@ private fun ProviderEditor(
                             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
                             supportingText = { Text(L.codex.providers.leaveTheKeyEmptyForALocalServer) }
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsActions {
                             OutlinedButton(enabled = !testing && baseUrl.isNotBlank(), onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) }) {
                                 Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(L.codex.providers.testConnection)
                             }
-                            Spacer(Modifier.width(10.dp))
                             if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
                         }
                         Text(L.codex.providers.sendsOneShortMessageTo(models.firstOrNull()?.id ?: newModel.trim().ifBlank { L.codex.providers.theFirstModel }), fontSize = 11.sp, color = muted)
@@ -613,13 +599,12 @@ private fun ProviderEditor(
 
                     // ---- models
                     if (part == ProviderPart.MODELS) EditorSection(L.codex.providers.modelsCount(models.size), L.codex.providers.modelsSectionSubtitle) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsActions {
                             OutlinedButton(enabled = !fetching && baseUrl.isNotBlank(), onClick = { runFetch() }) {
                                 Icon(Icons.Outlined.CloudDownload, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(L.codex.providers.fetchFromTheEndpoint)
                             }
-                            Spacer(Modifier.width(10.dp))
                             if (fetching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CodexAccent)
                         }
                         Text(L.codex.providers.fetchNote, fontSize = 11.sp, color = muted)
@@ -632,22 +617,16 @@ private fun ProviderEditor(
                             }
                         }
                         models.forEach { m ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).clickable { editingModel = m }.padding(vertical = 4.dp)) {
-                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val size = m.sizeLabel(draft)
-                                    Text(
-                                        listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() }, size ?: L.codex.providers.contextUnknownTapToSet, m.effortLabel(), L.codex.providers.images.takeIf { m.images }).joinToString(" · "),
-                                        fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
-                                        color = if (size != null) muted else QuotaAmber, maxLines = 2, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                TextButton(enabled = !testing, onClick = { runTest(m.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                    Text(L.codex.providers.test, color = CodexAccent, fontSize = 12.sp)
-                                }
-                                IconButton(onClick = { editingModel = m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.Edit, L.codex.providers.editModel, Modifier.size(16.dp)) }
-                                IconButton(onClick = { models = models - m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.Close, L.codex.providers.removeModel, Modifier.size(16.dp)) }
-                            }
+                            val size = m.sizeLabel(draft)
+                            val details = listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() },
+                                size ?: L.codex.providers.contextUnknownTapToSet, m.effortLabel(),
+                                L.codex.providers.images.takeIf { m.images }).joinToString(" · ")
+                            ProviderModelEditorRow(
+                                m.name?.takeIf { it.isNotBlank() } ?: m.id, details, if (size == null) QuotaAmber else muted,
+                                L.codex.providers.editModel, L.codex.providers.test, L.codex.providers.removeModel,
+                                canTest = !testing, onEdit = { editingModel = m }, onTest = { runTest(m.id) },
+                                onRemove = { models = models - m }
+                            )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
@@ -676,13 +655,8 @@ private fun ProviderEditor(
                             placeholder = { Text("HTTP-Referer: https://example.com\nX-Title: AntiGem") },
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth()
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(officialClient, { officialClient = it })) {
-                            Column(Modifier.weight(1f)) {
-                                Text(L.codex.providers.officialClient, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(L.codex.providers.officialClientNote, fontSize = 11.sp, color = muted)
-                            }
-                            Switch(checked = officialClient, onCheckedChange = { officialClient = it }, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                        }
+                        SettingsSwitch(L.codex.providers.officialClient, officialClient, { officialClient = it },
+                            hint = L.codex.providers.officialClientNote, compact = true, horizontalPadding = 0.dp)
                         OutlinedTextField(
                             query, { query = it }, label = { Text(L.codex.providers.queryParametersOnePerLine) }, minLines = 1, maxLines = 4,
                             placeholder = { Text("api-version=2025-04-01-preview") },
@@ -761,13 +735,15 @@ private fun ModelEditDialog(model: CodexProviderModel, provider: CodexProvider, 
     val chipColors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace) },
+        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace,
+            maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(L.codex.providers.displayNameOptional) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     ctx, { ctx = it }, label = { Text(L.codex.providers.contextWindowTokens) }, singleLine = true, isError = ctxValue == null,
-                    placeholder = { Text(if (provider.default_context > 0) "default: ${ai.antigem.data.agent.codex.codexTokenLabel(provider.default_context)}" else L.codex.providers.contextPlaceholder) },
+                    placeholder = { Text(if (provider.default_context > 0) L.common.default + " · " +
+                        ai.antigem.data.agent.codex.codexTokenLabel(provider.default_context) else L.codex.providers.contextPlaceholder) },
                     modifier = Modifier.fillMaxWidth(),
                     supportingText = { Text(L.codex.providers.contextWindowNote) }
                 )
@@ -775,10 +751,7 @@ private fun ModelEditDialog(model: CodexProviderModel, provider: CodexProvider, 
                     out, { out = it }, label = { Text(L.codex.providers.maxOutputTokensOptional) }, singleLine = true, isError = outValue == null,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(images, { images = it })) {
-                    Text(L.codex.providers.readsImages, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = images, onCheckedChange = { images = it }, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                }
+                SettingsSwitch(L.codex.providers.readsImages, images, { images = it }, compact = true, horizontalPadding = 0.dp)
                 Text(L.codex.providers.reasoningEfforts, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(L.codex.providers.reasoningEffortsNote, fontSize = 11.sp, color = muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -826,49 +799,19 @@ private fun FetchedModelsDialog(
 ) {
     val existing = remember(current) { current.map { it.id }.toSet() }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    var query by remember { mutableStateOf("") }
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-    val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.orEmpty().contains(query, true) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L.codex.providers.nameCountModels(providerName, models.size), fontWeight = FontWeight.Bold) },
+        title = { Text(L.codex.providers.nameCountModels(providerName, models.size), fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (models.size > 8) {
-                    OutlinedTextField(query, { query = it }, placeholder = { Text(L.common.search) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                SettingsActions {
-                    TextButton(onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } }) { Text(L.common.selectAll) }
-                    TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text(L.codex.providers.none) }
-                }
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(shown, key = { it.id }) { m ->
-                        val added = m.id in existing
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id }
-                                .semantics { role = Role.Checkbox; toggleableState = ToggleableState(added || m.id in picked) },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = added || m.id in picked, onCheckedChange = null, enabled = !added,
-                                colors = CheckboxDefaults.colors(checkedColor = CodexAccent),
-                                modifier = Modifier.mergedIntoRow()
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp)
-                                Text(
-                                    listOfNotNull(
-                                        m.id.takeIf { !m.name.isNullOrBlank() }, m.sizeLabel(), m.effortLabel(),
-                                        L.codex.providers.images.takeIf { m.images }, L.codex.providers.added.takeIf { added }
-                                    ).joinToString(" · "),
-                                    fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted
-                                )
-                            }
-                        }
-                    }
-                }
+            ProviderModelChoices(models, { it.id }, { it.name }, existing, picked, { picked = it }, L.codex.providers.none) { m, added ->
+                val summary = listOfNotNull(
+                    m.id.takeIf { !m.name.isNullOrBlank() && m.name != m.id }, m.sizeLabel(), m.effortLabel(),
+                    L.codex.providers.images.takeIf { m.images }, L.codex.providers.added.takeIf { added }
+                ).joinToString(" · ")
+                if (summary.isNotBlank()) Text(summary, fontSize = 11.sp, lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace, color = muted)
             }
         },
         confirmButton = {

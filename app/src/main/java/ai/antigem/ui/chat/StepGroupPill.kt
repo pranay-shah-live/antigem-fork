@@ -52,7 +52,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 // Adapted from Mangi-11/Eta 0fbbd4b, AgentWorkProcess.kt, GPL-3.0, 2026-12-15.
 // Only the clock observes seconds. The shimmer reads progress while drawing.
 @Composable
-fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: (() -> Unit)?, modifier: Modifier = Modifier) {
     val summary = remember(group.steps) { summarizeSteps(group.steps) }
     val accent = MaterialTheme.colorScheme.primary
     val danger = AppColors.danger
@@ -77,16 +77,17 @@ fun StepGroupPill(group: ChatFeedItem.StepGroup, onToggle: () -> Unit, modifier:
     val titleStyle = ai.antigem.theme.ChatType.thinking.body.copy(
         color = MaterialTheme.colorScheme.onSurfaceVariant, fontFeatureSettings = "tnum"
     )
+    // A Settings specimen uses the same summary, without a second expansion action.
+    val action = if (onToggle == null) Modifier else Modifier
+        .a11yMinTouchTarget(LocalTalkBackOn.current)
+        .clip(RoundedCornerShape(8.dp))
+        .clickable(
+            onClickLabel = if (group.expanded) L.chat.stepGroupPill.hideSteps else L.chat.stepGroupPill.showSteps,
+            role = Role.Button, onClick = onToggle
+        )
+        .semantics { stateDescription = if (group.expanded) L.components.a11y.expanded else L.components.a11y.collapsed }
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp)
-            .heightIn(min = 30.dp)
-            .a11yMinTouchTarget(LocalTalkBackOn.current)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                onClickLabel = if (group.expanded) L.chat.stepGroupPill.hideSteps else L.chat.stepGroupPill.showSteps,
-                role = Role.Button, onClick = onToggle
-            )
-            .semantics { stateDescription = if (group.expanded) L.components.a11y.expanded else L.components.a11y.collapsed },
+        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = 30.dp).then(action),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (summary.failed > 0) {

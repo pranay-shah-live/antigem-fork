@@ -22,8 +22,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-private enum class GlassDetail { BLUR, SATURATION, REFRACTION, TINT }
-
 @Composable
 internal fun GlassMotionPage() {
     val config = LocalUiSurfaceConfig.current
@@ -32,9 +30,6 @@ internal fun GlassMotionPage() {
     var confirm by remember(enabled, LocalSettingsPresented.current) { mutableStateOf(false) }
     var blurPercent by remember(enabled, config.blurPercent) { mutableIntStateOf(config.blurPercent) }
     var draft by remember(liquid) { mutableStateOf(liquid ?: LiquidGlass()) }
-    var detail by remember(liquid != null) {
-        mutableStateOf(if (liquid == null) GlassDetail.BLUR else GlassDetail.REFRACTION)
-    }
     searchDependency(!enabled, "settings.eta.effects", L.settings.eta.effects) {
         it == "settings.alpha.strength" || it.startsWith("settings.glass.")
     }
@@ -62,67 +57,44 @@ internal fun GlassMotionPage() {
             }
         }
         part("preview", "sample", "settings.alpha.preview") {
-            SettingsCardRow {
-                SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.alpha.preview, keywords = "glass compare") {
-                    Column {
-                        SettingsGroupLabel(L.settings.alpha.preview)
-                        // A drag updates only this sample. Commit the real surfaces once on release.
-                        CompositionLocalProvider(LocalUiSurfaceConfig provides config.copy(
-                            blurPercent = blurPercent,
-                            liquid = if (liquid != null) draft else null
-                        )) {
-                            GlassPreview(L.settings.shell.percent(blurPercent))
-                        }
-                        if (enabled) Text(
-                            when (detail) {
-                                GlassDetail.BLUR -> L.settings.glass.blurSample
-                                GlassDetail.SATURATION -> L.settings.glass.saturationSample
-                                GlassDetail.REFRACTION -> L.settings.glass.refractionSample
-                                GlassDetail.TINT -> L.settings.glass.tintSample
-                            },
-                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                            minLines = 2, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+            SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.alpha.preview, keywords = "glass compare") {
+                // A drag updates only this sample. Commit the real surfaces once on release.
+                CompositionLocalProvider(LocalUiSurfaceConfig provides config.copy(
+                    blurPercent = blurPercent,
+                    liquid = if (liquid != null) draft else null
+                )) {
+                    GlassPreview(L.settings.shell.percent(blurPercent))
                 }
             }
         }
         if (enabled) part("adjustments", "sliders", "settings.alpha.strength", "settings.glass.saturation",
             "settings.glass.refraction", "settings.glass.tint", "settings.glass.reset") {
             SettingsCardRow {
-                SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.alpha.strength, keywords = "glass blur radius percent") {
+                // Keep the descriptions in search so the text above the track can't reflow mid-drag.
+                SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.alpha.strength,
+                    hint = L.settings.glass.blurSample, keywords = "glass blur radius percent") {
                     GlassSlider(L.settings.alpha.strength, blurPercent, GlassStrength.STRONG.percent,
-                        { L.settings.shell.percent(it) }, {
-                            detail = GlassDetail.BLUR
-                            blurPercent = it
-                        }, { ModernUi.useBlurPercent(blurPercent) })
+                        { L.settings.shell.percent(it) }, { blurPercent = it }, { ModernUi.useBlurPercent(blurPercent) })
                 }
                 if (liquid != null) {
                     val commit = { ModernUi.adjustLiquid(draft) }
                     SettingsRule()
-                    SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.glass.saturation, keywords = "glass color intensity") {
+                    SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.glass.saturation,
+                        hint = L.settings.glass.saturationSample, keywords = "glass color intensity") {
                         GlassSlider(L.settings.glass.saturation, draft.saturation, LiquidGlass.MAX_SATURATION,
-                            { L.settings.shell.percent(it) }, {
-                                detail = GlassDetail.SATURATION
-                                draft = draft.copy(saturation = it)
-                            }, commit)
+                            { L.settings.shell.percent(it) }, { draft = draft.copy(saturation = it) }, commit)
                     }
                     SettingsRule()
-                    SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.glass.refraction, keywords = "glass bend lens distortion") {
+                    SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.glass.refraction,
+                        hint = L.settings.glass.refractionSample, keywords = "glass bend lens distortion") {
                         GlassSlider(L.settings.glass.refraction, draft.refractionDp, LiquidGlass.MAX_REFRACTION,
-                            { L.settings.glass.distance(it) }, {
-                                detail = GlassDetail.REFRACTION
-                                draft = draft.copy(refractionDp = it)
-                            }, commit)
+                            { L.settings.glass.distance(it) }, { draft = draft.copy(refractionDp = it) }, commit)
                     }
                     SettingsRule()
-                    SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.glass.tint, keywords = "glass surface opacity") {
+                    SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.glass.tint,
+                        hint = L.settings.glass.tintSample, keywords = "glass surface opacity") {
                         GlassSlider(L.settings.glass.tint, draft.tint, LiquidGlass.MAX_TINT,
-                            { L.settings.shell.percent(it) }, {
-                                detail = GlassDetail.TINT
-                                draft = draft.copy(tint = it)
-                            }, commit)
+                            { L.settings.shell.percent(it) }, { draft = draft.copy(tint = it) }, commit)
                     }
                 }
                 SettingsRule()

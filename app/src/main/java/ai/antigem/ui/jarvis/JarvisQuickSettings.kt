@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -57,9 +60,14 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.i18n.L
+<<<<<<< HEAD
 import ai.antigem.theme.AppColors
 import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.a11yMinTouchTarget
+=======
+import ai.antigem.ui.settings.components.SettingsActions
+import ai.antigem.ui.settings.components.settingsFocusRing
+>>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
 
 /** The switches that can sit in the Jarvis panel's quick row (pinned in the quick settings sheet). */
 enum class QuickSwitch(val id: String, private val titleText: () -> String) {
@@ -102,7 +110,7 @@ fun QuickSwitchChip(q: QuickSwitch) {
         QuickSwitch.PAUSE -> {
             val ms by P.silenceMs.state.collectAsState()
             val auto by P.autoSend.state.collectAsState()
-            JarvisQuickChip(q.title, "%.1f s".format(ms / 1000f), auto) { P.silenceMs.set(nextOf(listOf(1000, 1500, 2000, 3000, 4000), ms)) }
+            JarvisQuickChip(q.title, L.queue.seconds("%.1f".format(ms / 1000f)), auto) { P.silenceMs.set(nextOf(listOf(1000, 1500, 2000, 3000, 4000), ms)) }
         }
         QuickSwitch.ANSWERS -> {
             val a by P.answerSend.state.collectAsState()
@@ -129,7 +137,7 @@ fun QuickSwitchChip(q: QuickSwitch) {
         QuickSwitch.SPEED -> {
             val r by P.ttsRate.state.collectAsState()
             val steps = listOf(80, 100, 120, 150)
-            JarvisQuickChip(q.title, "%.1f×".format(r), r != 1f) { P.ttsRate.set(nextOf(steps, Math.round(r * 100)) / 100f) }
+            JarvisQuickChip(q.title, L.settings.assistants.speedValue("%.1f".format(r)), r != 1f) { P.ttsRate.set(nextOf(steps, Math.round(r * 100)) / 100f) }
         }
         QuickSwitch.BUSY -> {
             val b by P.busyBehavior.state.collectAsState()
@@ -149,7 +157,7 @@ fun JarvisQuickChip(title: String, value: String, on: Boolean, onClick: () -> Un
             .clip(RoundedCornerShape(16.dp))
             .background(if (on) AppColors.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
             .border(1.dp, c.copy(alpha = if (on) 0.5f else 0.2f), RoundedCornerShape(16.dp))
-            .clickable(role = Role.Button) { onClick() }
+            .settingsFocusRing().clickable(role = Role.Button) { onClick() }.heightIn(min = 48.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), fontSize = 10.5.sp)
@@ -194,8 +202,8 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
     ) {
         Column(
             Modifier
-                .fillMaxWidth()
                 .widthIn(max = 600.dp)
+                .fillMaxWidth()
                 .fillMaxHeight(if (floating) 1f else 0.8f)
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFA111A2C), Color(0xFC070B14))))
@@ -210,20 +218,28 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 JarvisBotIcon(28.dp, AppColors.primary)
                 Spacer(Modifier.width(10.dp))
+<<<<<<< HEAD
                 Column(Modifier.weight(1f)) {
                     Text(L.common.quickSettings, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                     Text(L.jarvis.quickSettings.appliesFromTheNextTimeThe, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 11.5.sp)
                 }
                 Box(Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(40.dp).clip(CircleShape).clickable(role = Role.Button) { onClose() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Close, L.common.close, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+=======
+                Text(L.common.quickSettings, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                Box(Modifier.size(48.dp).clip(CircleShape).settingsFocusRing().clickable(role = Role.Button) { onClose() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, L.common.close, tint = Color.White.copy(alpha = 0.7f))
+>>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
                 }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+                QsHint(L.jarvis.quickSettings.appliesFromTheNextTimeThe)
                 QsTitle(L.jarvis.quickSettings.sending)
                 QsChoice(listOf("manual" to L.jarvis.quickSettings.manualSendPhrase, "auto" to L.jarvis.quickSettings.autoWhenIPause), if (auto) "auto" else "manual") { P.autoSend.set(it == "auto") }
                 QsHint(if (auto) L.jarvis.quickSettings.whatYouSayIsSentAfter
                 else L.jarvis.quickSettings.nothingIsSentWhileYouThink)
-                QsSlider(L.jarvis.quickSettings.pauseBeforeSending, silence / 1000f, 0.6f..4f, "%.1f s".format(silence / 1000f)) { P.silenceMs.set((it * 1000).toInt()) }
+                QsSlider(L.jarvis.quickSettings.pauseBeforeSending, silence / 1000f, 0.6f..4f, L.queue.seconds("%.1f".format(silence / 1000f))) { P.silenceMs.set((it * 1000).toInt()) }
                 QsChoice(listOf("smart" to L.jarvis.quickSettings.smartPause, "pause" to L.jarvis.quickSettings.exactPause), if (sendMode == "pause") "pause" else "smart") { P.sendMode.set(it) }
                 QsHint(if (sendMode == "pause") L.jarvis.quickSettings.alwaysExactlyThisPause else L.jarvis.quickSettings.longerWhenYouSoundUnfinishedAnd)
                 Text(L.jarvis.quickSettings.answersToJarvisQuestions, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
@@ -231,11 +247,11 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
 
                 QsTitle(L.jarvis.quickSettings.afterJarvisSpeaks)
                 QsChoice(listOf("auto" to L.jarvis.quickSettings.listenWhenItAsks, "always" to L.jarvis.quickSettings.alwaysListen, "never" to L.jarvis.quickSettings.dontListen), listenAfter) { P.listenAfter.set(it) }
-                if (listenAfter != "never") QsSlider(L.jarvis.quickSettings.waitForMyReply, follow.toFloat(), 3f..20f, "$follow s") { P.followUpSeconds.set(it.toInt()) }
+                if (listenAfter != "never") QsSlider(L.jarvis.quickSettings.waitForMyReply, follow.toFloat(), 2f..30f, L.queue.seconds(follow)) { P.followUpSeconds.set(Math.round(it)) }
 
                 QsTitle(L.common.voice)
                 QsChoice(listOf("speak" to L.jarvis.quickSettings.speaking, "quiet" to L.jarvis.quickSettings.quietShowText), if (quiet) "quiet" else "speak") { P.quietMode.set(it == "quiet") }
-                QsSlider(L.common.speed, rate, 0.5f..2f, "%.1f×".format(rate)) { P.ttsRate.set((Math.round(it * 20) / 20f)) }
+                QsSlider(L.common.speed, rate, 0.5f..2f, L.settings.assistants.speedValue("%.1f".format(rate))) { P.ttsRate.set((Math.round(it * 20) / 20f)) }
 
                 QsTitle(L.jarvis.quickSettings.handsFree)
                 QsChoice(listOf("off" to L.common.off, "on" to L.jarvis.quickSettings.onMicStaysReady), if (handsFree) "on" else "off") { JarvisController.setHandsFree(it == "on") }
@@ -247,9 +263,10 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
 
                 QsTitle(L.jarvis.quickSettings.quickRowInThePanel)
                 QsHint(L.jarvis.quickSettings.tapToShowOrHideA)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     QuickSwitch.entries.forEach { q ->
                         val on = q in pins
+<<<<<<< HEAD
                         Text(
                             (if (on) "✓ " else "+ ") + q.title,
                             color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 12.sp,
@@ -265,10 +282,26 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
                                 }
                                 .padding(horizontal = 11.dp, vertical = 6.dp)
                         )
+=======
+                        Box(Modifier.settingsFocusRing().toggleable(value = on, role = Role.Checkbox) {
+                            val next = if (on) pins - q else pins + q
+                            P.quickPins.set(next.joinToString(",") { it.id })
+                        }.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                            val shape = RoundedCornerShape(18.dp)
+                            val ink = if (on) Color.White else Color.White.copy(alpha = .7f)
+                            Row(Modifier.background(if (on) Cyan.copy(alpha = .16f) else Color.White.copy(alpha = .04f), shape)
+                                .border(1.dp, if (on) Cyan.copy(alpha = .6f) else Color.White.copy(alpha = .15f), shape)
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (on) Icons.Filled.Check else Icons.Filled.Add, null, Modifier.size(14.dp), tint = ink)
+                                Text(q.title, color = ink, fontSize = 12.sp)
+                            }
+                        }
+>>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActions(Modifier.fillMaxWidth()) {
                     QsLink(L.jarvis.quickSettings.phrasesShortcuts) { onClose(); JarvisController.requestSettings("JARVIS_LISTEN") }
                     QsLink(L.jarvis.quickSettings.allJarvisSettings) { onClose(); JarvisController.requestSettings("JARVIS") }
                 }
@@ -294,9 +327,10 @@ private fun QsHint(text: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 2.dp).selectableGroup()) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 2.dp).selectableGroup()) {
         options.forEach { (value, label) ->
             val on = value == selected
+<<<<<<< HEAD
             Text(
                 label, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 12.5.sp,
                 fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
@@ -307,6 +341,20 @@ private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSe
                     .selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             )
+=======
+            Box(Modifier.settingsFocusRing().selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
+                .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                val shape = RoundedCornerShape(18.dp)
+                Row(Modifier.background(if (on) Cyan.copy(alpha = .18f) else Color.White.copy(alpha = .04f), shape)
+                    .border(1.dp, if (on) Cyan.copy(alpha = .7f) else Color.White.copy(alpha = .14f), shape)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = if (on) Cyan else Color.Transparent)
+                    Text(label, color = if (on) Color.White else Color.White.copy(alpha = .7f),
+                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+>>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
         }
     }
 }
@@ -315,9 +363,15 @@ private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSe
 private fun QsSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onChange: (Float) -> Unit) {
     Column(Modifier.padding(top = 4.dp)) {
         // the slider below says both
+<<<<<<< HEAD
         Row(Modifier.clearAndSetSemantics { }) {
             Text(label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text(shown, color = AppColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+=======
+        SettingsActions(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.SpaceBetween) {
+            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+            Text(shown, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+>>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
         }
         Slider(
             value = value.coerceIn(range), onValueChange = onChange, valueRange = range,
@@ -330,8 +384,15 @@ private fun QsSlider(label: String, value: Float, range: ClosedFloatingPointRang
 @Composable
 private fun QsLink(label: String, onClick: () -> Unit) {
     Text(
+<<<<<<< HEAD
         label, color = AppColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, AppColors.primary.copy(alpha = 0.35f), RoundedCornerShape(50)).clickable(role = Role.Button) { onClick() }
             .padding(horizontal = 14.dp, vertical = 8.dp)
+=======
+        label, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(22.dp)).border(1.dp, Cyan.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+            .settingsFocusRing().clickable(role = Role.Button) { onClick() }.heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+>>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
     )
 }

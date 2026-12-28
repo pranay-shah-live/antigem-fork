@@ -3,6 +3,7 @@ package ai.antigem.ui.settings.appearance
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.pet.PetKind
 import ai.antigem.ui.components.pet.PetSettings
+import ai.antigem.ui.components.pet.pack.PackInfo
 import ai.antigem.ui.components.pet.pack.PetPacks
 import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.components.*
@@ -17,9 +18,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -36,7 +43,7 @@ internal fun PetCollection(s: PetSettings, update: PetUpdate, edit: (String) -> 
         itemsIndexed(builtIn, key = { _, kind -> kind.id }) { index, kind ->
             SettingsCardRow(index, builtIn.size) {
                 PetRecord(s.look(kind).name(kind), s.kind == kind, { edit(kind.id) }, { update { it.copy(kind = kind) } }) {
-                    SettingsPetSample(kind, s.look(kind), zoom = .68f, interactive = false, haptics = false,
+                    SettingsPetSample(kind, s.look(kind), zoom = .68f,
                         packId = null, packLook = s.packLook(), workAnim = s.workAnim, live = false)
                 }
             }
@@ -59,35 +66,41 @@ internal fun PetCollection(s: PetSettings, update: PetUpdate, edit: (String) -> 
 
 @Composable
 private fun PetRecord(name: String, selected: Boolean, edit: () -> Unit, use: () -> Unit, art: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).settingsFocusRing().clickable(onClickLabel = L.pets.settings.customizeName(name), onClick = edit)
+    SettingsActions(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceBetween) {
+        Row(Modifier.settingsFocusRing().semantics { if (selected) stateDescription = L.pets.settings.inUse }
+            .clickable(role = Role.Button, onClickLabel = L.pets.settings.customize, onClick = edit)
             .heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { art() }
-            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(name, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium)
         }
-        if (selected) Icon(Icons.Filled.CheckCircle, L.pets.settings.inUse, tint = MaterialTheme.colorScheme.primary)
-        else TextButton(use) { Text(L.pets.settings.use) }
+        if (selected) Box(Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+        } else TextButton(use, Modifier.semantics { contentDescription = L.pets.settings.useName(name) }) {
+            Text(L.pets.settings.use, Modifier.clearAndSetSemantics {})
+        }
     }
 }
 
 /** A pack's thumbnail (its first idle picture), decoded off the main thread. */
 @Composable
-internal fun PackThumb(info: ai.antigem.ui.components.pet.pack.PackInfo, modifier: Modifier) {
+internal fun PackThumb(info: PackInfo, modifier: Modifier) {
     var visible by remember(info.id) { mutableStateOf(false) }
+    val file = info.thumb
+    var image by remember(file, info.importedAt) { mutableStateOf<ImageBitmap?>(null) }
     Box(modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }, contentAlignment = Alignment.Center) {
-        if (visible && LocalSettingsReady.current) {
-            val img by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, info.thumb, info.importedAt) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    info.thumb?.let { file -> runCatching { android.graphics.BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull() }
+        if (visible && LocalSettingsReady.current && image == null && file != null) {
+            LaunchedEffect(file, info.importedAt) {
+                image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { android.graphics.BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull()
                 }
             }
-            val bmp = img
-            if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                filterQuality = if (info.pixelArt) androidx.compose.ui.graphics.FilterQuality.None else androidx.compose.ui.graphics.FilterQuality.Low)
-            else Icon(ai.antigem.ui.settings.home.SettingsHomeIcons.Paw, null)
         }
+        val bmp = image
+        if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            filterQuality = if (info.pixelArt) androidx.compose.ui.graphics.FilterQuality.None else androidx.compose.ui.graphics.FilterQuality.Low)
+        else Icon(ai.antigem.ui.settings.home.SettingsHomeIcons.Paw, null)
     }
 }
 

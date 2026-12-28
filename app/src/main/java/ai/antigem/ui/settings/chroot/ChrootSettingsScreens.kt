@@ -62,6 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -120,7 +124,11 @@ fun ChrootRuntimeCard(
                 ChrootRadioRow(inst.name, listOf(inst.path, inst.os, inst.user, label).joinToString(" · "),
                     selected == inst.path, tag = if (inst.path == activePath && !AuthPreferences.currentRemoteMode && ChrootManager.isActiveNow())
                         L.settings.chrootSettingsScreens.inUse else null) { select(inst.path) }
-                TextButton(onClick = { onManage(inst.path) }) { Text(L.cloud.agyCloudUi.manage) }
+                TextButton(onClick = { onManage(inst.path) }) {
+                    Text(L.cloud.agyCloudUi.manage, Modifier.clearAndSetSemantics {
+                        contentDescription = L.settings.shell.address(L.cloud.agyCloudUi.manage, inst.name)
+                    })
+                }
             }
             TextButton(onClick = { restore = true; showSetup = true },
                 modifier = Modifier.searchableSetting(SettingsSection.SERVERS, L.settings.chrootSettingsScreens.restoreABackup)) {
@@ -212,9 +220,11 @@ fun ChrootManageScreen(
         }
         return
     }
-    val sshTerminal: Boolean? by remember(context) { AuthPreferences(context).useSshTerminal }.collectAsState(initial = null)
-    val selectedRuntime = AuthPreferences(context).isChrootModeSync() && install.path == activePath
+    val preferences = remember(context) { AuthPreferences(context) }
+    val selectedRuntime = preferences.isChrootModeSync() && install.path == activePath
     val isActiveRuntime = selectedRuntime && !AuthPreferences.currentRemoteMode
+    val sshTerminal = if (isActiveRuntime && section == UBUNTU_SESSION)
+        preferences.useSshTerminal.collectAsState(initial = null).value else null
     // this page's numbers (the shared ones may be of another install)
     var previous by remember(install.path) { mutableStateOf(status?.takeIf { it.path == install.path }) }
     val s = status?.takeIf { it.path == install.path } ?: previous
@@ -416,12 +426,14 @@ fun ChrootManageScreen(
         }
         ChrootSection(install.name, L.settings.targets.runtime(install.os, install.arch, install.user, if (install.uid >= 0) L.settings.targets.uid(install.uid) else ""),
             Icons.Outlined.Memory, stateColor) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stateText, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = stateColor, modifier = Modifier.weight(1f, fill = false))
-                if (isActiveRuntime) { Spacer(Modifier.width(8.dp)); ChrootTag(L.settings.chrootSettingsScreens.inUse, AppColors.success) }
-                if (install.legacy) { Spacer(Modifier.width(8.dp)); ChrootTag(L.settings.chrootSettingsScreens.firstVersion, AppColors.warning) }
+            SettingsActions {
+                Text(stateText, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = stateColor)
+                if (isActiveRuntime) ChrootTag(L.settings.chrootSettingsScreens.inUse, AppColors.success)
+                if (install.legacy) ChrootTag(L.settings.chrootSettingsScreens.firstVersion, AppColors.warning)
             }
-            val free = runCatching { android.os.StatFs("/data").availableBytes }.getOrDefault(-1L)
+            val free = remember(install.path, s, usage, busy) {
+                runCatching { android.os.StatFs("/data").availableBytes }.getOrDefault(-1L)
+            }
             Text(
                 (usage?.let { L.settings.chrootSettingsScreens.usesFormatkb(formatKb(it.totalKb)) } ?: if (usageBusy) L.settings.chrootSettingsScreens.measuringItsSize else L.settings.chrootSettingsScreens.sizeUnknown) +
                     (if (free >= 0) L.settings.chrootSettingsScreens.formatbytesFreeOnData(formatBytes(free)) else ""),
@@ -536,7 +548,9 @@ fun ChrootManageScreen(
                                 Text("${m.fsType} · ${m.source}${if (m.readOnly) " · " + L.settings.connections.readOnly else ""}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (m.mountPoint != install.path) TextButton(onClick = { confirmUnmount = m.mountPoint }, enabled = busy == null) {
-                                Text(L.settings.chrootSettingsScreens.unmount2, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                                Text(L.settings.chrootSettingsScreens.unmount2, Modifier.clearAndSetSemantics {
+                                    contentDescription = L.settings.shell.address(L.settings.chrootSettingsScreens.unmount2, m.mountPoint)
+                                }, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                             }
                         }
                     }
@@ -654,13 +668,22 @@ fun ChrootManageScreen(
             // ---------------- processes
             SearchableSetting(SettingsSection.UBUNTU_MAINTENANCE, L.settings.chrootSettingsScreens.processes, keywords = "kill pid running") {
                 ChrootSection(L.settings.chrootSettingsScreens.processes, if (s == null || s.error != null) L.settings.connections.notChecked else L.settings.chrootSettingsScreens.procsRunningInIt(procs), Icons.Outlined.Memory, AppColors.accentTeal) {
-                    TextButton(onClick = { showProcesses = !showProcesses }) { Text(if (showProcesses) L.common.hide else L.common.show, color = MaterialTheme.colorScheme.primary) }
+                    TextButton(onClick = { showProcesses = !showProcesses }, modifier = Modifier.semantics {
+                        stateDescription = if (showProcesses) L.components.a11y.expanded else L.components.a11y.collapsed
+                    }) {
+                        Text(if (showProcesses) L.common.hide else L.common.show, Modifier.clearAndSetSemantics {
+                            contentDescription = L.settings.chrootSettingsScreens.processes
+                        }, color = MaterialTheme.colorScheme.primary)
+                    }
                     if (showProcesses) s?.processes.orEmpty().forEach { p ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${p.pid}", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(56.dp))
-                            Text(p.command, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, modifier = Modifier.weight(1f))
+                            Text("${p.pid} · ${p.command}", fontSize = 12.sp, lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             TextButton(onClick = { kill = p.pid }, enabled = busy == null) {
-                                Text(L.settings.chrootSettingsScreens.kill, color = MaterialTheme.colorScheme.error, fontSize = 11.5.sp)
+                                Text(L.settings.chrootSettingsScreens.kill, Modifier.clearAndSetSemantics {
+                                    contentDescription = L.settings.chrootSettingsScreens.killPid(p.pid)
+                                }, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                             }
                         }
                     }

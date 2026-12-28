@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,27 +37,29 @@ import androidx.compose.ui.unit.sp
 internal fun ThemeCard(iconTint: Color, onOpen: () -> Unit) {
     val dark = isAppInDarkTheme()
     val colors = MaterialTheme.colorScheme
+    val titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium,
+        fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp)
+    val text = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val scale = LocalDensity.current.fontScale
-        val availableArt = maxWidth - 96.dp - 164.dp * scale
-        val art = if (availableArt >= 60.dp && scale <= 1.3f)
+        val titleWidth = with(LocalDensity.current) { text.measure(L.common.theme, titleStyle).size.width.toDp() }
+        // Reserve the real localized title, icon, chevron, gaps and insets before drawing scenery.
+        val availableArt = maxWidth - 108.dp - titleWidth
+        val art = if (availableArt >= 60.dp && LocalDensity.current.fontScale <= 1.3f)
             minOf(maxWidth * .26f, availableArt, 144.dp) else 0.dp
         val sky = lerp(colors.surfaceContainer, colors.primary, if (dark) .09f else .07f)
         val mode = if (dark) L.settings.home.darkMode else L.settings.home.lightMode
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 104.dp)
+            Modifier.fillMaxWidth().heightIn(min = if (art == 0.dp) 52.dp else 104.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .landscape(sky, colors.primary, dark, with(LocalDensity.current) { art.toPx() })
                 .semantics { stateDescription = mode }
                 .settingsFocusRing().clickable(role = Role.Button, onClick = onOpen)
-                .padding(start = 16.dp, end = art + 12.dp, top = 16.dp, bottom = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp).padding(end = art),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Icon(SettingsHomeIcons.Theme, null, Modifier.size(24.dp), tint = iconTint)
-            Text(L.common.theme, Modifier.weight(1f, fill = false),
-                color = colors.onSurface, fontWeight = FontWeight.Medium,
-                fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp)
+            Text(L.common.theme, Modifier.weight(1f, fill = art == 0.dp), color = colors.onSurface, style = titleStyle)
             HomeChevron()
         }
     }

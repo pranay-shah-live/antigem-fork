@@ -97,14 +97,14 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.OpenCodeAccent
-import ai.antigem.ui.components.a11yMinTouchTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.settingsToggle
+import ai.antigem.ui.settings.components.settingsFocusRing
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.ui.semantics.semantics
@@ -148,12 +148,12 @@ private data class AccountTarget(val integ: OpenCodeAuth.Integration, val id: St
 @Composable
 fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     val scope = rememberCoroutineScope()
-    val talkBackOn = LocalTalkBackOn.current
     val models by backend.availableModels.collectAsState()
     var integrations by remember { mutableStateOf<List<OpenCodeAuth.Integration>>(emptyList()) }
     var credentials by remember { mutableStateOf<List<OpenCodeAuth.Credential>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf<OpenCodeAuth.Integration?>(null) }
     var renaming by remember { mutableStateOf<AccountTarget?>(null) }
     var disconnecting by remember { mutableStateOf<AccountTarget?>(null) }
@@ -162,12 +162,13 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
 
     suspend fun reload() {
         loading = true
-        backend.client.integrations().onSuccess { integrations = it; error = null }.onFailure { error = it.message }
+        backend.client.integrations().onSuccess { integrations = it; error = null; loaded = true }
+            .onFailure { error = it.message ?: L.common.failed }
         backend.client.credentials().onSuccess { credentials = it }
         loading = false
     }
     if (ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(Unit) { reload() }
-    val byId = integrations.associateBy { it.id }
+    val byId = remember(integrations) { integrations.associateBy { it.id } }
 
     ClaudeCard(Modifier.searchableSetting(
         SettingsSection.OPENCODE_PAGE, L.opencode.providers.yourProviders, keywords = "accounts sign in subscription credentials rename", page = "PROVIDERS"
@@ -185,14 +186,14 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
         error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
 
         val connected = integrations.filter { it.connected }
-        if (connected.isEmpty() && error == null && !loading) {
+        if (loaded && connected.isEmpty() && error == null && !loading) {
             Text(L.opencode.providers.nothingConnectedYetOpencodesFreeModels, fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 8.dp))
         }
         connected.forEach { integ ->
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(integ.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(integ.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 TextButton(onClick = { signingIn = integ }) { Text(L.opencode.providers.addAccount, fontSize = 12.sp) }
             }
             val creds = credentials.filter { it.integrationId == integ.id }
@@ -202,27 +203,27 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 val label = cred?.label?.takeIf { it.isNotBlank() } ?: conn.label
                 val isCred = conn.id.startsWith("cred")
                 val rowBusy = busyCredentialId == conn.id
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (active) Icons.Outlined.CheckCircle else Icons.AutoMirrored.Outlined.Login, null,
-                        tint = if (active) OpenCodeAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            label, fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            listOfNotNull(
-                                when (cred?.type ?: conn.method) { "key" -> L.common.apiKey; "oauth" -> L.common.signedIn; else -> cred?.type ?: conn.method },
-                                if (active && integ.connections.size > 1) L.opencode.providers.inUse else null
-                            ).joinToString(" · "),
-                            fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        )
+                SettingsActions(Modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.SpaceBetween) {
+                    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (active) Icons.Outlined.CheckCircle else Icons.AutoMirrored.Outlined.Login, null,
+                            tint = if (active) OpenCodeAccent else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text(label, fontSize = 13.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(
+                                    when (cred?.type ?: conn.method) { "key" -> L.common.apiKey; "oauth" -> L.common.signedIn; else -> cred?.type ?: conn.method },
+                                    if (active && integ.connections.size > 1) L.opencode.providers.inUse else null
+                                ).joinToString(" · "),
+                                fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    if (!active && isCred) {
-                        TextButton(
+                    if (isCred) SettingsActions {
+                        if (!active) TextButton(
                             enabled = !rowBusy,
+                            modifier = Modifier.semantics { contentDescription = L.opencode.providers.useThis + " · " + label },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             onClick = {
                                 scope.launch {
@@ -234,29 +235,25 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                                     busyCredentialId = null
                                 }
                             }
-                        ) { Text(L.opencode.providers.useThis, fontSize = 12.sp) }
-                    }
-                    if (isCred) {
+                        ) { Text(L.opencode.providers.useThis, Modifier.clearAndSetSemantics {}, fontSize = 12.sp) }
                         IconButton(
                             enabled = !rowBusy,
-                            onClick = { renaming = AccountTarget(integ, conn.id, label) },
-                            modifier = Modifier.a11yMinTouchTarget(talkBackOn).size(34.dp)
+                            onClick = { renaming = AccountTarget(integ, conn.id, label) }
                         ) {
                             Icon(
                                 Icons.Outlined.Edit,
-                                contentDescription = L.common.rename,
+                                contentDescription = L.common.rename + " · " + label,
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         IconButton(
                             enabled = !rowBusy,
-                            onClick = { disconnecting = AccountTarget(integ, conn.id, label) },
-                            modifier = Modifier.a11yMinTouchTarget(talkBackOn).size(34.dp)
+                            onClick = { disconnecting = AccountTarget(integ, conn.id, label) }
                         ) {
                             Icon(
                                 Icons.Outlined.Delete,
-                                contentDescription = L.common.disconnect,
+                                contentDescription = L.common.disconnect + " · " + label,
                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -453,7 +450,9 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
     val hiddenModels by backend.hiddenModels.collectAsState()
     val hiddenProviders by backend.hiddenProviders.collectAsState()
     if (all.isEmpty()) return
-    val groups = all.groupBy { backend.providerOf(it.id) }.toList().sortedBy { (_, ms) -> ms.first().baseName.lowercase() }
+    val groups = remember(backend, all) {
+        all.groupBy { backend.providerOf(it.id) }.toList().sortedBy { (_, ms) -> ms.first().baseName.lowercase() }
+    }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val switchColors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
@@ -472,23 +471,25 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
             val onCount = models.count { it.id !in hiddenModels }
             val open = expanded[providerId] == true
             HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { expanded[providerId] = !open }.padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    if (open) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight, null,
-                    tint = dim, modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(models.first().baseName, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (providerOn) L.opencode.providers.oncountOfModelscountModelsOn(onCount, models.size) else L.opencode.providers.offModelscountModels(models.size),
-                        fontSize = 10.5.sp, color = dim
-                    )
+            val providerName = models.first().baseName
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).settingsFocusRing().clickable(
+                    role = Role.Button, onClickLabel = if (open) L.common.collapse else L.common.expand
+                ) { expanded[providerId] = !open }.heightIn(min = 48.dp).padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (open) Icons.Outlined.KeyboardArrowDown else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        null, tint = dim, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(providerName, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (providerOn) L.opencode.providers.oncountOfModelscountModelsOn(onCount, models.size) else L.opencode.providers.offModelscountModels(models.size),
+                            fontSize = 10.5.sp, color = dim
+                        )
+                    }
                 }
-                Switch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) }, colors = switchColors)
+                Switch(checked = providerOn, onCheckedChange = { backend.setProviderEnabled(providerId, it) },
+                    colors = switchColors, modifier = Modifier.semantics { contentDescription = providerName })
             }
             if (open) {
                 var query by remember(providerId) { mutableStateOf("") }
@@ -506,20 +507,24 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
                         )
                     }
                     // a lazy list of its own height: a provider can have hundreds of models (OpenRouter has over 400)
-                    val visible = models.filter { query.isBlank() || it.displayName.contains(query, true) || it.id.contains(query, true) }
+                    val visible = remember(models, query) {
+                        if (query.isBlank()) models else models.filter { it.displayName.contains(query, true) || it.id.contains(query, true) }
+                    }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                         items(visible, key = { it.id }) { m ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 1.dp).toggleRowSemantics(m.id !in hiddenModels, { backend.setModelEnabled(m.id, it) }, enabled = providerOn), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().settingsToggle(m.id !in hiddenModels,
+                                { backend.setModelEnabled(m.id, it) }, enabled = providerOn).padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        m.displayName, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        m.displayName, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (providerOn) 1f else 0.45f)
                                     )
                                     Text(m.id.substringAfter('/'), fontSize = 10.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Switch(
-                                    checked = m.id !in hiddenModels, onCheckedChange = { backend.setModelEnabled(m.id, it) },
-                                    enabled = providerOn, colors = switchColors, modifier = Modifier.mergedIntoRow()
+                                    checked = m.id !in hiddenModels, onCheckedChange = null,
+                                    enabled = providerOn, colors = switchColors
                                 )
                             }
                         }

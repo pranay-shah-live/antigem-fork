@@ -114,7 +114,8 @@ internal fun ServerPage(vm: ChatViewModel, nav: SettingsNavigation, visit: Setti
     val draft = nav.drafts[visit.editor]
     var failed by remember { mutableStateOf(false) }
     if (draft == null) {
-        if (!failed && LocalSettingsReady.current) LaunchedEffect(visit.editor) {
+        // This reads only the local, visit-owned draft. Start during the incoming transition.
+        if (!failed && LocalSettingsPresented.current) LaunchedEffect(visit.editor) {
             try {
                 val seed = withContext(Dispatchers.IO) {
                     val prefs = AuthPreferences(context.applicationContext)
@@ -122,14 +123,18 @@ internal fun ServerPage(vm: ChatViewModel, nav: SettingsNavigation, visit: Setti
                     ServerDraft(ServerDefaults(prefs), prefs, vm.agyHubUrl.first(), bridge).also { it.initialize(bridge) }
                 }
                 if (nav.visit.id == visit.id && PcConnect.active() == null) nav.drafts[visit.editor] = seed
-            } catch (e: Exception) { failed = true }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { failed = true }
         }
-        ConnectionColumn { ConnectionCard {
-            if (failed) {
+        ConnectionColumn {
+            if (failed) ConnectionCard {
                 Text(L.settings.dialog.pageUnavailable)
                 TextButton(onClick = { failed = false }) { Text(L.common.retry) }
-            } else CircularProgressIndicator()
-        } }
+            } else if (LocalSettingsReady.current) SettingsCardRow {
+                SettingsStatus(SettingsState.Busy, L.common.loading)
+            }
+        }
         return
     }
     with(draft) {

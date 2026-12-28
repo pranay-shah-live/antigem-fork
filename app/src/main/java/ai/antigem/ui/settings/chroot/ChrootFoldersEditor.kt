@@ -7,15 +7,13 @@ import ai.antigem.data.local.chroot.ChrootBind
 import ai.antigem.data.local.chroot.ChrootManager
 import androidx.compose.material3.MaterialTheme
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.SettingsCheckbox
 import ai.antigem.ui.components.rememberFilePickerLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,8 +27,6 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,10 +36,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,15 +98,17 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
     Spacer(Modifier.height(4.dp))
     if (binds.isEmpty()) Text(L.settings.chrootFoldersEditor.noneYet, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     binds.forEach { b ->
-        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(b.target, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    if (b.readOnly) { Spacer(Modifier.width(6.dp)); ChrootTag(L.settings.connections.readOnly, AppColors.info) }
-                }
-                Text(L.settings.connections.bindSource(b.source, b.target), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SettingsActions(Modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.SpaceBetween) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(L.settings.connections.bindSource(b.source, b.target), fontSize = 12.sp, lineHeight = 17.sp,
+                    fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)
+                if (b.readOnly) ChrootTag(L.settings.connections.readOnly, AppColors.info)
             }
-            TextButton(onClick = { onChange(binds - b) }) { Text(L.common.remove, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            TextButton(onClick = { onChange(binds - b) }) {
+                Text(L.common.remove, Modifier.clearAndSetSemantics {
+                    contentDescription = L.settings.shell.address(L.common.remove, b.target)
+                }, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
         }
     }
 
@@ -139,12 +138,10 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                     leadingIcon = { Icon(Icons.Outlined.FolderOpen, null, Modifier.size(16.dp)) })
             }
             // Android's own folders, at the same place inside Ubuntu (the system ones read-only)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(L.settings.chrootFoldersEditor.android, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("/system" to true, "/vendor" to true, "/apex" to true, "/product" to true, "/data/local/tmp" to false).forEach { (p, ro) ->
-                        AssistChip(onClick = { choose(p, readOnlyDefault = ro) }, label = { Text(p, fontFamily = FontFamily.Monospace, fontSize = 12.sp) })
-                    }
+            Text(L.settings.chrootFoldersEditor.android, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("/system" to true, "/vendor" to true, "/apex" to true, "/product" to true, "/data/local/tmp" to false).forEach { (p, ro) ->
+                    AssistChip(onClick = { choose(p, readOnlyDefault = ro) }, label = { Text(p, fontFamily = FontFamily.Monospace, fontSize = 12.sp) })
                 }
             }
             OutlinedTextField(source, { choose(it) }, label = { Text(L.settings.chrootFoldersEditor.phoneFolderAnyPath) }, singleLine = true,
@@ -154,10 +151,8 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
             Text(L.settings.chrootFoldersEditor.n2WhereItShowsUpInside, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             OutlinedTextField(target, { target = it.trim(); targetEdited = true }, label = { Text(L.settings.chrootFoldersEditor.pathInsideUbuntu) }, singleLine = true,
                 placeholder = { Text(L.settings.connections.folderHint(user)) }, modifier = Modifier.fillMaxWidth())
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(readOnly, { readOnly = it }, role = Role.Checkbox)) {
-                Checkbox(readOnly, null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                Text(L.settings.chrootFoldersEditor.readOnlyUbuntuCanReadBut, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
+            SettingsCheckbox(L.settings.chrootFoldersEditor.readOnlyUbuntuCanReadBut, readOnly, { readOnly = it },
+                horizontalPadding = 0.dp)
             val src = source.trim().trimEnd('/')
             val dst = target.trim().trimEnd('/')
             val problem = when {

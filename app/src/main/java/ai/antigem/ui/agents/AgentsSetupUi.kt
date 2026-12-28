@@ -68,8 +68,6 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.accent
 import ai.antigem.ui.components.label
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
@@ -138,6 +136,7 @@ fun AgentSelector(
     modifier: Modifier = Modifier,
     allowEmpty: Boolean = false,
     settings: Boolean = false,
+    settingsEnabled: Boolean = true,
     panel: (@Composable () -> Modifier)? = null
 ) {
     var explain by remember { mutableStateOf<Pair<String, Unavailable>?>(null) }
@@ -172,9 +171,14 @@ fun AgentSelector(
             }
             if (settings) {
                 SettingsCardRow(index, options.size, separatorStart = 56.dp) {
-                    Row(target.fillMaxWidth().settingsFocusRing().clickable(
-                        enabled = !isOn || selected.size > 1, role = Role.Checkbox, onClick = select
-                    ).semantics { toggleableState = ToggleableState(isOn) }.heightIn(min = 52.dp)
+                    val canChange = settingsEnabled && (allowEmpty || !isOn || selected.size > 1)
+                    // An unsupported agent opens an explanation. It cannot be switched on.
+                    val action = if (blocked == null) {
+                        target.settingsToggle(isOn, { select() }, Role.Checkbox, enabled = canChange)
+                    } else target.settingsFocusRing().clickable(
+                        enabled = settingsEnabled, role = Role.Button, onClick = select
+                    )
+                    Row(action.fillMaxWidth().heightIn(min = 52.dp)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         ai.antigem.ui.components.AgentLogo(option.agent, Modifier.size(24.dp))
@@ -182,7 +186,7 @@ fun AgentSelector(
                             Text(option.title, style = MaterialTheme.typography.titleMedium)
                             blocked?.let { Text(it.label, style = MaterialTheme.typography.bodySmall) }
                         }
-                        Checkbox(isOn, onCheckedChange = null, enabled = blocked == null && (!isOn || selected.size > 1))
+                        Checkbox(isOn, onCheckedChange = null, enabled = blocked == null && canChange)
                     }
                 }
                 return@forEachIndexed
@@ -251,7 +255,7 @@ fun AgentsSettingsPage(
     AgentEditGuard(selected != enabled && !isApplying) { selected = HashSet(enabled) }
     Column(modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)) {
-        AgentSelector(selected, { if (!isApplying) selected = HashSet(it) }, settings = true)
+        AgentSelector(selected, { if (!isApplying) selected = HashSet(it) }, settings = true, settingsEnabled = !isApplying)
         AgentCard {
             Text(L.agents.setupUi.agentsYouTurnOffDoNot, style = MaterialTheme.typography.bodySmall)
             if (selected.size > 1) Text(L.agents.setupUi.withSeveralAgentsOnPickThe, style = MaterialTheme.typography.bodySmall)

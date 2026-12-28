@@ -10,7 +10,6 @@ import ai.antigem.data.clipboard.SafeClipboard
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,11 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,7 +32,6 @@ import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.data.rea.ReaManager.Component
 import ai.antigem.theme.QuotaGreen
-import ai.antigem.ui.components.mergedIntoRow
 import kotlinx.coroutines.delay
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.search.SearchableSetting
@@ -78,13 +71,12 @@ fun ReaScreen(
     // Installs take minutes: keep the screen on while one runs (the manager also holds a wake lock)
     ai.antigem.ui.components.KeepScreenOn(LocalSettingsPresented.current && busy)
 
-    val scroll = rememberScrollState()
+    val scroll = rememberSetupScroll(state.runId, busy)
     var confirm by remember(state.source, state.runtimePath, state.containerName, busy) { mutableStateOf<String?>(null) }
     val terminal by ReaManager.terminal.collectAsState()
     val terminalShown by ReaManager.terminalShown.collectAsState()
     val session = terminal?.takeIf { state.terminalRun == state.runId &&
         ai.antigem.data.rea.ReaSetupTerminal.matchesRuntime(it) }
-    if (LocalSettingsReady.current && busy) LaunchedEffect(state.runId) { scroll.scrollTo(0) }
     Column(
         Modifier.fillMaxSize().settingsScroll(scroll).padding(horizontal = 16.dp, vertical = SettingsGap),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)
@@ -111,10 +103,7 @@ fun ReaScreen(
         )
         ReaIntroCard(state)
 
-        if (!state.ready) {
-            SettingsStatus(SettingsState.Busy, L.common.checking)
-            return@Column
-        }
+        if (!state.ready) return@Column
         if (!state.bootstrapInstalled) {
             ai.antigem.ui.settings.search.missingSearchItem(true)
             InfoCard(L.settings.rea.installTheTerminalFirst, cardBg, cardBorder) {
@@ -311,12 +300,14 @@ private fun ReaIntroCard(state: ReaManager.State) {
     val context = LocalContext.current
     SettingsCardRow {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.BugReport, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(L.settings.rea.reverseEngineeringWithRea, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.BugReport, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(L.settings.rea.reverseEngineeringWithRea, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                }
                 when {
-                    !state.ready -> Unit
+                    !state.ready -> Pill(L.common.checking, MaterialTheme.colorScheme.onSurfaceVariant)
                     !state.statusKnown -> Pill(L.settings.adbConnect.notChecked, MaterialTheme.colorScheme.primary)
                     state.usable && state.requiredDone -> Pill(L.common.ready, QuotaGreen)
                     state.installed.isNotEmpty() -> Pill(L.common.partlySetUp, Amber)
@@ -571,17 +562,7 @@ private fun WebsitesCard(state: ReaManager.State, cardBg: Color, cardBorder: Bor
 
 @Composable
 private fun SwitchRow(title: String, text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }
-            .semantics { role = Role.Switch; toggleableState = ToggleableState(checked) }
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        }
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange, modifier = Modifier.mergedIntoRow())
-    }
+    SettingsSwitch(title, checked, onChange, enabled = enabled, hint = text, compact = true, horizontalPadding = 0.dp)
 }
 
 @Composable

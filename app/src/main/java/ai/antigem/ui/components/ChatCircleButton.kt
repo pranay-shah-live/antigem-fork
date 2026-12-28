@@ -45,6 +45,11 @@ internal fun chatSymbolVector(symbol: VariableSymbol): ImageVector =
     remember(symbol) { symbol.toImageVector(weight = symbol.defaultWeight, defaultSize = 24.dp) }
 
 @Composable
+internal fun Modifier.solidChatCircle(): Modifier =
+    clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
+        .border(.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), CircleShape)
+
+@Composable
 internal fun ChatCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -69,8 +74,7 @@ internal fun ChatCircleButton(
         val interaction = remember { MutableInteractionSource() }
         val reducedMotion = LocalReducedMotion.current
         val paint = if (backdrop == null) {
-            Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f), CircleShape)
+            Modifier.solidChatCircle()
         } else {
             Modifier.appGlassPanel(
                 backdrop = backdrop,

@@ -272,8 +272,21 @@ private val OverviewLayouts: List<Triple<String, String, ImageVector>> get() = l
     Triple("LIST", L.common.list, Icons.AutoMirrored.Outlined.ViewList)
 )
 
-private fun knownOverviewLayout(layout: String): String =
+internal fun knownOverviewLayout(layout: String): String =
     OverviewLayouts.firstOrNull { it.first == layout }?.first ?: OverviewLayouts.first().first
+
+// Settings draws small placeholders, but column counts depend on the target window.
+internal fun largeOverviewColumns(width: Dp, gap: Dp = 10.dp) =
+    ((width - 24.dp + gap) / (150.dp + gap)).toInt().coerceAtLeast(1)
+
+internal fun fitOverviewColumns(
+    count: Int, spaceW: Dp, spaceH: Dp, screenW: Float, screenH: Float, gap: Dp = 8.dp
+) = (1..count).maxByOrNull { c ->
+    val rows = (count + c - 1) / c
+    val tileW = (spaceW - gap * (c - 1)) / c
+    val tileH = (spaceH - gap * (rows - 1)) / rows
+    minOf(tileW.value / screenW, tileH.value / screenH)
+} ?: 1
 
 /**
  * Full-screen overview of the pages: a tile per page (the switcher's pages, in its order) with the page's last
@@ -407,7 +420,7 @@ fun PageOverview(
                     else -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         // 2 cards a row on a phone, more on wider screens (cards at least 150dp wide)
                         val gap = 10.dp
-                        val columns = ((maxWidth - 24.dp + gap) / (150.dp + gap)).toInt().coerceAtLeast(1)
+                        val columns = largeOverviewColumns(maxWidth, gap)
                         PageTiles(pages, reorder, columns = columns, gap = gap, scrollState = cardsScroll) { page, modifier ->
                             PageCard(
                                 page = page,
@@ -778,12 +791,7 @@ private fun FitPages(
         // Two caption lines, their gap and vertical padding, including enlarged text.
         val caption = with(LocalDensity.current) { maxOf(14.dp, 16.sp.toDp()) + (11.sp * 1.4f).toDp() } + 14.dp
         val minTileHeight = maxOf(96.dp, caption + 36.dp)
-        val columns = (1..count).maxByOrNull { c ->
-            val rows = (count + c - 1) / c
-            val tileW = (spaceW - gap * (c - 1)) / c
-            val tileH = (spaceH - gap * (rows - 1)) / rows
-            minOf(tileW.value / screenW, tileH.value / screenH)
-        } ?: 1
+        val columns = fitOverviewColumns(count, spaceW, spaceH, screenW, screenH, gap)
         val rows = (count + columns - 1) / columns
         val tooSmall = (spaceH - gap * (rows - 1)) / rows < minTileHeight
         PageTiles(

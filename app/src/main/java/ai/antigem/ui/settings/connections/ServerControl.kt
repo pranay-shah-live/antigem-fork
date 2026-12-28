@@ -8,16 +8,17 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import ai.antigem.ui.settings.components.*
 import ai.antigem.data.clipboard.SafeClipboard
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import androidx.compose.foundation.selection.toggleable
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,7 +43,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -137,30 +142,43 @@ internal fun PortForwardsCard(
                     else -> L.homescreen.scriptControls.opening
                 }
                 if (index > 0) SettingsRule(0.dp)
-                Row(Modifier.fillMaxWidth().toggleRowSemantics(f.enabled, { on -> persist(list.toMutableList().also { it[index] = f.copy(enabled = on) }) }).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(Modifier.size(8.dp), shape = CircleShape, color = dot) {}
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(f.name.ifBlank { L.settings.serversSettings.portServerport(f.serverPort) }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                        Text(L.settings.shell.forwardAddress(f.serverPort, f.localPort, state), fontSize = 14.sp, fontFamily = FontFamily.Monospace, color = subtle)
-                    }
+                val title = f.name.ifBlank { L.settings.serversSettings.portServerport(f.serverPort) }
+                val tools: @Composable () -> Unit = {
                     androidx.compose.material3.IconButton(onClick = {
                         if (SafeClipboard.copy(context, L.settings.serversSettings.copyAddress, "http://127.0.0.1:${f.localPort}")) Toast.makeText(context, L.settings.connections.copied, Toast.LENGTH_SHORT).show()
-                    }) { Icon(Icons.Outlined.ContentCopy, L.settings.serversSettings.copyAddress, modifier = Modifier.size(17.dp)) }
-                    Switch(
-                        checked = f.enabled,
-                        onCheckedChange = null,
-                        colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.mergedIntoRow()
-                    )
+                    }) {
+                        Icon(Icons.Outlined.ContentCopy, L.settings.shell.address(L.settings.serversSettings.copyAddress, title), modifier = Modifier.size(20.dp))
+                    }
                     androidx.compose.material3.IconButton(onClick = { removing = f }) {
-                        Icon(Icons.Outlined.DeleteOutline, L.common.remove, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Outlined.DeleteOutline, L.settings.shell.address(L.common.remove, title),
+                            tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val compact = maxWidth < 328.dp * LocalDensity.current.fontScale
+                    Column {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f).settingsFocusRing().toggleable(f.enabled, role = Role.Switch) { on ->
+                                persist(list.toMutableList().also { it[index] = f.copy(enabled = on) })
+                            }.heightIn(min = 52.dp).padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(Modifier.size(8.dp), shape = CircleShape, color = dot) {}
+                                Column(Modifier.weight(1f)) {
+                                    Text(title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(L.settings.shell.forwardAddress(f.serverPort, f.localPort, state),
+                                        fontSize = 13.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = subtle)
+                                }
+                                Switch(checked = f.enabled, onCheckedChange = null)
+                            }
+                            if (!compact) tools()
+                        }
+                        if (compact) Row(Modifier.align(Alignment.End)) { tools() }
                     }
                 }
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupFieldPair {
                 OutlinedTextField(serverPort, { serverPort = it.filter(Char::isDigit).take(5); error = null }, label = { Text(L.settings.serversSettings.serverPort) },
                     placeholder = { Text("5173") }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_FORWARDS, L.settings.serversSettings.serverPort).weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -169,7 +187,7 @@ internal fun PortForwardsCard(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupFieldPair {
                 OutlinedTextField(name, { name = it.take(40); error = null }, label = { Text(L.settings.serversSettings.nameOptional) },
                     placeholder = { Text(L.settings.serversSettings.viteDevServer) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_FORWARDS, L.settings.serversSettings.nameOptional).weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp))
                 Button(
@@ -191,7 +209,8 @@ internal fun PortForwardsCard(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary), shape = RoundedCornerShape(8.dp)
                 ) { Text(L.common.add, Modifier.searchableSetting(SettingsSection.SERVER_FORWARDS, L.common.add), fontWeight = FontWeight.Bold) }
             }
-            error?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp)) }
+            error?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
             Spacer(Modifier.height(6.dp))
             Text(
                 L.settings.serversSettings.theProgramOnTheServerHas,
@@ -271,7 +290,7 @@ internal fun ServerLogDialog(context: Context, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(L.settings.serversSettings.serverLog, fontWeight = FontWeight.Bold, fontSize = 16.sp) },
         text = {
-            Column(Modifier.height(380.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState(), reverseScrolling = true)) {
                 Text(
                     log.ifBlank { L.settings.serversSettings.emptyTheBridgeHasNotWritten },
                     fontSize = 10.sp, fontFamily = FontFamily.Monospace, lineHeight = 13.sp

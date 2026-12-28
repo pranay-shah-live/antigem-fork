@@ -22,12 +22,16 @@ import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,8 +42,14 @@ private fun resumeCount(): Int {
     val owner = LocalLifecycleOwner.current
     var count by remember { mutableIntStateOf(0) }
     DisposableEffect(owner) {
-        val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) count++ }
+        // The first composition already triggers a check. addObserver also replays
+        // ON_RESUME synchronously when this activity is already in the foreground.
+        var registering = true
+        val listener = LifecycleEventObserver { _, event ->
+            if (!registering && event == Lifecycle.Event.ON_RESUME) count++
+        }
         owner.lifecycle.addObserver(listener)
+        registering = false
         onDispose { owner.lifecycle.removeObserver(listener) }
     }
     return count
@@ -167,9 +177,13 @@ internal fun JarvisSetup(checks: MutableMap<AgentKind, Boolean>, open: (Settings
 @Composable
 private fun Step(title: String, status: String, action: String, enabled: Boolean, click: () -> Unit) {
     JarvisInset {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
-        if (enabled) TextButton(onClick = click) { Text(action) }
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(status, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (enabled) TextButton(onClick = click, modifier = Modifier.semantics {
+            contentDescription = "$action · $title"
+        }) { Text(action, Modifier.clearAndSetSemantics {}) }
     }
 }
 

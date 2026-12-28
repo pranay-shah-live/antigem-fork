@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,7 +102,7 @@ private fun GlanceCard(
     Column(
         Modifier
             .width(296.dp)
-            .shadow(8.dp, shape)
+            .clip(shape)
             .background(Color.White, shape)
             .border(1.5.dp, Ink, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp)

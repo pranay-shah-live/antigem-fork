@@ -2,19 +2,22 @@ package ai.antigem.ui.settings.appearance
 
 import ai.antigem.i18n.L
 import ai.antigem.theme.*
+import ai.antigem.ui.components.MessageInk
+import ai.antigem.ui.components.highlightSyntax
+import ai.antigem.ui.components.messagePanel
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -46,25 +49,30 @@ private fun SampleScale(scale: Float, content: @Composable () -> Unit) {
 @Composable
 internal fun AppTextSample(family: FontFamily? = null) {
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(L.settings.dialog.appearance, fontFamily = family, fontSize = 16.sp, lineHeight = 21.sp,
-            fontWeight = FontWeight.Medium, color = colors.onSurface)
+            letterSpacing = 0.sp, fontWeight = FontWeight.Medium, color = colors.onSurface)
         Text(L.settings.dialog.thisIsHowTheAppsText, fontFamily = family,
-            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            fontSize = 13.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant)
     }
 }
 
 @Composable
 internal fun MessageSample(scale: Float) = SampleScale(scale) {
     val c = LocalChatScheme.current.material
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val ink = MessageInk(c.onSurface.copy(alpha = 1f), c.primary, c.surface.luminance() < .5f, thinking = false)
+    val syntax = ThemeManager.colors
+    val code = L.settings.eta.code
+    val highlighted = remember(code, syntax) { highlightSyntax(code, "python", syntax) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(L.settings.eta.question, Modifier.align(Alignment.End)
             .background(c.surfaceContainerHigh, RoundedCornerShape(22.dp, 22.dp, 4.dp, 22.dp))
             .padding(horizontal = 16.dp, vertical = 10.5.dp),
             style = ChatType.user, color = c.onSurface)
-        Text(L.settings.eta.answer, style = ChatType.answer.body, color = c.onSurface)
-        Text(L.settings.eta.code, Modifier.fillMaxWidth().background(c.surfaceContainer, RoundedCornerShape(8.dp)).padding(8.dp),
-            style = ChatType.answer.code, color = c.onSurface)
+        Text(L.settings.eta.answer, style = ChatType.answer.body, color = ink.body)
+        // Just the real code panel and syntax ink, without the interactive block's tools.
+        Text(highlighted, Modifier.fillMaxWidth().messagePanel(c.surfaceContainer, ink.border)
+            .padding(horizontal = 14.dp, vertical = 11.dp), style = ChatType.answer.code, color = ink.base)
     }
 }
 
@@ -88,24 +96,19 @@ internal fun TextSizePage(chatScale: Float, changeChat: (Float) -> Unit, startCh
         else -> false
     }) }
     val scale = if (chat) dragging ?: selected else pending
+    // A short sample should take only its natural height. Keep the track above it and
+    // hold the starting height during a drag so a shrinking list can't scroll the thumb.
+    val density = LocalDensity.current
+    val measuredHeight = remember(chat, density) { mutableIntStateOf(0) }
+    var heldHeight by remember(chat, density) { mutableStateOf(0.dp) }
+    fun changeDraft(value: Float) {
+        if (heldHeight == 0.dp) heldHeight = with(density) { measuredHeight.intValue.toDp() }
+        if (chat) dragging = value else pending = value
+    }
     SettingsForm {
         part("target", "target") {
             SettingsCardRow {
                 TargetGrid(chat, listOf(false to L.components.interactiveUiView.app, true to L.common.chat)) { chat = it }
-            }
-        }
-        part("sample", "sample") {
-            SettingsPreview {
-                // Reserve the actual wrapped maximum, including the system font scale and translation.
-                val canvas = if (chat) LocalChatScheme.current.material.surface else MaterialTheme.colorScheme.surface
-                Box(Modifier.fillMaxWidth().background(canvas, RoundedCornerShape(12.dp)).padding(12.dp),
-                    contentAlignment = Alignment.CenterStart) {
-                    @Composable fun specimen(size: Float) {
-                        if (chat) MessageSample(size) else SampleScale(size) { AppTextSample() }
-                    }
-                    Box(Modifier.alpha(0f).clearAndSetSemantics {}) { specimen(if (chat) 1.60f else AppFontScale.MAX) }
-                    specimen(scale)
-                }
             }
         }
         if (!chat) part("app", "slider", "settings.dialog.appTextSize", "settings.dialog.reset", "settings.dialog.apply") {
@@ -113,7 +116,9 @@ internal fun TextSizePage(chatScale: Float, changeChat: (Float) -> Unit, startCh
                 Column(Modifier.padding(16.dp)) {
                     SearchableSetting(SettingsSection.TEXT_SIZE, L.settings.dialog.appTextSize,
                         hint = L.settings.dialog.settingsListsMenusAndDialogsChat, keywords = "font zoom scale bigger smaller") {
-                        PercentSlider(L.settings.dialog.appTextSize, pending, AppFontScale.MIN..AppFontScale.MAX, { pending = it })
+                        PercentSlider(L.settings.dialog.appTextSize, pending, AppFontScale.MIN..AppFontScale.MAX, ::changeDraft) {
+                            heldHeight = 0.dp
+                        }
                     }
                     Text(L.settings.alpha.restart, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
@@ -132,9 +137,11 @@ internal fun TextSizePage(chatScale: Float, changeChat: (Float) -> Unit, startCh
                     hint = L.settings.dialog.scalesMessagesMarkdownAndCodeBlocks,
                     keywords = "font zoom scale messages bigger smaller replies", jarvis = "chat_font_scale") {
                     Box(Modifier.padding(16.dp)) {
-                        PercentSlider(L.settings.dialog.chatTextSize, scale, .75f..1.60f, { dragging = it }) {
+                        PercentSlider(L.settings.dialog.chatTextSize, scale,
+                            FontScaleDefaults.CHAT_MIN..FontScaleDefaults.CHAT_MAX, ::changeDraft) {
                             dragging?.let(::selectChat)
                             dragging = null
+                            heldHeight = 0.dp
                         }
                     }
                 }
@@ -143,6 +150,15 @@ internal fun TextSizePage(chatScale: Float, changeChat: (Float) -> Unit, startCh
                     SettingsChoice(L.settings.eta.presets, scale, listOf(
                         .85f to L.settings.dialog.small, 1f to L.settings.dialog.normal, 1.15f to L.settings.dialog.medium,
                         1.30f to L.settings.dialog.large, 1.50f to L.settings.dialog.huge), L.settings.alpha.custom, ::selectChat)
+                }
+            }
+        }
+        part("sample", "sample") {
+            SettingsPreview {
+                val canvas = if (chat) LocalChatScheme.current.material.surface else MaterialTheme.colorScheme.surface
+                Box(Modifier.fillMaxWidth().onSizeChanged { measuredHeight.intValue = it.height }
+                    .heightIn(min = heldHeight).background(canvas, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                    if (chat) MessageSample(scale) else SampleScale(scale) { AppTextSample() }
                 }
             }
         }

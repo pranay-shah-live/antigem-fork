@@ -474,7 +474,6 @@ fun AgentStatusMenu(
         shape = RoundedCornerShape(16.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)),
-        shadowElevation = 8.dp,
         modifier = Modifier.width(300.dp)
     ) {
         Text(

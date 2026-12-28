@@ -52,6 +52,20 @@ Phase 24 owns navigation and indexing for every row. Android host indicates a ph
 
 For each line record visible or deliberately absent, route restore and caller return, search in a second locale, the actual effect of a control, persisted state after restart and a link to evidence. Inspect any newly added entries at 38. Preserve page keys even if display labels change.
 
+## Android Settings presentation · 28 December 2026
+
+[Phase 8 source handoff](../eta_ui_guide/PROGRESS.md#2026-12-28--phase-8--settings-previews-and-small-windows). This pass changes Android presentation only. Existing page defaults and row exceptions still govern the real controls, search, restored routes, shortcuts and Jarvis access. No new grants or desktop destinations.
+
+| Pages and children | Owner and requirements |
+|---|---|
+| Home, Search, Appearance, Chat & navigation, Languages, Home screen, Notifications & alerts | Android client, `LOCAL` display and interaction. Samples and trials use synthetic content and visit state. Keep existing OS, launcher, overlay, hardware, installed pack, storage, network and notification requirements on real operations. Bottom navigation describes the main window. |
+| `STEM_RENDERING/settings.stemRendering.previewFormat` | Android, `LOCAL`, visit only. Choosing a format works offline without a renderer. A bundled illustration requires the installed and enabled component. No mutation, service, download, host or Jarvis setting. |
+| Terminal, Jarvis, Read aloud and Teams | Inherit existing destination owners. Display examples are local. Keep the selected runtime and permissions for terminal operations, the selected voice profile for playback, and the existing team and account scope for edits. |
+| Connections, Device tools, Agents and provider pages, Extensions, Data & recovery | Presentation remains local. Preserve `HOST`, `PROFILE`, `ACCOUNT` and `WORKSPACE` limits of the selected resource. Memory, saved chat, agent skill and checkpoint lists are bound to their visit and connection. File-picker exposure and launcher choices affect this Android installation. |
+| About & help, updates and developer tools | Keep existing gates and owners, including build channel, developer unlock and the execution environment for agent updates. |
+
+No device or generated-index evidence is claimed for this source-only pass.
+
 ## New Device Link families
 
 Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability phases. Use the existing generator and resources when implementing. Do not index trusted device names, addresses, pairing codes, private folders or individual data records.

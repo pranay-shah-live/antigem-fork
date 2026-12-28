@@ -1,6 +1,7 @@
 package ai.antigem.ui.checkpoint
 
 import ai.antigem.ui.components.AppModalBottomSheet
+import ai.antigem.ui.settings.components.SettingsActions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -100,6 +101,7 @@ fun CheckpointRestoreSheet(
     onRestoreChat: (() -> Unit)? = null,
     agentBusy: Boolean = false,
     otherRunningChats: Int = 0,
+    ownerCurrent: () -> Boolean = { true },
     onDelete: (() -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
@@ -107,6 +109,10 @@ fun CheckpointRestoreSheet(
     var mode by remember { mutableStateOf(if (onRestoreChat != null) RestoreMode.CHAT_AND_FILES else RestoreMode.FILES) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(checkpoint.id, reload) {
+        if (!ownerCurrent()) {
+            state = SheetState.Failed(L.settings.targets.hostChanged)
+            return@LaunchedEffect
+        }
         state = SheetState.Loading
         state = ProjectCheckpoints.preview(projectPath, checkpoint.id).fold(
             onSuccess = { SheetState.Ready(it) },
@@ -134,15 +140,14 @@ fun CheckpointRestoreSheet(
                 is SheetState.Failed -> {
                     Notice(Icons.Outlined.ErrorOutline, AppColors.danger, s.message, live = true)
                     Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SettingsActions(Modifier.fillMaxWidth(), Arrangement.End) {
                         TextButton(onClick = onDismiss) { Text(L.common.close) }
-                        Spacer(Modifier.width(6.dp))
                         FilledTonalButton(onClick = { reload++ }) { Text(L.common.tryAgain) }
                     }
                 }
                 is SheetState.Ready -> {
                     val pv = s.preview
-                    PreviewBody(projectPath, checkpoint, pv, files = mode.files)
+                    PreviewBody(projectPath, checkpoint, pv, files = mode.files, ownerCurrent = ownerCurrent)
                     if (agentBusy) {
                         Spacer(Modifier.height(10.dp))
                         Notice(Icons.Outlined.WarningAmber, AppColors.danger, L.checkpoint.restore.theAgentIsStillWorkingIn)
@@ -174,13 +179,11 @@ fun CheckpointRestoreSheet(
                     }
                     Spacer(Modifier.height(18.dp))
                     val nothingToRestore = !mode.chat && pv.files.isEmpty()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsActions(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp, Alignment.End)) {
                         if (onDelete != null) {
                             TextButton(onClick = onDelete) { Text(L.common.delete, color = AppColors.danger) }
                         }
-                        Spacer(Modifier.weight(1f))
                         TextButton(onClick = onDismiss) { Text(L.common.cancel) }
-                        Spacer(Modifier.width(6.dp))
                         Button(
                             enabled = !agentBusy && !nothingToRestore,
                             onClick = {
@@ -192,6 +195,10 @@ fun CheckpointRestoreSheet(
                                 }
                                 state = SheetState.Working
                                 scope.launch {
+                                    if (!ownerCurrent()) {
+                                        state = SheetState.Failed(L.settings.targets.hostChanged)
+                                        return@launch
+                                    }
                                     ProjectCheckpoints.restore(projectPath, checkpoint.id).fold(
                                         onSuccess = { res ->
                                             if (chosen.chat) onRestoreChat?.invoke()
@@ -211,8 +218,20 @@ fun CheckpointRestoreSheet(
                         }
                     }
                 }
-                is SheetState.Done -> DoneBody(s, projectPath, onDismiss, onUndone = { state = SheetState.Undone }, onUndoing = { state = SheetState.Working },
-                    onUndoFailed = { state = SheetState.Failed(it) })
+                is SheetState.Done -> DoneBody(s, onDismiss) { undo ->
+                    // Switching to Working removes DoneBody. The sheet must own the in-flight undo.
+                    state = SheetState.Working
+                    scope.launch {
+                        if (!ownerCurrent()) {
+                            state = SheetState.Failed(L.settings.targets.hostChanged)
+                            return@launch
+                        }
+                        state = ProjectCheckpoints.restore(projectPath, undo).fold(
+                            { SheetState.Undone },
+                            { SheetState.Failed(it.message ?: L.checkpoint.restore.couldNotUndo) }
+                        )
+                    }
+                }
                 SheetState.Undone -> {
                     Notice(Icons.Outlined.CheckCircle, AppColors.success, L.checkpoint.restore.restoreUndoneTheFilesAreAs, live = true)
                     Spacer(Modifier.height(14.dp))
@@ -280,7 +299,7 @@ internal fun Notice(icon: ImageVector, color: Color, text: String, live: Boolean
 }
 
 @Composable
-private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean) {
+private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: CheckpointPreview, files: Boolean, ownerCurrent: () -> Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     if (!files) {
         Notice(Icons.Outlined.Info, AppColors.info,
@@ -290,7 +309,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
     if (pv.files.isEmpty()) {
         Notice(Icons.Outlined.CheckCircle, AppColors.success, L.checkpoint.restore.noFileChangesTheProjectsFiles)
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pv.modified > 0) CountChip(Icons.Outlined.Edit, AppColors.warning, L.checkpoint.restore.countChanged(pv.modified))
             if (pv.recreated > 0) CountChip(Icons.Outlined.AddCircleOutline, AppColors.success, L.checkpoint.restore.recreatedComeBack(pv.recreated))
             if (pv.deleted > 0) CountChip(Icons.Outlined.RemoveCircleOutline, AppColors.danger, L.checkpoint.restore.countRemoved(pv.deleted))
@@ -300,7 +319,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pv.files.forEachIndexed { i, f ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
-                    FileRow(projectPath, cp.id, f)
+                    FileRow(projectPath, cp.id, f, ownerCurrent)
                 }
             }
         }
@@ -350,17 +369,21 @@ private fun CountChip(icon: ImageVector, color: Color, text: String) {
 }
 
 @Composable
-private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFileChange) {
+private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFileChange, ownerCurrent: () -> Boolean) {
     var open by remember { mutableStateOf(false) }
     var diff by remember { mutableStateOf<String?>(null) }
     var diffError by remember { mutableStateOf<String?>(null) }
     val (icon, color, label) = when (f.change) {
-        "deleted" -> Triple(Icons.Outlined.RemoveCircleOutline, AppColors.danger, "removed")
+        "deleted" -> Triple(Icons.Outlined.RemoveCircleOutline, AppColors.danger, L.checkpoint.restore.fileRemoved)
         "recreated" -> Triple(Icons.Outlined.AddCircleOutline, AppColors.success, L.checkpoint.restore.comesBack)
-        else -> Triple(Icons.Outlined.Edit, AppColors.warning, "changed")
+        else -> Triple(Icons.Outlined.Edit, AppColors.warning, L.checkpoint.restore.fileChanged)
     }
     LaunchedEffect(open) {
         if (open && diff == null && !f.binary) {
+            if (!ownerCurrent()) {
+                diffError = L.settings.targets.hostChanged
+                return@LaunchedEffect
+            }
             ProjectCheckpoints.diff(projectPath, checkpointId, f.path).fold({ diff = it }, { diffError = it.message })
         }
     }
@@ -370,7 +393,7 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
         Row(
             Modifier.fillMaxWidth()
                 .semantics { stateDescription = if (open) L.components.a11y.expanded else L.components.a11y.collapsed }
-                .clickable(role = Role.Button) { open = !open }.padding(horizontal = 12.dp, vertical = 9.dp),
+                .clickable(role = Role.Button) { open = !open }.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(icon, label, tint = color, modifier = Modifier.size(17.dp))
@@ -435,16 +458,12 @@ private fun DiffBlock(diff: String) {
 }
 
 @Composable
-private fun DoneBody(
-    s: SheetState.Done, projectPath: String, onDismiss: () -> Unit,
-    onUndone: () -> Unit, onUndoing: () -> Unit, onUndoFailed: (String) -> Unit
-) {
-    val scope = rememberCoroutineScope()
+private fun DoneBody(s: SheetState.Done, onDismiss: () -> Unit, onUndo: (String) -> Unit) {
     val r = s.result
     val parts = listOfNotNull(
         r.modified.takeIf { it > 0 }?.let { L.checkpoint.restore.valueChangedBack(it) },
         r.recreated.takeIf { it > 0 }?.let { L.checkpoint.restore.valueBroughtBack(it) },
-        r.deleted.takeIf { it > 0 }?.let { "$it removed" }
+        r.deleted.takeIf { it > 0 }?.let { L.checkpoint.restore.countRemoved(it) }
     )
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(56.dp).clip(CircleShape).background(AppColors.success.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
@@ -469,21 +488,15 @@ private fun DoneBody(
         Notice(Icons.Outlined.ErrorOutline, AppColors.danger, r.errors.take(8).joinToString("\n") + if (r.errors.size > 8) "\n… ${r.errors.size - 8} more" else "")
     }
     Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    SettingsActions(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End)) {
         val undo = r.undoId
         if (undo != null) {
-            OutlinedButton(onClick = {
-                onUndoing()
-                scope.launch {
-                    ProjectCheckpoints.restore(projectPath, undo).fold({ onUndone() }, { onUndoFailed(it.message ?: L.checkpoint.restore.couldNotUndo) })
-                }
-            }) {
+            OutlinedButton(onClick = { onUndo(undo) }) {
                 Icon(Icons.AutoMirrored.Outlined.Undo, null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (s.mode.chat) L.checkpoint.restore.undoFiles else L.checkpoint.restore.undoRestore)
             }
         }
-        Spacer(Modifier.weight(1f))
         Button(onClick = onDismiss) { Text(L.common.done) }
     }
     if (s.mode.chat && r.undoId != null) {

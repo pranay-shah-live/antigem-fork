@@ -16,14 +16,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -31,20 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.egm.EgmManager
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.search.SearchableSetting
 
@@ -221,19 +212,9 @@ internal fun EgmScreen(section: SettingsSection, open: (SettingsSection) -> Unit
                         val checked = p in settings.reviewers
                         // the last reviewer stays: a review needs at least one
                         val canChange = !(checked && settings.reviewers.size == 1)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable(enabled = canChange) {
-                                EgmManager.update { s -> s.copy(reviewers = if (checked) s.reviewers - p else s.reviewers + p) }
-                            }.semantics { role = Role.Checkbox; toggleableState = ToggleableState(checked) }
-                        ) {
-                            Checkbox(checked = checked, enabled = canChange, onCheckedChange = null, modifier = Modifier.mergedIntoRow())
-                            Spacer(Modifier.width(6.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                Text(p.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                                Text(p.description, fontSize = 11.5.sp, color = muted)
-                            }
-                        }
+                        SettingsCheckbox(p.label, checked, { selected ->
+                            EgmManager.update { s -> s.copy(reviewers = if (selected) s.reviewers + p else s.reviewers - p) }
+                        }, enabled = canChange, hint = p.description, horizontalPadding = 0.dp)
                     }
                 }
             }
@@ -247,14 +228,14 @@ internal fun EgmScreen(section: SettingsSection, open: (SettingsSection) -> Unit
                     ) { on -> EgmManager.update { it.copy(checkpoints = on) } }
                 }
                 SearchableSetting(SettingsSection.EGM_REVIEW, L.settings.egm.reReviewsAfterFixes, hint = L.settings.egm.howOftenAReviewStageMay, keywords = "rounds repeat") {
-                    EgmStepper(
+                    SettingsStepper(
                         L.settings.egm.reReviewsAfterFixes,
                         L.settings.egm.howOftenAReviewStageMay,
                         settings.rounds, 0, EgmManager.MAX_ROUNDS
                     ) { v -> EgmManager.update { it.copy(rounds = v) } }
                 }
                 SearchableSetting(SettingsSection.EGM_REVIEW, L.settings.egm.reviewersAtTheSameTime, hint = L.settings.egm.eachRunningReviewerIsAFull, keywords = "parallel concurrent") {
-                    EgmStepper(
+                    SettingsStepper(
                         L.settings.egm.reviewersAtTheSameTime,
                         L.settings.egm.eachRunningReviewerIsAFull,
                         settings.parallel, 1, EgmManager.MAX_PARALLEL
@@ -318,7 +299,7 @@ internal fun EgmScreen(section: SettingsSection, open: (SettingsSection) -> Unit
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text(L.settings.egm.removeEgm2, fontWeight = FontWeight.Bold) },
-            text = { Text(L.settings.egm.theEgmCommandsStopWorkingYour, fontSize = 13.5.sp) },
+            text = { SettingsDialogText(L.settings.egm.theEgmCommandsStopWorkingYour, fontSize = 13.5.sp) },
             confirmButton = {
                 TextButton(onClick = { confirmRemove = false; EgmManager.uninstall() }) {
                     Text(L.common.remove, color = MaterialTheme.colorScheme.error)
@@ -352,30 +333,7 @@ private fun EgmCard(
 
 @Composable
 private fun EgmSwitchRow(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }
-            .semantics { role = Role.Switch; toggleableState = ToggleableState(checked) }
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        }
-        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.mergedIntoRow())
-    }
-}
-
-@Composable
-private fun EgmStepper(title: String, text: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-            Text(text, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-        }
-        IconButton(enabled = value > min, onClick = { onChange(value - 1) }) { Icon(Icons.Outlined.Remove, L.settings.egm.less, Modifier.size(18.dp)) }
-        Text("$value", fontSize = 15.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 20.dp))
-        IconButton(enabled = value < max, onClick = { onChange(value + 1) }) { Icon(Icons.Outlined.Add, L.common.more, Modifier.size(18.dp)) }
-    }
+    SettingsSwitch(title, checked, onChange, hint = text, compact = true, horizontalPadding = 0.dp)
 }
 
 @Composable

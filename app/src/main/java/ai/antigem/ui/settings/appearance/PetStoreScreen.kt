@@ -1,13 +1,11 @@
 package ai.antigem.ui.settings.appearance
 
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
-import ai.antigem.ui.components.PetSession
 import ai.antigem.ui.components.pet.PetKind
-import ai.antigem.ui.components.pet.PetSettings
 import ai.antigem.ui.components.pet.pack.PackInfo
 import ai.antigem.ui.components.pet.pack.PetPacks
 import ai.antigem.ui.components.pet.pack.PetStore
+import ai.antigem.ui.foundation.LocalReducedMotion
 import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
@@ -45,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,6 +72,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,16 +99,15 @@ private const val TAB_UPDATES = 2
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-internal fun PetStoreScreen(edit: (String) -> Unit) {
+internal fun PetStoreScreen(prefs: PetPreferences, edit: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember(context) { AuthPreferences(context) }
-    val petJson by prefs.petSettingsJson.collectAsState(initial = null)
-    val settings = remember(petJson) { petJson?.let { PetSettings.fromJson(it) } }
-    val sources by PetStore.sources.collectAsState()
-    val catalogs by PetStore.catalogs.collectAsState()
-    val busy by PetStore.busy.collectAsState()
-    val packs by PetPacks.packs.collectAsState()
+    val settings = prefs.values.collectAsState().value?.second
+    val sources = PetStore.sources.homeValue()
+    val catalogs = PetStore.catalogs.homeValue()
+    val busy = PetStore.busy.homeValue()
+    val packs = PetPacks.packs.homeValue()
+    val packsById = remember(packs) { packs.associateBy { it.id } }
     var sourceFilter by rememberSaveable { mutableStateOf("") }
     val pager = rememberPagerState { 3 }
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -117,7 +122,7 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     suspend fun refresh() {
-        if (refreshing) return
+        if (refreshing || PetStore.catalogs.value.values.any { it.loading }) return
         refreshing = true
         try {
             PetStore.refresh()
@@ -130,7 +135,8 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
     LaunchedEffect(ready) {
         if (ready) {
             if (sources.none { it.key == sourceFilter }) sourceFilter = ""
-            if (!refreshed || catalogs.isEmpty()) refresh()
+            if (catalogs.values.any { it.loading }) refreshed = true
+            else if (!refreshed || catalogs.isEmpty()) refresh()
         }
     }
     val shown = sources.filter { sourceFilter.isEmpty() || it.key == sourceFilter }
@@ -146,14 +152,8 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
         packs.filter { (sourceFilter.isEmpty() || it.storeSource == sourceFilter) && it.id !in ids }
     }
 
-    val usePet: (String) -> Unit = { id ->
-        scope.launch {
-            prefs.updatePetSettingsJson { old -> PetSettings.fromJson(old).withPack(id).toJson() }
-            prefs.setGemmyEnabled(true)
-            prefs.setHasSeenGemmyIntro(true)
-            PetSession.hidden.value = false
-        }
-    }
+    val pendingCatalog = shown.any { catalogs[it.key]?.loading == true }
+    val usePet = prefs::useFromStore
     val install: (PetStore.Entry) -> Unit = { e ->
         scope.launch {
             PetStore.install(e)
@@ -176,7 +176,7 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
         }
         val extra = if (page == TAB_INSTALLED) local else emptyList()
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(148.dp), state = grid,
+            columns = GridCells.Adaptive(maxOf(148.dp, 124.dp * LocalDensity.current.fontScale)), state = grid,
             contentPadding = settingsPadding(grid, gutter = true, track = pager.currentPage == page),
             horizontalArrangement = Arrangement.spacedBy(SettingsGap),
             verticalArrangement = Arrangement.spacedBy(SettingsGap),
@@ -195,25 +195,29 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
                     }
                     SettingsRule()
                     Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                        StoreStatus(shown, catalogs, refreshing, list.isEmpty() && extra.isEmpty(), page, { manage = true }) {
+                        val empty = ready && refreshed && !pendingCatalog && list.isEmpty() && extra.isEmpty()
+                        StoreStatus(shown, catalogs, refreshing || catalogs.values.any { it.loading }, empty, page, { manage = true }) {
                             scope.launch { refresh() }
                         }
                     }
                 }
             }
             items(list, key = { "store:" + it.key }) { e ->
-                StoreCard(e, states.getValue(e.key),
+                StoreCard(e, states.getValue(e.key), if (page == TAB_INSTALLED) packsById[e.id] else null,
                     settings?.kind == PetKind.PACK && settings.packId == e.id,
                     busy[e.key], { detailKey = e.key }, { get(e) }, { usePet(e.id) })
             }
             items(extra, key = { "local:" + it.id }) { info ->
                 SettingsCardRow {
-                    Column(Modifier.fillMaxWidth().clickable { edit("pack:" + info.id) }.padding(12.dp),
+                    Column(Modifier.fillMaxWidth().settingsFocusRing()
+                        .clickable(role = Role.Button, onClickLabel = L.pets.settings.customize) { edit("pack:" + info.id) }.padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         PackThumb(info, Modifier.size(94.dp))
                         Text(info.name, fontWeight = FontWeight.SemiBold)
                         if (settings?.usesPack == true && settings.packId == info.id) Text(L.pets.settings.inUse)
-                        else TextButton({ usePet(info.id) }) { Text(L.pets.settings.use) }
+                        else TextButton({ usePet(info.id) }, Modifier.semantics { contentDescription = L.pets.settings.useName(info.name) }) {
+                            Text(L.pets.settings.use, Modifier.clearAndSetSemantics {})
+                        }
                     }
                 }
             }
@@ -222,7 +226,7 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
 
     if (!LocalSettingsPresented.current) return
     val detail = all.firstOrNull { it.key == detailKey }
-    val removal = packs.firstOrNull { it.id == deleting }
+    val removal = deleting?.let { packsById[it] }
     val replacement = all.firstOrNull { it.key == replacing }
     val pendingSource = sources.firstOrNull { it.key == removingSource && !it.builtIn }
     when {
@@ -237,8 +241,8 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
         }
         replacement != null -> AlertDialog(
             onDismissRequest = { replacing = null },
-            title = { Text(L.pets.store.replaceConfirm(packs.firstOrNull { it.id == replacement.id }?.name ?: replacement.name)) },
-            text = { Text(L.pets.store.replaceHint) },
+            title = { Text(L.pets.store.replaceConfirm(packsById[replacement.id]?.name ?: replacement.name)) },
+            text = { Text(L.pets.store.replaceHint, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { Button(onClick = { replacing = null; install(replacement) }) { Text(L.pets.store.replace) } },
             dismissButton = { TextButton(onClick = { replacing = null }) { Text(L.common.cancel) } }
         )
@@ -251,7 +255,7 @@ internal fun PetStoreScreen(edit: (String) -> Unit) {
         detail != null -> StoreDetail(
             e = detail,
             state = PetStore.stateOf(detail, packs),
-            info = packs.firstOrNull { it.id == detail.id },
+            info = packsById[detail.id],
             inUse = settings?.kind == PetKind.PACK && settings.packId == detail.id,
             progress = busy[detail.key],
             onGet = { get(detail) },
@@ -301,22 +305,27 @@ private fun StoreStatus(
                 Text(L.settings.alpha.manageSources)
             }
             TextButton(onClick = onRefresh, enabled = !refreshing, modifier = Modifier.searchableSetting(SettingsSection.PET_STORE,
-                L.pets.store.refresh, keywords = "pet store reload")) {
-                if (refreshing) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
+                L.pets.store.refresh, keywords = "pet store reload").semantics {
+                    if (refreshing) stateDescription = L.common.loading
+                }) {
+                Box(Modifier.size(18.dp).clearAndSetSemantics {}) {
+                    when {
+                        !refreshing -> Icon(Icons.Outlined.Refresh, null, Modifier.fillMaxSize())
+                        LocalReducedMotion.current -> Icon(Icons.Outlined.HourglassEmpty, null, Modifier.fillMaxSize())
+                        else -> CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 2.dp)
+                    }
                 }
+                Spacer(Modifier.width(8.dp))
                 Text(L.pets.store.refresh)
             }
         }
-        Spacer(Modifier.height(6.dp))
         sources.forEach { s ->
             catalogs[s.key]?.error?.let { err ->
                 Text(L.pets.store.sourceError(s.name, err), fontSize = 12.sp, lineHeight = 16.sp, color = ai.antigem.theme.AppColors.warning)
             }
         }
         if (empty && !refreshing) {
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 when (page) {
                     TAB_INSTALLED -> L.pets.store.emptyInstalled
@@ -333,18 +342,9 @@ private fun StoreStatus(
 @Composable
 private fun RepoCard() {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(L.pets.store.shareTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(L.pets.store.shareSub, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(L.pets.store.shareTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(L.pets.store.shareSub, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(modifier = Modifier.searchableSetting(SettingsSection.PET_STORE, L.pets.store.openGithub), onClick = {
             runCatching {
                 context.startActivity(
@@ -364,15 +364,18 @@ private fun StorePicture(e: PetStore.Entry, modifier: Modifier) {
         contentAlignment = Alignment.Center
     ) {
         if (visible && LocalSettingsReady.current && e.previewUrl.isNotEmpty()) {
+            val request = remember(context, e.previewUrl) {
+                coil.request.ImageRequest.Builder(context).data(e.previewUrl).crossfade(true).build()
+            }
             coil.compose.AsyncImage(
-                model = coil.request.ImageRequest.Builder(context).data(e.previewUrl).crossfade(true).build(),
-                contentDescription = e.name,
+                model = request,
+                contentDescription = null,
                 contentScale = ContentScale.Fit,
                 filterQuality = if (e.pixelArt) FilterQuality.None else FilterQuality.Low,
                 modifier = Modifier.fillMaxSize().padding(8.dp)
             )
         } else {
-            Icon(ai.antigem.ui.settings.home.SettingsHomeIcons.Paw, e.name, Modifier.size(24.dp))
+            Icon(ai.antigem.ui.settings.home.SettingsHomeIcons.Paw, null, Modifier.size(24.dp))
         }
     }
 }
@@ -381,6 +384,7 @@ private fun StorePicture(e: PetStore.Entry, modifier: Modifier) {
 private fun StoreCard(
     e: PetStore.Entry,
     state: PetStore.State,
+    installed: PackInfo?,
     inUse: Boolean,
     progress: Float?,
     onOpen: () -> Unit,
@@ -392,14 +396,18 @@ private fun StoreCard(
         Modifier
             .clip(shape)
             .background(settingsCardColor()).settingsFocusRing()
-            .clickable(onClick = onOpen)
+            .clickable(role = Role.Button, onClick = onOpen)
             .padding(bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        StorePicture(e, Modifier.fillMaxWidth().height(116.dp))
+        // Installed shows the actual local copy even if the catalog is offline or has an update.
+        val art = Modifier.fillMaxWidth().height(116.dp)
+        if (installed?.thumb != null) PackThumb(installed, art.padding(8.dp))
+        else StorePicture(e, art)
         Spacer(Modifier.height(6.dp))
         Text(
-            e.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            e.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         Text(
@@ -407,13 +415,14 @@ private fun StoreCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp)
         )
         Spacer(Modifier.height(8.dp))
-        StoreButton(state, inUse, progress, onGet, onUse, Modifier.padding(horizontal = 10.dp).fillMaxWidth())
+        StoreButton(e.name, state, inUse, progress, onGet, onUse, Modifier.padding(horizontal = 10.dp).fillMaxWidth())
     }
 }
 
 /** Get / downloading / Use / In use / Update / Replace (a pet with this id from somewhere else is installed). */
 @Composable
-private fun StoreButton(state: PetStore.State, inUse: Boolean, progress: Float?, onGet: () -> Unit, onUse: () -> Unit, modifier: Modifier) {
+private fun StoreButton(name: String, state: PetStore.State, inUse: Boolean, progress: Float?,
+    onGet: () -> Unit, onUse: () -> Unit, modifier: Modifier) {
     val small = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
     when {
         progress != null -> Column(modifier.heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
@@ -421,13 +430,24 @@ private fun StoreButton(state: PetStore.State, inUse: Boolean, progress: Float?,
             Spacer(Modifier.height(4.dp))
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
-        state == PetStore.State.GET -> Button(onClick = onGet, modifier = modifier.heightIn(min = 48.dp), contentPadding = small) { Text(L.pets.store.get, fontSize = 12.5.sp) }
-        state == PetStore.State.UPDATE -> Button(onClick = onGet, modifier = modifier.heightIn(min = 48.dp), contentPadding = small) { Text(L.pets.store.update, fontSize = 12.5.sp) }
-        state == PetStore.State.OTHER -> TextButton(onClick = onGet, modifier = modifier.heightIn(min = 48.dp), contentPadding = small) { Text(L.pets.store.replace, fontSize = 12.5.sp) }
-        inUse -> Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        inUse && state == PetStore.State.INSTALLED -> Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
             Text(L.pets.settings.inUse, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         }
-        else -> TextButton(onClick = onUse, modifier = modifier.heightIn(min = 48.dp), contentPadding = small) { Text(L.pets.settings.use, fontSize = 12.5.sp) }
+        else -> {
+            val label = when (state) {
+                PetStore.State.GET -> L.pets.store.get
+                PetStore.State.UPDATE -> L.pets.store.update
+                PetStore.State.OTHER -> L.pets.store.replace
+                PetStore.State.INSTALLED -> L.pets.settings.use
+            }
+            val button = modifier.heightIn(min = 48.dp).semantics { contentDescription = "$label · $name" }
+            val action = if (state == PetStore.State.INSTALLED) onUse else onGet
+            if (state == PetStore.State.GET || state == PetStore.State.UPDATE) {
+                Button(action, button, contentPadding = small) { Text(label, Modifier.clearAndSetSemantics {}, fontSize = 12.5.sp) }
+            } else {
+                TextButton(action, button, contentPadding = small) { Text(label, Modifier.clearAndSetSemantics {}, fontSize = 12.5.sp) }
+            }
+        }
     }
 }
 

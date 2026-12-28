@@ -6,24 +6,22 @@ import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.connections.*
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.ClaudeTerracotta
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -153,7 +151,7 @@ internal fun DeveloperLogScreen() {
                 SettingsChoice(L.settings.systemPages.severity, minLevel, LEVELS.map { it to it.toString() }) { minLevel = it }
             }
             SettingsRule()
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+            SettingsActions(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 TextButton(onClick = { paused = !paused }, modifier = Modifier.searchableSetting(SettingsSection.DEV_LOGS,
                     L.common.pause, keywords = "resume logcat")) { Text(if (paused) L.settings.developer.logs.resume else L.common.pause) }
                 TextButton(onClick = {
@@ -175,10 +173,16 @@ internal fun DeveloperLogScreen() {
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
         }
         ConnectionCard {
-            Text(L.settings.developer.logs.lines(shown.size))
-            TextButton(onClick = { follow = true; scope.launch { if (shown.isNotEmpty()) listState.scrollToItem(shown.lastIndex) } },
-                modifier = Modifier.searchableSetting(SettingsSection.DEV_LOGS, L.settings.setup.latest)) { Text(L.settings.setup.latest) }
-            Box(Modifier.fillMaxWidth().height(360.dp)) {
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(L.settings.developer.logs.lines(shown.size))
+                TextButton(onClick = { follow = true; scope.launch { if (shown.isNotEmpty()) listState.scrollToItem(shown.lastIndex) } },
+                    enabled = shown.isNotEmpty(), modifier = Modifier.searchableSetting(SettingsSection.DEV_LOGS,
+                        L.settings.setup.latest)) { Text(L.settings.setup.latest) }
+            }
+            val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize
+            val viewport = if (error != null || shown.isEmpty()) Modifier.heightIn(min = 80.dp)
+                else Modifier.height((window.height / 2).coerceIn(144.dp, 360.dp))
+            Box(Modifier.fillMaxWidth().then(viewport)) {
                 when {
                     error != null -> Message(L.settings.developer.logs.failed(error))
                     shown.isEmpty() -> Message(if (lines.isEmpty()) L.settings.developer.logs.empty else L.settings.developer.logs.noMatch)

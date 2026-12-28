@@ -8,13 +8,11 @@ import ai.antigem.data.local.chroot.ChrootNsMode
 import ai.antigem.data.local.chroot.ChrootPackageBundle
 import ai.antigem.data.local.chroot.ChrootScripts
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.SettingsCheckbox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,8 +25,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -39,10 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -155,14 +149,8 @@ internal fun ChrootPackagesSection(install: ChrootInstall) {
     SearchableSetting(SettingsSection.UBUNTU_PACKAGES, L.settings.chrootSettingsScreens.packages, keywords = "apt install software") {
         ChrootSection(L.settings.chrootSettingsScreens.packages, L.settings.connections.apt, Icons.Outlined.Inventory2, AppColors.success) {
             ChrootPackageBundle.entries.forEach { b ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().toggleRowSemantics(b in bundles, { on -> bundles = if (on) bundles + b else bundles - b }, role = Role.Checkbox)) {
-                    Checkbox(b in bundles, null,
-                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                    Column(Modifier.weight(1f)) {
-                        Text(b.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(b.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                SettingsCheckbox(b.title, b in bundles, { on -> bundles = if (on) bundles + b else bundles - b },
+                    hint = b.description, horizontalPadding = 0.dp)
             }
             OutlinedTextField(extra, { extra = it }, label = { Text(L.settings.chrootSettingsScreens.packagesSpaceSeparated) }, modifier = Modifier.searchableSetting(SettingsSection.UBUNTU_PACKAGES, L.settings.chrootSettingsScreens.packagesSpaceSeparated).fillMaxWidth())
             val bad = names.filter { !ChrootScripts.isPackageName(it) }

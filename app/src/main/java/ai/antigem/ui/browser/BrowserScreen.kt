@@ -12,6 +12,7 @@ import ai.antigem.ui.components.ChatHeaderButton
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.showFilePickerUnavailable
 import ai.antigem.ui.components.tryLaunchFilePicker
+import ai.antigem.ui.foundation.dropdownOutline
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -75,7 +76,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -1512,7 +1512,7 @@ private fun SearchHistoryOverlay(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            shadowElevation = 2.dp
+            border = dropdownOutline()
         ) {
             Column(
                 modifier = Modifier

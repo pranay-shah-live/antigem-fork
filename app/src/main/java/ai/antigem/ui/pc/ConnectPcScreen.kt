@@ -21,11 +21,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -36,7 +41,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.SetupFieldPair
 import ai.antigem.ui.settings.LocalSettingsPresented
+import ai.antigem.ui.settings.setupForeground
+import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.components.settingsFocusRing
 import ai.antigem.ui.settings.connections.*
 import ai.antigem.ui.settings.home.DirectoryLinks
@@ -50,10 +58,10 @@ private const val DEFAULT_PAIR_PORT = 1250
 
 /** Live "can the phone reach it" for each paired PC (TCP to its SSH port), refreshed while shown. */
 @Composable
-private fun rememberReachability(pcs: List<PairedPc>): Map<String, Boolean?> {
-    var state by remember { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
-    LaunchedEffect(pcs.map { it.id to it.orderedAddresses() }) {
-        if (pcs.isEmpty()) { state = emptyMap(); return@LaunchedEffect }
+private fun rememberReachability(pcs: List<PairedPc>, active: Boolean = true): Map<String, Boolean?> {
+    val endpoints = pcs.map { it.id to it.orderedAddresses() }
+    var state by remember(endpoints) { mutableStateOf<Map<String, Boolean?>>(emptyMap()) }
+    if (active && pcs.isNotEmpty() && setupForeground()) LaunchedEffect(endpoints) {
         while (true) {
             val next = mutableMapOf<String, Boolean?>()
             for (pc in pcs) next[pc.id] = PcConnect.reachableAddress(pc, 1_200) != null
@@ -119,7 +127,6 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
     val pcs by PcConnect.pcs.collectAsState()
     val activeId by PcConnect.activeId.collectAsState()
     val active = pcs.firstOrNull { it.id == activeId }?.takeIf { enabled }
-    val reach = rememberReachability(if (enabled && LocalSettingsPresented.current) pcs else emptyList())
 
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var switchTarget by remember { mutableStateOf<PairedPc?>(null) }
@@ -127,6 +134,7 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
     var confirmOff by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PairedPc?>(null) }
     var removing by remember { mutableStateOf<PairedPc?>(null) }
+    val reach = rememberReachability(pcs, active = enabled && !showAdd)
 
     val ssh by ai.antigem.data.remote.RemoteServerManager.sshState.collectAsState()
     ai.antigem.ui.settings.search.searchDependency(!enabled, "pc.connectPc.connectToPc", L.pc.connectPc.connectToPc) { true }
@@ -165,13 +173,15 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
             ConnectionCard {
                 Text(L.pc.connectPc.nowUsing, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).background(if (active != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        active?.name ?: if (ai.antigem.data.preferences.AuthPreferences.storedRemoteMode) L.pc.connectPc.yourServerSettingsServers else L.common.thisPhone,
-                        fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f)
-                    )
+                SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).background(if (active != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), CircleShape))
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            active?.name ?: if (ai.antigem.data.preferences.AuthPreferences.storedRemoteMode) L.pc.connectPc.yourServerSettingsServers else L.common.thisPhone,
+                            fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp
+                        )
+                    }
                     if (active != null) OutlinedButton(onClick = { switchBack = true }) { Text(PcConnect.ownModeLabel()) }
                 }
                 if (active != null) {
@@ -189,14 +199,14 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
                 if (pcs.isEmpty()) Hint(L.pc.connectPc.noPcYetTapAddA)
                 pcs.forEach { pc ->
-                    PcRow(
+                    key(pc.id) { PcRow(
                         pc = pc,
                         inUse = pc.id == active?.id,
                         reachable = reach[pc.id],
                         onConnect = { switchTarget = pc },
                         onRename = { renaming = pc },
                         onRemove = { removing = pc }
-                    )
+                    ) }
                 }
                 Button(
                     onClick = { showAdd = true },
@@ -265,32 +275,45 @@ fun ConnectPcScreen(onTerminal: () -> Unit) {
 @Composable
 private fun PcRow(pc: PairedPc, inUse: Boolean, reachable: Boolean?, onConnect: () -> Unit, onRename: () -> Unit, onRemove: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Column {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    @Composable fun connectAction() {
+        TextButton(onClick = onConnect) {
+            Text(L.common.connect, Modifier.clearAndSetSemantics {
+                contentDescription = L.settings.shell.address(L.common.connect, pc.name)
+            })
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 316.dp * LocalDensity.current.fontScale
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(osIcon(pc.os), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(pc.os)
-                if (inUse) Text(L.common.inUse)
-                Text(pc.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${pc.user}@${pc.lastAddress}", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val (label, color) = when {
-
-                        reachable == true -> L.pc.connectPc.reachable to MaterialTheme.colorScheme.primary
-                        reachable == false -> L.pc.connectPc.notReachable to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-                        else -> L.common.checking to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(pc.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp)
+                    Text(if (inUse) "${pc.os} · ${L.common.inUse}" else pc.os,
+                        fontSize = 12.sp, lineHeight = 16.sp, color = dim)
+                    Text("${pc.user}@${pc.lastAddress}", fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace,
+                        color = dim)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val label = when (reachable) {
+                            true -> L.pc.connectPc.reachable
+                            false -> L.pc.connectPc.notReachable
+                            null -> L.common.checking
+                        }
+                        Box(Modifier.size(6.dp).background(if (reachable == true) MaterialTheme.colorScheme.primary else dim, CircleShape))
+                        Spacer(Modifier.width(5.dp))
+                        Text("$label · ${lastUsedText(pc)}" + if (pc.shellAllowed) L.pc.connectPc.terminalOnPc else "",
+                            fontSize = 12.sp, lineHeight = 16.sp, color = dim)
                     }
-                    Box(Modifier.size(6.dp).background(color, CircleShape))
-                    Spacer(Modifier.width(5.dp))
-                    Text("$label · ${lastUsedText(pc)}" + if (pc.shellAllowed) L.pc.connectPc.terminalOnPc else "",
-                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
+                if (!inUse && compact) connectAction()
             }
-            if (!inUse) TextButton(onClick = onConnect) { Text(L.common.connect) }
+            if (!inUse && !compact) connectAction()
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L.common.more, Modifier.size(20.dp)) }
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Outlined.MoreVert, L.settings.shell.address(L.common.more, pc.name), Modifier.size(20.dp))
+                }
                 AppDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(L.common.rename) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text(L.common.remove) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; onRemove() })
@@ -357,7 +380,8 @@ fun AddPcDialog(onDismiss: () -> Unit, onConnect: (PairedPc) -> Unit) {
                     is AddStep.Working -> {
                         Text(L.pc.connectPc.pairingWithName(s.name), fontWeight = FontWeight.SemiBold)
                         LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Hint(s.text)
+                        Text(s.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     is AddStep.Done -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -366,13 +390,14 @@ fun AddPcDialog(onDismiss: () -> Unit, onConnect: (PairedPc) -> Unit) {
                             Text(L.pc.connectPc.pairedWithName(s.pc.name), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
                         Hint(L.pc.connectPc.connectNowToUseItsAgents)
-                        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = ::close, modifier = Modifier.weight(1f).fillMaxHeight()) { Text(L.common.later) }
-                            Button(onClick = { pairing.steps.remove(id); onConnect(s.pc) }, modifier = Modifier.weight(1f).fillMaxHeight()) { Text(L.pc.connectPc.connectNow) }
+                        SetupFieldPair {
+                            OutlinedButton(onClick = ::close, modifier = Modifier.weight(1f)) { Text(L.common.later) }
+                            Button(onClick = { pairing.steps.remove(id); onConnect(s.pc) }, modifier = Modifier.weight(1f)) { Text(L.pc.connectPc.connectNow) }
                         }
                     }
                     is AddStep.Failed -> {
-                        Text(L.settings.connections.needs, fontWeight = FontWeight.Medium)
+                        Text(L.settings.connections.needs, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            fontWeight = FontWeight.Medium)
                         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f)) {
                             Text(s.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
                         }
@@ -388,9 +413,9 @@ fun AddPcDialog(onDismiss: () -> Unit, onConnect: (PairedPc) -> Unit) {
                             }) { Text(L.settings.connections.pcRetry) }
                             TextButton(onClick = ::close) { Text(L.common.later) }
                         }
-                        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { step = AddStep.Pick }, modifier = Modifier.weight(1f).fillMaxHeight()) { Text(L.common.back) }
-                            Button(onClick = { step = AddStep.Code(s.name, s.host, s.port) }, modifier = Modifier.weight(1f).fillMaxHeight()) { Text(L.common.tryAgain) }
+                        SetupFieldPair {
+                            OutlinedButton(onClick = { step = AddStep.Pick }, modifier = Modifier.weight(1f)) { Text(L.common.back) }
+                            Button(onClick = { step = AddStep.Code(s.name, s.host, s.port) }, modifier = Modifier.weight(1f)) { Text(L.common.tryAgain) }
                         }
                     }
                 }
@@ -407,7 +432,7 @@ private fun PickPc(onPick: (name: String, host: String, port: Int) -> Unit) {
     var manual by rememberSaveable { mutableStateOf(false) }
     var address by rememberSaveable { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(attempt) {
+    if (setupForeground()) LaunchedEffect(attempt) {
         searchError = null
         try {
             PcConnect.discover(context).collect { nearby = it }
@@ -438,7 +463,7 @@ private fun PickPc(onPick: (name: String, host: String, port: Int) -> Unit) {
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = Color.Transparent,
-            modifier = Modifier.fillMaxWidth().clickable { onPick(pc.name, pc.host, pc.port) }
+            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(pc.name, pc.host, pc.port) }
         ) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(osIcon(pc.os), null, tint = MaterialTheme.colorScheme.primary)
@@ -500,9 +525,9 @@ private fun CodeEntry(name: String, host: String, port: Int, onBack: () -> Unit,
         modifier = Modifier.fillMaxWidth()
     )
     Hint(L.pc.connectPc.theCodeIsOnlyValidWhile)
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f).fillMaxHeight()) { Text(L.common.back) }
-        Button(enabled = code.length == 6, onClick = { onPair(code) }, modifier = Modifier.weight(1f).fillMaxHeight()) { Text(L.pc.connectPc.pair) }
+    SetupFieldPair {
+        OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text(L.common.back) }
+        Button(enabled = code.length == 6, onClick = { onPair(code) }, modifier = Modifier.weight(1f)) { Text(L.pc.connectPc.pair) }
     }
 }
 

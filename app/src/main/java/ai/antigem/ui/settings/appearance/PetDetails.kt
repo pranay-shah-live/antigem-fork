@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -29,6 +30,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,11 +44,13 @@ import kotlinx.coroutines.launch
 /** All reactions share a single simulation. A fresh action supersedes a previous work or mood demo. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PetStage(s: PetSettings, kind: PetKind, name: String, info: PackInfo? = null, use: () -> Unit) {
+private fun PetStage(s: PetSettings, kind: PetKind, name: String, info: PackInfo? = null,
+    trialLook: PackLook? = null, use: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val look = s.look(kind)
     val selected = s.kind == kind && (info == null || s.packId == info.id)
     var demo by remember { mutableStateOf<(PetPreviewController.() -> Unit)?>(null) }
+    var action by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var thinking by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
@@ -63,6 +71,7 @@ private fun PetStage(s: PetSettings, kind: PetKind, name: String, info: PackInfo
             onClick = {
                 thinking = startsThinking
                 demo = play
+                action = label
                 attempt++
             },
             label = { Text(label) }
@@ -72,14 +81,18 @@ private fun PetStage(s: PetSettings, kind: PetKind, name: String, info: PackInfo
     SettingsCardRow {
         SettingsGroupLabel(name)
         Box(Modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(SettingsCorner))
+            .clearAndSetSemantics {
+                contentDescription = L.settings.alpha.preview
+                action?.let { stateDescription = it; liveRegion = LiveRegionMode.Polite }
+            }
             .bringIntoViewRequester(stage).onGloballyPositioned {
                 visible = !it.boundsInWindow().isEmpty
                 stageHeight = it.size.height
             },
             contentAlignment = Alignment.BottomCenter) {
-            SettingsPetSample(kind, look, zoom = 1.45f, packId = info?.id,
-                packLook = info?.let { s.packLook(it.id) } ?: PackLook(), workAnim = s.workAnim,
-                haptics = false, interactive = false, live = visible && active, attempt = attempt) { controller ->
+            SettingsPetSample(kind, look, zoom = 1.45f, stageMaxZoom = 1.45f, stageMaxLook = 2f, packId = info?.id,
+                packLook = trialLook?.takeIf { visible && active } ?: info?.let { s.packLook(it.id) } ?: PackLook(),
+                workAnim = s.workAnim, live = true, attempt = attempt) { controller ->
                 demo?.let { play ->
                     play(controller)
                     demo = null
@@ -101,10 +114,10 @@ private fun PetStage(s: PetSettings, kind: PetKind, name: String, info: PackInfo
                     Action(info.specialName.ifEmpty { L.pets.packs.special }) { special() }
                 }
                 Action(L.pets.common.treat) { treat() }
-                if (thinking) {
-                    Action(L.pets.settings.tryStopThinking) { celebrate() }
-                } else {
-                    Action(L.pets.settings.tryThink, startsThinking = true) { toggleThinking() }
+                val stopping = thinking
+                Action(if (stopping) L.pets.settings.tryStopThinking else L.pets.settings.tryThink,
+                    startsThinking = !stopping) {
+                    if (stopping) celebrate() else toggleThinking()
                 }
                 Action(L.common.done) { celebrate() }
                 Action(L.components.floatingMascot.dance) { dance() }
@@ -173,10 +186,12 @@ internal fun PetEditScreen(kind: PetKind, s: PetSettings, update: PetUpdate) {
         }
         SettingsCardRow {
             PetColorsLabel()
-            kind.lookNames.forEachIndexed { i, label ->
-                if (i > 0) SettingsRule()
-                VisualChoice(label, look.palette == i, { update { it.withLook(kind, it.look(kind).copy(palette = i)) } }) {
-                    PetPreview(kind, look.copy(palette = i), zoom = .62f, interactive = false, showBubble = false, haptics = false, live = false)
+            Column(Modifier.selectableGroup()) {
+                kind.lookNames.forEachIndexed { i, label ->
+                    if (i > 0) SettingsRule()
+                    VisualChoice(label, look.palette == i, { update { it.withLook(kind, it.look(kind).copy(palette = i)) } }) {
+                        PetPreview(kind, look.copy(palette = i), zoom = .62f, interactive = false, showBubble = false, haptics = false, live = false)
+                    }
                 }
             }
             kind.optionLabel?.let { label ->
@@ -232,6 +247,15 @@ internal fun PackEditScreen(packId: String, s: PetSettings, update: PetUpdate, o
     val setLook: ((PackLook) -> PackLook) -> Unit = { change ->
         update { it.withPackLook(packId, change(it.packLook(packId))) }
     }
+    var trialLook by remember(packId, look) { mutableStateOf(look) }
+    // Use the same rounding in the local stage and in the one write on release.
+    @Composable
+    fun LookSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int,
+        label: (Float) -> String, change: PackLook.(Float) -> PackLook) {
+        SliderRow(title, value, range, steps, label, preview = { trialLook = look.change(it) }) { v ->
+            setLook { it.change(v) }
+        }
+    }
     val saver = rememberFilePickerLauncher(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberFilePickerLauncher
         scope.launch {
@@ -248,7 +272,7 @@ internal fun PackEditScreen(packId: String, s: PetSettings, update: PetUpdate, o
     var nick by rememberSaveable(packId) { mutableStateOf(look.nickname) }
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)) {
-        PetStage(s, PetKind.PACK, name, info) { update { it.withPack(packId) } }
+        PetStage(s, PetKind.PACK, name, info, trialLook) { update { it.withPack(packId) } }
         PetName(nick, info.name) { value ->
             nick = value
             setLook { it.copy(nickname = value) }
@@ -278,13 +302,19 @@ internal fun PackEditScreen(packId: String, s: PetSettings, update: PetUpdate, o
                 }
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     SearchableSetting(SettingsSection.PET_EDIT, L.pets.packs.hue) {
-                        SliderRow(L.pets.packs.hue, look.hue, -180f..180f, 23, { "${it.roundToInt()}°" }) { v -> setLook { it.copy(hue = (v / 15f).roundToInt() * 15f) } }
+                        LookSlider(L.pets.packs.hue, look.hue, -180f..180f, 23, { "${it.roundToInt()}°" }) { v ->
+                            copy(hue = (v / 15f).roundToInt() * 15f)
+                        }
                     }
                     SearchableSetting(SettingsSection.PET_EDIT, L.pets.packs.saturation) {
-                        SliderRow(L.pets.packs.saturation, look.sat, 0f..2f, 19, { percent(it) }) { v -> setLook { it.copy(sat = (v * 10f).roundToInt() / 10f) } }
+                        LookSlider(L.pets.packs.saturation, look.sat, 0f..2f, 19, ::percent) { v ->
+                            copy(sat = (v * 10f).roundToInt() / 10f)
+                        }
                     }
                     SearchableSetting(SettingsSection.PET_EDIT, L.pets.packs.brightness) {
-                        SliderRow(L.pets.packs.brightness, look.bright, -0.5f..0.5f, 9, { "${(it * 100).roundToInt()}" }) { v -> setLook { it.copy(bright = (v * 10f).roundToInt() / 10f) } }
+                        LookSlider(L.pets.packs.brightness, look.bright, -0.5f..0.5f, 9, ::percent) { v ->
+                            copy(bright = (v * 10f).roundToInt() / 10f)
+                        }
                     }
                     ai.antigem.ui.settings.search.searchDependency(!look.customColor, "pets.packs.hue", L.pets.packs.hue) {
                         it == "pets.packs.resetColor"
@@ -300,12 +330,16 @@ internal fun PackEditScreen(packId: String, s: PetSettings, update: PetUpdate, o
                 Column(Modifier.padding(vertical = 4.dp)) {
                     Box(Modifier.padding(horizontal = 14.dp)) {
                         SearchableSetting(SettingsSection.PET_EDIT, L.pets.packs.speed) {
-                            SliderRow(L.pets.packs.speed, look.speed, 0.25f..3f, 10, { L.pets.settings.multiplier("%.2f".format(it)) }) { v -> setLook { it.copy(speed = (v * 4f).roundToInt() / 4f) } }
+                            LookSlider(L.pets.packs.speed, look.speed, 0.25f..3f, 10, { L.pets.settings.multiplier("%.2f".format(it)) }) { v ->
+                                copy(speed = (v * 4f).roundToInt() / 4f)
+                            }
                         }
                     }
                     Box(Modifier.padding(horizontal = 14.dp)) {
                         SearchableSetting(SettingsSection.PET_EDIT, L.pets.settings.size) {
-                            SliderRow(L.pets.settings.size, look.size, 0.5f..2f, 14, { L.pets.settings.multiplier("%.1f".format(it)) }) { v -> setLook { it.copy(size = (v * 10f).roundToInt() / 10f) } }
+                            LookSlider(L.pets.settings.size, look.size, 0.5f..2f, 14, { L.pets.settings.multiplier("%.1f".format(it)) }) { v ->
+                                copy(size = (v * 10f).roundToInt() / 10f)
+                            }
                         }
                     }
                     SearchableSetting(SettingsSection.PET_EDIT, L.pets.packs.mirror) {
@@ -396,8 +430,10 @@ internal fun SliderRow(
     range: ClosedFloatingPointRange<Float>,
     steps: Int,
     label: (Float) -> String,
+    preview: ((Float) -> Unit)? = null,
     onDone: (Float) -> Unit
 ) {
     var draft by remember(value) { mutableFloatStateOf(value) }
-    SettingsSlider(title, draft, range, steps, label, { draft = it }, onFinished = { onDone(draft) })
+    SettingsSlider(title, draft, range, steps, label, { draft = it; preview?.invoke(it) },
+        onFinished = { onDone(draft) }, adjustment = (range.endInclusive - range.start) / (steps + 1), numericButtons = true)
 }

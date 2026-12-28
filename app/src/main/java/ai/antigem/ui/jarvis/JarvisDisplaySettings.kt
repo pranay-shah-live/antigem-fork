@@ -1,8 +1,12 @@
 package ai.antigem.ui.jarvis
 
+import ai.antigem.data.jarvis.JarvisController.Phase
 import ai.antigem.data.jarvis.JarvisPreferences as P
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
+import ai.antigem.ui.settings.LocalSettingsPresented
+import ai.antigem.ui.settings.LocalSettingsReady
+import ai.antigem.ui.settings.homeValue
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.layout.*
@@ -17,36 +21,86 @@ import ai.antigem.ui.settings.search.searchDependency
 import ai.antigem.ui.settings.search.searchableSetting
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** A listening frame and, on the display pages, the separate resting orb. No real capture or actions. */
 @Composable
-internal fun ScreenPreview() {
-    val size by P.orbSize.state.collectAsState()
-    val style by P.orbStyle.state.collectAsState()
-    val status by P.showActivity.state.collectAsState()
-    val transcript by P.showTranscript.state.collectAsState()
-    SettingsPreview {
-        Text(if (style == "floating") L.jarvis.settings.floatingCard else L.jarvis.settings.fullScreen)
-        Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (size != "hidden") IdleOrb(idleOrbSize(size), 0, false)
-            Column {
-                if (size == "hidden") Text(L.jarvis.settings.hidden)
-                if (status) Text(L.settings.assistants.working, style = MaterialTheme.typography.labelLarge)
-                if (transcript) Text(L.settings.assistants.speech)
+internal fun ScreenPreview(sendHint: String? = null, pauseFraction: Float? = null) {
+    val fullscreen = P.orbStyle.state.homeValue() == "fullscreen"
+    val style = if (fullscreen) L.jarvis.settings.fullScreen else L.jarvis.settings.floatingCard
+    val status = P.showActivity.state.homeValue()
+    // FullScreenJarvis keeps the transcript visible in quiet mode even while listening.
+    val transcript = P.showTranscript.state.homeValue() || (fullscreen && P.quietMode.state.homeValue())
+    val size = if (sendHint == null) P.orbSize.state.homeValue() else null
+    val idle = when (size) {
+        null -> null
+        "tiny" -> L.jarvis.settings.tiny
+        "normal" -> L.jarvis.settings.normal
+        "hidden" -> L.jarvis.settings.hidden
+        else -> L.jarvis.settings.small
+    }
+    val description = listOfNotNull(
+        if (status) L.jarvis.overlay.listening else null,
+        if (transcript) L.settings.assistants.speech else null,
+        sendHint, idle?.let { "${L.jarvis.settings.orbWhileIdle} · $it" }
+    ).joinToString(" · ")
+    SettingsPreview(description, label = "${L.settings.alpha.preview} · $style") {
+        val phase = Phase.LISTENING
+        val accent = accentOf(phase)
+        val bounds = if (fullscreen) Modifier.clip(RoundedCornerShape(12.dp))
+            else Modifier.widthIn(max = 340.dp)
+        Column(bounds.align(Alignment.CenterHorizontally).fillMaxWidth()
+            .jarvisConversationSurface(fullscreen, accent).padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = if (fullscreen) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            JarvisRibbons(phase, Modifier.fillMaxWidth().height(if (fullscreen) 64.dp else 44.dp),
+                amplitude = { .62f }, position = { 1.3f })
+            if (status) Row(verticalAlignment = Alignment.CenterVertically) {
+                PulseDot(accent, working = false)
+                Spacer(Modifier.width(9.dp))
+                Text(L.jarvis.overlay.listening, color = Color.White, fontWeight = FontWeight.SemiBold,
+                    fontSize = if (fullscreen) 17.sp else 14.sp)
+            }
+            if (transcript) Text(L.settings.assistants.speech,
+                color = Color.White.copy(alpha = if (fullscreen) 1f else .85f),
+                fontSize = if (fullscreen) 19.sp else 12.5.sp,
+                fontStyle = if (fullscreen) FontStyle.Normal else FontStyle.Italic,
+                textAlign = if (fullscreen) TextAlign.Center else TextAlign.Start)
+            if (pauseFraction != null) JarvisSendTrack(pauseFraction)
+            if (sendHint != null) Text(sendHint, color = Color.White.copy(alpha = .78f),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (size != null) Box(Modifier.fillMaxWidth().heightIn(min = 54.dp), contentAlignment = Alignment.CenterStart) {
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(L.jarvis.settings.orbWhileIdle, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                Box(Modifier.widthIn(min = 54.dp), contentAlignment = Alignment.Center) {
+                    if (size == "hidden") Text(L.jarvis.settings.hidden, style = MaterialTheme.typography.labelLarge)
+                    else IdleOrb(idleOrbSize(size), 0, false)
+                }
             }
         }
     }
@@ -98,7 +152,7 @@ internal fun OutsideApp() {
     val floating by P.floating.state.collectAsState()
     var canDraw by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(owner) {
+    if (LocalSettingsReady.current) DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) canDraw = android.provider.Settings.canDrawOverlays(context)
         }
@@ -143,21 +197,25 @@ internal fun OutsideApp() {
 internal fun JarvisAvatarSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val on by P.avatarEnabled.state.collectAsState()
-    val fill by P.avatarScale.state.collectAsState()
-    val version by JarvisAvatar.version.collectAsState()
-    var previews by remember { mutableStateOf<Map<JarvisAvatar.Slot, androidx.compose.ui.graphics.ImageBitmap>>(emptyMap()) }
-    var loaded by remember(version) { mutableStateOf(false) }
-    LaunchedEffect(version) {
-        previews = JarvisAvatar.loadAll()
-        loaded = true
-    }
+    val on = P.avatarEnabled.state.homeValue()
+    val fill = P.avatarScale.state.homeValue().coerceIn(.6f, 1f)
+    val version = JarvisAvatar.version.homeValue()
+    val presented = LocalSettingsPresented.current
+    val ready = LocalSettingsReady.current
     // survives the activity being recreated while the system picker is open
     var pickFor by rememberSaveable { mutableStateOf<JarvisAvatar.Slot?>(null) }
     var crop by remember { mutableStateOf<Pair<JarvisAvatar.Slot, android.graphics.Bitmap>?>(null) }
     var removing by remember { mutableStateOf<JarvisAvatar.Slot?>(null) }
     var menuFor by remember { mutableStateOf<JarvisAvatar.Slot?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // Enabled avatars are already decoded by the shared owner. Only the disabled
+    // gallery needs its own snapshot, and import can replace several files in a row.
+    var saved by remember(version) { mutableStateOf<JarvisAvatar.Images?>(null) }
+    val previews = if (on) JarvisAvatar.shown.homeValue() ?: saved else saved
+    if (!on && ready && !busy && saved == null) LaunchedEffect(version) {
+        if (!P.avatarEnabled.value) saved = JarvisAvatar.Images(JarvisAvatar.loadAll())
+    }
+    val loaded = ready && (on || previews != null)
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     val picker = rememberFilePickerLauncher(ActivityResultContracts.GetContent()) { uri ->
@@ -203,66 +261,61 @@ internal fun JarvisAvatarSection() {
             SettingsSection.JARVIS_AVATAR, L.jarvis.settings.customAvatar, hint = L.jarvis.settings.customAvatarHint,
             keywords = "picture image photo face orb"
         ) {
-            SettingsSwitch(L.jarvis.settings.customAvatar, on, P.avatarEnabled::set, hint = L.jarvis.settings.customAvatarHint)
+            SettingsSwitch(L.jarvis.settings.customAvatar, on, { enabled ->
+                if (!enabled) saved = previews
+                P.avatarEnabled.set(enabled)
+            }, hint = L.jarvis.settings.customAvatarHint, enabled = !busy)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            JarvisAvatar.Slot.entries.forEach { slot ->
-                val img = previews[slot]
-                val target = when (slot) {
-                    JarvisAvatar.Slot.IDLE -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarIdle)
-                    JarvisAvatar.Slot.LISTENING -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarListening)
-                    JarvisAvatar.Slot.THINKING -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarThinking)
-                    JarvisAvatar.Slot.SPEAKING -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarSpeaking)
-                    JarvisAvatar.Slot.ATTENTION -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarAttention)
-                    JarvisAvatar.Slot.BANNER -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarBanner)
-                }
-                Column(target.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box {
-                        Box(
-                            Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                .semantics { contentDescription = label(slot) }
-                                .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape)
-                                .clickable(enabled = !busy) { if (img != null) menuFor = slot else pick(slot) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize())
-                            else Icon(Icons.Outlined.Add, L.common.add)
-                        }
-                        AppDropdownMenu(expanded = menuFor == slot, onDismissRequest = { menuFor = null }) {
-                            DropdownMenuItem(text = { Text(L.common.change) }, onClick = { menuFor = null; pick(slot) })
-                            DropdownMenuItem(text = { Text(L.jarvis.settings.avatarAdjust) }, onClick = {
-                                menuFor = null
-                                busy = true
-                                scope.launch {
-                                    val src = JarvisAvatar.loadSource(slot)
-                                    busy = false
-                                    if (src == null) toast(L.jarvis.settings.avatarCouldNotRead) else crop = slot to src
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            val width = maxOf(80.dp, 72.dp * LocalDensity.current.fontScale)
+            val columns = when {
+                maxWidth >= width * 6 -> 6
+                maxWidth >= width * 3 -> 3
+                maxWidth >= width * 2 -> 2
+                else -> 1
+            }
+            Column {
+                JarvisAvatar.Slot.entries.chunked(columns).forEach { slots ->
+                    Row(Modifier.fillMaxWidth()) {
+                        slots.forEach { slot ->
+                            val assigned = previews?.has(slot) == true
+                            Box(Modifier.weight(1f).then(avatarTarget(slot))) {
+                                AvatarChoice(slot, label(slot), previews?.get(slot), assigned, on, fill,
+                                    enabled = loaded && !busy, horizontal = columns == 1) {
+                                    if (assigned) menuFor = slot else pick(slot)
                                 }
-                            })
-                            DropdownMenuItem(text = { Text(L.common.remove) }, onClick = {
-                                menuFor = null
-                                removing = slot
-                            })
+                                AppDropdownMenu(expanded = presented && assigned && menuFor == slot, onDismissRequest = { menuFor = null }) {
+                                    DropdownMenuItem(text = { Text(L.common.change) }, onClick = { menuFor = null; pick(slot) })
+                                    DropdownMenuItem(text = { Text(L.jarvis.settings.avatarAdjust) }, onClick = {
+                                        menuFor = null
+                                        busy = true
+                                        scope.launch {
+                                            val src = JarvisAvatar.loadSource(slot)
+                                            busy = false
+                                            if (src == null) toast(L.jarvis.settings.avatarCouldNotRead) else crop = slot to src
+                                        }
+                                    })
+                                    DropdownMenuItem(text = { Text(L.common.remove) }, onClick = {
+                                        menuFor = null
+                                        removing = slot
+                                    })
+                                }
+                            }
                         }
                     }
-                    Text(label(slot), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         JarvisHint(L.jarvis.settings.avatarSlotsHint)
-        if (on && JarvisAvatar.Slot.IDLE !in previews) JarvisHint(L.jarvis.settings.avatarNoIdleHint)
-        searchDependency(!on || (loaded && previews.isEmpty()), "jarvis.settings.customAvatar", L.jarvis.settings.customAvatar) {
+        if (on && loaded && previews?.has(JarvisAvatar.Slot.IDLE) != true) JarvisHint(L.jarvis.settings.avatarNoIdleHint)
+        searchDependency(!on || (loaded && previews?.isEmpty != false), "jarvis.settings.customAvatar", L.jarvis.settings.customAvatar) {
             it == "jarvis.settings.avatarSize"
         }
-        if (on && previews.isNotEmpty()) JarvisInset {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarSize, keywords = "avatar scale").weight(1f)) {
-                    SettingsSlider(L.jarvis.settings.avatarSize, fill, 0.6f..1f, 0,
-                        format = { L.settings.shell.percent((it * 100).roundToInt()) },
-                        adjustment = .01f, onChange = P.avatarScale::set)
-                }
-                Spacer(Modifier.width(12.dp))
-                IdleOrb(54.dp, 0, false)
+        if (on && previews?.isEmpty == false) JarvisInset {
+            SearchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarSize, keywords = "avatar scale") {
+                SettingsSlider(L.jarvis.settings.avatarSize, fill, 0.6f..1f, 0,
+                    format = { L.settings.shell.percent((it * 100).roundToInt()) },
+                    adjustment = .01f, onChange = P.avatarScale::set)
             }
         }
         TextButton(modifier = Modifier.padding(horizontal = 8.dp).searchableSetting(
@@ -274,25 +327,88 @@ internal fun JarvisAvatarSection() {
         JarvisHint(L.jarvis.settings.avatarImportFolderHint)
     }
 
+    if (!presented) return
     removing?.let { slot ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text(label(slot)) },
-            text = { Text(L.settings.assistants.removePicture) },
+            text = { Text(L.settings.assistants.removePicture, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = {
                 removing = null
-                scope.launch { JarvisAvatar.remove(slot) }
+                busy = true
+                scope.launch { try { JarvisAvatar.remove(slot) } finally { busy = false } }
             }) { Text(L.common.remove) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(L.common.cancel) } })
     }
     crop?.let { (slot, bmp) ->
         AvatarCropDialog(bmp, onDismiss = { crop = null }) { source, round ->
             crop = null
+            busy = true
             scope.launch {
-                if (JarvisAvatar.save(slot, source, round)) {
-                    if (!P.avatarEnabled.value) P.avatarEnabled.set(true)
-                } else {
-                    toast(L.jarvis.settings.avatarCouldNotSave)
+                try {
+                    if (JarvisAvatar.save(slot, source, round)) {
+                        if (!P.avatarEnabled.value) P.avatarEnabled.set(true)
+                    } else toast(L.jarvis.settings.avatarCouldNotSave)
+                } finally {
+                    busy = false
                 }
             }
         }
+    }
+}
+
+private fun avatarTarget(slot: JarvisAvatar.Slot): Modifier = when (slot) {
+    JarvisAvatar.Slot.IDLE -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarIdle)
+    JarvisAvatar.Slot.LISTENING -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarListening)
+    JarvisAvatar.Slot.THINKING -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarThinking)
+    JarvisAvatar.Slot.SPEAKING -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarSpeaking)
+    JarvisAvatar.Slot.ATTENTION -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarAttention)
+    JarvisAvatar.Slot.BANNER -> Modifier.searchableSetting(SettingsSection.JARVIS_AVATAR, L.jarvis.settings.avatarBanner)
+}
+
+@Composable
+private fun AvatarChoice(
+    slot: JarvisAvatar.Slot, label: String, image: ImageBitmap?, assigned: Boolean, on: Boolean,
+    fill: Float, enabled: Boolean, horizontal: Boolean, click: () -> Unit
+) {
+    val size = 52.dp
+    val choice = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).settingsFocusRing()
+        .clickable(enabled, role = Role.Button, onClickLabel = if (assigned) L.common.edit else L.common.add, onClick = click)
+        .padding(4.dp)
+    val artwork: @Composable () -> Unit = {
+        if (!on) {
+            Box(Modifier.size(size).clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                contentAlignment = Alignment.Center) {
+                if (image != null && assigned) androidx.compose.foundation.Image(image, null, Modifier.fillMaxSize())
+                else Icon(Icons.Outlined.Add, null)
+            }
+        } else Box(Modifier.size(size)) {
+            // The enabled grid doubles as the size preview. Empty slots show their actual fallback.
+            Box(Modifier.fillMaxSize().alpha(if (assigned) 1f else .65f)) {
+                when (slot) {
+                    JarvisAvatar.Slot.IDLE -> IdleOrb(size, 0, false)
+                    JarvisAvatar.Slot.ATTENTION -> IdleOrb(size, 0, true)
+                    JarvisAvatar.Slot.BANNER -> JarvisBotBadge(size)
+                    else -> {
+                        val phase = when (slot) {
+                            JarvisAvatar.Slot.SPEAKING -> Phase.SPEAKING
+                            JarvisAvatar.Slot.LISTENING -> Phase.LISTENING
+                            else -> Phase.THINKING
+                        }
+                        Canvas(Modifier.fillMaxSize()) { drawActiveOrb(phase, image, fill, smooth = .35f) }
+                    }
+                }
+            }
+            if (!assigned) Icon(Icons.Outlined.Add, null, Modifier.align(Alignment.BottomEnd)
+                .size(18.dp).background(settingsCardColor(), CircleShape))
+        }
+    }
+    if (horizontal) Row(choice, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        artwork()
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    } else Column(choice, horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        artwork()
+        Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

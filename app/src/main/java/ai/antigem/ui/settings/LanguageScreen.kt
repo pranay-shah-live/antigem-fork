@@ -23,6 +23,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
@@ -70,8 +71,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,9 +89,7 @@ import ai.antigem.i18n.LanguageRepo
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.rememberBouncyLazyScroll
-import ai.antigem.ui.components.toggleRowSemantics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -136,8 +139,8 @@ internal fun shortDate(day: String): String = runCatching {
  * the language agents reply in, and how to have an agent translate the app through language_mcp.
  * Downloaded and built-in languages are read-only: duplicate one to change it, so an update never overwrites edits.
  *
- * A lazy list (only what's on screen is drawn). Its lists are read ahead when Settings opens ([LanguageRepo.prewarm]),
- * so the page opens complete; the community list is fetched again once the page has slid in.
+ * Use the installed list shared with search. Only the download page and installed community
+ * languages need the online catalog. Creating or importing a language stays entirely local.
  */
 @Composable
 internal fun LanguageScreen(
@@ -147,7 +150,8 @@ internal fun LanguageScreen(
     val scope = rememberCoroutineScope()
     val languages = LanguageManager.languages
     val current = LanguageManager.currentId
-    var loading by remember { mutableStateOf(languages.isEmpty()) }
+    val installedPage = section == SettingsSection.LANGUAGE
+    var loading by remember { mutableStateOf(languages.none { it.id == LanguageManager.ENGLISH }) }
     // the spinner only when reading the list takes a while: normally Settings has read it already
     var slowLoad by remember { mutableStateOf(false) }
     var switching by remember { mutableStateOf<String?>(null) }
@@ -165,10 +169,16 @@ internal fun LanguageScreen(
         withContext(Dispatchers.IO) { runCatching { LanguageManager.refreshList() } }
         loading = false
     }
-    if (LocalSettingsReady.current) LaunchedEffect(Unit) {
-        launch { refresh() }
-        launch { delay(300); slowLoad = true }
-        LanguageRepo.refresh(maxAgeMs = 2 * 60_000L)
+    if (LocalSettingsReady.current) LaunchedEffect(section) {
+        if (loading) {
+            val indicator = if (installedPage) launch { delay(300); slowLoad = true } else null
+            refresh()
+            indicator?.cancel()
+        }
+        if (section == SettingsSection.LANGUAGE_STORE ||
+            (installedPage && LanguageManager.languages.any { it.origin == LanguageManager.Origin.REPO })) {
+            LanguageRepo.refresh(maxAgeMs = 2 * 60_000L)
+        }
     }
 
     fun select(id: String) {
@@ -186,7 +196,7 @@ internal fun LanguageScreen(
         scope.launch {
             LanguageRepo.install(pack)
                 .onSuccess { lang ->
-                    refresh()
+                    // install() has already refreshed LanguageManager.languages.
                     when {
                         wasInstalled -> toast(context, L.settings.language.updatedToast(lang.label))
                         // the open sheet now offers "Use" itself
@@ -203,7 +213,6 @@ internal fun LanguageScreen(
         scope.launch {
             var failed: Throwable? = null
             LanguageRepo.updates().forEach { p -> LanguageRepo.install(p).onFailure { failed = it } }
-            refresh()
             toast(context, failed?.let { repoErrorText(it) } ?: L.settings.language.allUpdated)
         }
     }
@@ -290,7 +299,11 @@ internal fun LanguageScreen(
     val loadingList = LanguageRepo.loading
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     // the community list offers what isn't on the phone yet: downloaded ones are in the list above, with their updates
-    val available = remember(packs, states) { packs.filter { (states[it.id] ?: LanguageRepo.State.AVAILABLE) == LanguageRepo.State.AVAILABLE } }
+    val available = remember(section, packs, states) {
+        if (section == SettingsSection.LANGUAGE_STORE)
+            packs.filter { (states[it.id] ?: LanguageRepo.State.AVAILABLE) == LanguageRepo.State.AVAILABLE }
+        else emptyList()
+    }
     val shown = remember(available, query) {
         val q = query.trim()
         if (q.isEmpty()) available else available.filter { p ->
@@ -309,7 +322,6 @@ internal fun LanguageScreen(
     }
 
     val listState = rememberLazyListState()
-    val installedPage = section == SettingsSection.LANGUAGE
     val fill = settingsCardColor()
     ai.antigem.ui.settings.search.SearchList(
         state = listState, spacing = if (installedPage) 0.dp else SettingsGap, complete = !loading,
@@ -612,7 +624,9 @@ private fun LanguageRow(
     val presented = LocalSettingsPresented.current
     LaunchedEffect(presented) { if (!presented) menu = false }
     Row(
-        modifier.fillMaxWidth().settingsFocusRing().selectable(selected, role = Role.RadioButton, onClick = onSelect)
+        modifier.fillMaxWidth().settingsFocusRing()
+            .selectable(selected, enabled = !busy, role = Role.RadioButton, onClick = onSelect)
+            .semantics { if (busy) stateDescription = L.common.working }
             .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -633,7 +647,7 @@ private fun LanguageRow(
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { if (info.total == 0) 0f else info.translated.toFloat() / info.total },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).clearAndSetSemantics {},
                     color = primary,
                     trackColor = primary.copy(alpha = 0.12f),
                     drawStopIndicator = {}
@@ -651,22 +665,30 @@ private fun LanguageRow(
             }
         }
         Spacer(Modifier.width(4.dp))
-        // one slot for the row's state, the same width on every row: the texts don't move when it changes
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            when {
-                busy -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                update != null -> IconButton(onClick = onUpdate) {
-                    Icon(Icons.Outlined.Download, L.common.update, tint = primary)
+        // Keep both slots stable through a download. Stack them when the label needs the width.
+        BoxWithConstraints {
+            val compact = maxWidth < 248.dp * LocalDensity.current.fontScale
+            FlowRow(maxItemsInEachRow = if (compact) 1 else 2) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        busy -> CircularProgressIndicator(Modifier.size(20.dp).clearAndSetSemantics {}, strokeWidth = 2.dp)
+                        update != null -> IconButton(onClick = onUpdate) {
+                            Icon(Icons.Outlined.Download, L.settings.shell.address(L.common.update, info.label), tint = primary)
+                        }
+                        else -> androidx.compose.animation.AnimatedVisibility(selected, enter = fadeIn(tween(160)), exit = fadeOut(tween(100))) {
+                            Icon(Icons.Outlined.CheckCircle, null, tint = primary)
+                        }
+                    }
                 }
-                else -> androidx.compose.animation.AnimatedVisibility(selected, enter = fadeIn(tween(160)), exit = fadeOut(tween(100))) {
-                    Icon(Icons.Outlined.CheckCircle, L.settings.language.onScreen, tint = primary)
+                Box {
+                    IconButton(onClick = { menu = true }, modifier = Modifier.chatAnchor(anchor, 24.dp)) {
+                        Icon(Icons.Outlined.MoreVert, L.settings.shell.address(L.settings.language.more, info.label),
+                            Modifier.chatAnchorContent(anchor), tint = muted)
+                    }
                 }
             }
         }
         Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.chatAnchor(anchor, 24.dp)) {
-                Icon(Icons.Outlined.MoreVert, L.settings.language.more, Modifier.chatAnchorContent(anchor), tint = muted)
-            }
             ChatDropdownMenu(
                 anchor, menu && presented, { menu = false }, maxWidth = 280.dp, maxHeight = 560.dp,
                 visual = { Icon(Icons.Outlined.MoreVert, null, tint = muted) }
@@ -704,7 +726,7 @@ private fun LanguageRow(
 
 @Composable
 private fun LanguageCode(code: String, color: Color = MaterialTheme.colorScheme.primary) {
-    Text(code.uppercase().take(5), Modifier.width(36.dp), fontSize = 12.sp, lineHeight = 16.sp,
+    Text(code.uppercase().take(5), Modifier.widthIn(min = 36.dp), fontSize = 12.sp, lineHeight = 16.sp,
         letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, color = color, textAlign = TextAlign.Center)
 }
 
@@ -768,10 +790,10 @@ private fun CommunityHeader(
         // kept while a new try runs (its Retry waits), so it doesn't blink away and back
         if (error != null) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f)) {
-                Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                SettingsActions(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
                     Text(
                         repoErrorText(error) + if (packs.isNotEmpty()) "\n" + L.settings.language.showingSaved else "",
-                        fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f)
+                        fontSize = 12.5.sp, lineHeight = 17.sp
                     )
                     TextButton(onClick = { scope.launch { LanguageRepo.refresh() } }, enabled = !loadingList) { Text(L.common.retry) }
                 }
@@ -780,29 +802,25 @@ private fun CommunityHeader(
 
         if (updates > 0) {
             Surface(shape = RoundedCornerShape(12.dp), color = primary.copy(alpha = 0.12f)) {
-                Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Download, null, tint = primary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(L.settings.language.updatesReady(updates), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                SettingsActions(Modifier.padding(start = 12.dp, end = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Download, null, tint = primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(L.settings.language.updatesReady(updates), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                     TextButton(onClick = onUpdateAll, enabled = LanguageRepo.downloading.isEmpty()) { Text(L.settings.language.updateAll) }
                 }
             }
         }
 
-        if (checking) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(L.settings.language.checking, fontSize = 13.sp, color = muted)
-            }
-        }
+        if (checking) Text(L.settings.language.checking, fontSize = 13.sp, color = muted)
 
         if (showSearch) {
             OutlinedTextField(
                 value = query, onValueChange = onQuery, singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, L.common.clear) } },
-                placeholder = { Text(L.settings.language.searchLanguages) },
+                label = { Text(L.settings.language.searchLanguages) },
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -858,7 +876,7 @@ private fun PackRow(
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { pack.percent / 100f },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).clearAndSetSemantics {},
                     color = primary,
                     trackColor = primary.copy(alpha = 0.12f),
                     drawStopIndicator = {}
@@ -870,14 +888,22 @@ private fun PackRow(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            // the button keeps its size while downloading (its icon turns into a spinner)
-            FilledTonalButton(onClick = onDownload, enabled = !busy,
-                modifier = Modifier.widthIn(max = 128.dp).heightIn(min = 48.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Outlined.CloudDownload, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(L.common.download, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
+            BoxWithConstraints {
+                val compact = maxWidth < 264.dp * LocalDensity.current.fontScale
+                val description = L.settings.shell.address(
+                    if (busy) L.settings.language.downloading else L.common.download, pack.label)
+                FilledTonalButton(onClick = onDownload, enabled = !busy,
+                    modifier = (if (compact) Modifier.size(48.dp) else Modifier.widthIn(max = 128.dp).heightIn(min = 48.dp))
+                        .semantics { contentDescription = description },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp).clearAndSetSemantics {}, strokeWidth = 2.dp)
+                    else Icon(Icons.Outlined.CloudDownload, null, Modifier.size(18.dp))
+                    if (!compact) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(L.common.download, Modifier.clearAndSetSemantics {}, fontSize = 13.sp,
+                            lineHeight = 17.sp, textAlign = TextAlign.Center)
+                    }
+                }
             }
         }
     }
@@ -1303,9 +1329,10 @@ private fun LanguageInfoDialog(
                 OutlinedTextField(variant, { variant = it.take(40) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
                     label = { Text(L.settings.language.variantLabel) }, placeholder = { Text(L.settings.language.variantHint) },
                     supportingText = { Text(L.settings.language.variantAbout) })
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(rtl, { rtl = it })) {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().toggleable(rtl, role = Role.Switch) { rtl = it }.heightIn(min = 48.dp)) {
                     Text(L.settings.language.rtl, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = rtl, onCheckedChange = { rtl = it }, modifier = Modifier.mergedIntoRow())
+                    Switch(checked = rtl, onCheckedChange = null)
                 }
                 if (languages != null) {
                     Text(L.settings.language.startFrom, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

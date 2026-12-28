@@ -6,6 +6,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.mergedIntoRow
+import ai.antigem.ui.settings.components.SettingsActions
+import ai.antigem.ui.settings.components.SettingsDetailRow
+import ai.antigem.ui.settings.components.settingsFocusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,8 +35,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,7 +58,7 @@ internal fun ChrootSection(
                     Spacer(Modifier.width(16.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(title, Modifier.semantics { heading() }, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                     if (subtitle != null) Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -76,21 +79,18 @@ internal fun ChrootRadioRow(
     onClick: () -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).selectable(selected, enabled, role = Role.RadioButton, onClick = onClick).heightIn(min = 48.dp)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).settingsFocusRing()
+            .selectable(selected, enabled, role = Role.RadioButton, onClick = onClick).heightIn(min = 48.dp)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.Top
     ) {
         RadioButton(selected = selected, onClick = null, enabled = enabled, modifier = Modifier.padding(12.dp),
             colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary))
         Column(Modifier.weight(1f).padding(top = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f, fill = false))
-                if (tag != null) {
-                    Spacer(Modifier.width(6.dp))
-                    ChrootTag(tag, tagColor)
-                }
+            SettingsActions {
+                Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (tag != null) ChrootTag(tag, tagColor)
             }
             if (description != null) Text(description, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -113,7 +113,7 @@ internal fun ChrootSwitchRow(
     onChange: (Boolean) -> Unit
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).settingsFocusRing()
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = 48.dp)
             .padding(vertical = 6.dp),
@@ -132,11 +132,7 @@ internal fun ChrootSwitchRow(
 
 @Composable
 internal fun ChrootKeyValue(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface, mono: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.Top) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
-        Text(value, fontSize = 12.sp, color = valueColor, fontWeight = FontWeight.Medium,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default, modifier = Modifier.weight(1f))
-    }
+    SettingsDetailRow(label, value, Modifier.padding(vertical = 3.dp), valueColor = valueColor, monospace = mono)
 }
 
 @Composable

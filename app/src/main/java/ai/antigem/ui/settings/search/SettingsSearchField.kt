@@ -78,7 +78,8 @@ internal fun SettingsSearchField(
                     decorationBox = { field ->
                         Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                             if (value.text.isEmpty()) Text(L.settings.search.searchSettings,
-                                Modifier.clearAndSetSemantics { }, color = colors.onSurfaceVariant, fontSize = 15.sp)
+                                Modifier.clearAndSetSemantics { }, color = colors.onSurfaceVariant, fontSize = 15.sp,
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             ai.antigem.ui.components.FieldViewport(field)
                         }
                     }

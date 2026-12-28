@@ -62,7 +62,7 @@ private val BADGE_IMAGE_EXTS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 // Use the same light/dark palette as the source preview. Status icons keep
 // their own warning, failure and cancellation colors.
 @Composable
-private fun toolIconTint(type: ToolType): Color {
+internal fun toolIconTint(type: ToolType): Color {
     val colors = MaterialTheme.colorScheme
     val accent = when (type) {
         ToolType.VIEW_FILE -> AppColors.syntaxFunction

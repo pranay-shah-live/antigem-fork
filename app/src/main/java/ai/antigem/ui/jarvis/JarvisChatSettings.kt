@@ -4,6 +4,8 @@ import ai.antigem.data.jarvis.JarvisPreferences as P
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.components.*
+import ai.antigem.ui.settings.chat.HistoryExcerpt
+import ai.antigem.ui.settings.chat.HistorySampleRow
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -20,15 +22,16 @@ import androidx.compose.ui.platform.LocalContext
 
 @Composable
 internal fun Personality() {
+    val persona by P.persona.state.collectAsState()
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_PERSONALITY, L.jarvis.settings.jarvisSpeaksAs, hint = L.jarvis.settings.theGrammaticalGenderJarvisUsesFor, keywords = "gender persona female male", jarvis = "jarvis_persona") {
-            SettingsChoice(L.jarvis.settings.jarvisSpeaksAs, P.persona.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.jarvisSpeaksAs, persona,
                 listOf("" to L.jarvis.settings.notSet, "female" to L.jarvis.settings.female, "male" to L.jarvis.settings.male, "neutral" to L.jarvis.settings.neutral), P.persona::set)
         }
         JarvisHint(L.jarvis.settings.theGrammaticalGenderJarvisUsesFor)
     }
-    SettingsPreview {
-        Text(when (P.persona.state.collectAsState().value) {
+    if (persona.isNotBlank()) SettingsPreview {
+        Text(when (persona) {
             "female" -> L.settings.assistants.femaleExample
             "male" -> L.settings.assistants.maleExample
             else -> L.settings.assistants.neutralExample
@@ -48,22 +51,33 @@ internal fun Personality() {
 
 @Composable
 internal fun Visibility() {
+    val visibility by P.jarvisInAll.state.collectAsState()
+    val enabled by P.enabled.state.collectAsState()
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_VISIBILITY, L.jarvis.settings.jarvisChatsInTheChatList, keywords = "show hide all chats") {
-            SettingsChoice(L.jarvis.settings.jarvisChatsInTheChatList, P.jarvisInAll.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.jarvisChatsInTheChatList, visibility,
                 listOf("none" to L.jarvis.settings.onlyUnderJarvis, "text" to L.jarvis.settings.myJarvisChatsInAllToo, "all" to L.jarvis.settings.allJarvisChatsInAllToo), P.jarvisInAll::set)
         }
+        if (!enabled) JarvisHint(L.settings.assistants.jarvisFilterOff)
     }
-    val visibility by P.jarvisInAll.state.collectAsState()
-    SettingsPreview {
-        Text(L.settings.assistants.jarvisTab, style = MaterialTheme.typography.labelLarge)
-        Text(L.settings.assistants.typedChat)
-        Text(L.settings.assistants.voiceChat)
-        HorizontalDivider()
-        Text(L.settings.assistants.allTab, style = MaterialTheme.typography.labelLarge)
-        Text(L.settings.assistants.workChat)
-        if (visibility in listOf("text", "all")) Text(L.settings.assistants.typedChat)
-        if (visibility == "all") Text(L.settings.assistants.voiceChat)
+    val sample = L.settings.assistants
+    val includeTyped = !enabled || visibility == "text" || visibility == "all"
+    val includeVoice = !enabled || visibility == "all"
+    val description = buildList {
+        if (enabled) add(listOf(sample.jarvisTab, sample.typedChat, sample.voiceChat).joinToString(", "))
+        add(listOfNotNull(sample.allTab, sample.workChat, sample.typedChat.takeIf { includeTyped },
+            sample.voiceChat.takeIf { includeVoice }).joinToString(", "))
+    }.joinToString(". ")
+    SettingsPreview(description) {
+        HistoryExcerpt(L.drawer.chatHistoryDrawer.allChats) {
+            HistorySampleRow(sample.workChat, minutes = 2)
+            if (includeTyped) HistorySampleRow(sample.typedChat, minutes = 5, jarvis = enabled)
+            if (includeVoice) HistorySampleRow(sample.voiceChat, minutes = 12, jarvis = enabled)
+        }
+        if (enabled) HistoryExcerpt(L.common.jarvis) {
+            HistorySampleRow(sample.typedChat, minutes = 5, jarvis = true)
+            HistorySampleRow(sample.voiceChat, minutes = 12, jarvis = true)
+        }
     }
 }
 

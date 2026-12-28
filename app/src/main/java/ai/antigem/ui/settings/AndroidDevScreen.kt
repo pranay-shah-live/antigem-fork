@@ -4,7 +4,6 @@ package ai.antigem.ui.settings
 
 import ai.antigem.data.clipboard.SafeClipboard
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,10 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,7 +31,6 @@ import ai.antigem.data.androiddev.AndroidDevManager.Component
 import ai.antigem.data.androiddev.AndroidDevManager.Framework
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.settings.components.*
-import ai.antigem.ui.components.mergedIntoRow
 import kotlinx.coroutines.delay
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.search.SearchableSetting
@@ -74,9 +69,8 @@ fun AndroidDevScreen(
     // Installs and first builds take minutes: keep the screen on while one runs (the manager also holds a wake lock)
     ai.antigem.ui.components.KeepScreenOn(LocalSettingsPresented.current && busy)
 
-    val scroll = rememberScrollState()
+    val scroll = rememberSetupScroll(state.runId, busy)
     var confirm by remember(state.source, state.runtimePath, state.containerName, busy) { mutableStateOf<String?>(null) }
-    if (LocalSettingsReady.current && busy) LaunchedEffect(state.runId) { scroll.scrollTo(0) }
     Column(
         Modifier.fillMaxSize().settingsScroll(scroll).padding(horizontal = 16.dp, vertical = SettingsGap),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)
@@ -102,10 +96,7 @@ fun AndroidDevScreen(
         )
         IntroCard(state)
 
-        if (!state.ready) {
-            SettingsStatus(SettingsState.Busy, L.common.checking)
-            return@Column
-        }
+        if (!state.ready) return@Column
         if (!state.bootstrapInstalled) {
             ai.antigem.ui.settings.search.missingSearchItem(true)
             DevInfoCard(L.settings.androidDev.installTheTerminalFirst, cardBg, cardBorder) {
@@ -262,12 +253,14 @@ fun AndroidDevScreen(
 private fun IntroCard(state: AndroidDevManager.State) {
     SettingsCardRow {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(L.settings.androidDev.buildAndroidAppsOnThisPhone, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(L.settings.androidDev.buildAndroidAppsOnThisPhone, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                }
                 when {
-                    !state.ready -> Unit
+                    !state.ready -> Pill(L.common.checking, MaterialTheme.colorScheme.onSurfaceVariant)
                     !state.statusKnown -> Pill(L.settings.adbConnect.notChecked, MaterialTheme.colorScheme.primary)
                     state.anyReady -> Pill(L.common.ready, QuotaGreen)
                     state.installed.isNotEmpty() -> Pill(L.common.partlySetUp, Amber)
@@ -371,9 +364,11 @@ private fun FrameworkRow(f: Framework, state: AndroidDevManager.State, checked: 
     val ready = state.ready(f)
     val missing = AndroidDevManager.componentsFor(f).filter { it !in state.installed }
     Box {
-        Row(Modifier.fillMaxWidth().clickable(enabled = !busy && !ready) { onCheck(!checked) }.semantics { if (!ready) { role = Role.Checkbox; toggleableState = ToggleableState(checked) } }.padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            if (ready) Icon(Icons.Outlined.CheckCircle, L.common.ready, tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
-            else Checkbox(checked = checked, enabled = !busy, onCheckedChange = onCheck, modifier = Modifier.mergedIntoRow())
+        val selection = if (ready) Modifier.semantics(mergeDescendants = true) {}
+            else Modifier.settingsToggle(checked, onCheck, Role.Checkbox, enabled = !busy)
+        Row(Modifier.fillMaxWidth().then(selection).padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+            if (ready) Icon(Icons.Outlined.CheckCircle, null, tint = QuotaGreen, modifier = Modifier.padding(12.dp).size(22.dp))
+            else Checkbox(checked = checked, enabled = !busy, onCheckedChange = null, modifier = Modifier.padding(12.dp))
             Column(Modifier.weight(1f).padding(top = 10.dp, end = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(f.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                 Text(

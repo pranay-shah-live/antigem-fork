@@ -341,9 +341,12 @@ internal fun TermuxUpdateAction(prefs: AuthPreferences, terminal: TerminalSettin
                 horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Outlined.SystemUpdateAlt, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(L.settings.terminal.updateLinux, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 21.sp,
-                    fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                if (state.running) Text(L.common.updating, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(L.settings.terminal.updateLinux, fontSize = 16.sp, lineHeight = 21.sp,
+                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                    if (state.running) Text(L.common.updating, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

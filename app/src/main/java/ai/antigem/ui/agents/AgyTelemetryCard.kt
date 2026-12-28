@@ -5,8 +5,9 @@ import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.settingsToggle
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.layout.Arrangement
@@ -73,10 +74,10 @@ fun AgyTelemetryCard() {
                     SettingsSection.AGY_PRIVACY, L.agents.agyTelemetryCard.disableAgyTelemetryUploads,
                     hint = L.agents.agyTelemetryCard.blocksClearcutUploads,
                     keywords = "privacy metered data bandwidth clearcut proxy"
-                ).fillMaxWidth().toggleRowSemantics(enabled && managed, ::onToggle, enabled = canChange)
+                ).fillMaxWidth().settingsToggle(enabled && managed, ::onToggle, enabled = canChange)
             ) {
                 Text(L.agents.agyTelemetryCard.disableAgyTelemetryUploads, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                Switch(checked = enabled && managed, onCheckedChange = ::onToggle, enabled = canChange, modifier = Modifier.mergedIntoRow())
+                Switch(checked = enabled && managed, onCheckedChange = null, enabled = canChange)
             }
             Text(L.agents.agyTelemetryCard.blocksClearcutUploads, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!managed) {
@@ -92,7 +93,7 @@ fun AgyTelemetryCard() {
             onDismissRequest = { confirming = false },
             title = { Text(L.agents.agyTelemetryCard.confirmTitle) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(L.agents.agyTelemetryCard.confirmWarning)
                     Text(TELEMETRY_CONFIRMATION, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
                     OutlinedTextField(

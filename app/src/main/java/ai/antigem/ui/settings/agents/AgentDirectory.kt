@@ -140,13 +140,14 @@ internal fun AgentDirectory(
     SettingsList {
         item("identity") {
             SettingsCardRow(color = fill) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     AgentLogo(agent, Modifier.size(24.dp))
                     Column(Modifier.weight(1f)) {
                         Text(L.settings.shell.agentPage(section.title, place), style = MaterialTheme.typography.titleMedium)
-                        Text(status?.label ?: localState?.label ?: L.common.loading,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        (status?.label ?: localState?.label)?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         val detail = if (status?.isSignedOut == true && agent in listOf(AgentKind.CODEX, AgentKind.CLAUDE))
                             L.settings.agents.signInOrApi else status?.detail
                         detail?.takeIf { it.isNotBlank() }?.let {

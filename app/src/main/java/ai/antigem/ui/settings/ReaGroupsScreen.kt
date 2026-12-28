@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -209,7 +211,7 @@ private fun GroupCard(
     val unknown = if (state.tools.isNotEmpty()) g.tools.count { it !in state.toolsByName } else 0
     Card(
         shape = RoundedCornerShape(SettingsCorner), colors = CardDefaults.cardColors(containerColor = settingsCardColor()),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
+        modifier = Modifier.fillMaxWidth().settingsFocusRing().clickable(role = Role.Button, onClick = onOpen)
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -224,7 +226,9 @@ private fun GroupCard(
                 if (unknown > 0) Text(L.settings.reaGroups.unknownToolsThisReaVersionDoesnt(unknown), fontSize = 11.5.sp, color = Amber)
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, L.common.more) }
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, L.settings.shell.address(L.common.more, g.name))
+                }
                 AppDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(L.settings.reaGroups.editTools) }, onClick = { menu = false; onOpen() })
                     DropdownMenuItem(text = { Text(L.settings.reaGroups.renameDescribe) }, onClick = { menu = false; onDialog(GroupDialog.Edit(g)) })
@@ -307,7 +311,7 @@ private fun GroupEditor(
                     if (group.description.isNotBlank()) Hint(group.description)
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
-                        placeholder = { Text(L.settings.reaGroups.searchTools) },
+                        label = { Text(L.settings.reaGroups.searchTools) },
                         leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -382,7 +386,7 @@ private fun GroupInfoDialog(title: String, name0: String, description0: String, 
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it.take(60) }, singleLine = true, label = { Text(L.common.name) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = description, onValueChange = { description = it.take(300) }, label = { Text(L.settings.reaGroups.whatItIsForOptional) }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
@@ -397,7 +401,7 @@ private fun ConfirmDialog(title: String, text: String, action: String, onDismiss
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { Text(text) },
+        text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(action, color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(L.common.cancel) } }
     )

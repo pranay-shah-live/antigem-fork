@@ -12,20 +12,27 @@ import ai.antigem.ui.settings.search.searchDependency
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 internal fun ReadAloudSettings() {
     val context = LocalContext.current
+    val profiles = remember(context) { VoiceProfiles.chat(context) }
     LaunchedEffect(context) { ChatReadAloud.ensurePrefs(context) }
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = SettingsGap),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)) {
-        VoiceSettings(VoiceProfiles.chat(context), chat = true)
+        VoiceSettings(profiles, chat = true)
     }
 }
 
@@ -46,7 +53,8 @@ internal fun VoiceInset(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun VoiceHint(message: String, error: Boolean = false) {
-    Text(message, style = MaterialTheme.typography.bodySmall, color = if (error)
+    val feedback = if (error) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+    Text(message, feedback, style = MaterialTheme.typography.bodySmall, color = if (error)
         MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -56,7 +64,11 @@ internal fun VoiceSettings(store: VoiceProfiles, chat: Boolean) {
     val p by store.current.collectAsState()
     val provider = p.provider
     val custom = provider == VoiceProvider.CUSTOM
-    val speed = if (chat) ChatReadAloud.state.collectAsState().value.speed else Jarvis.ttsRate.state.collectAsState().value
+    // Playing a real reply should not redraw this form each time its text changes.
+    val speed = if (chat) {
+        val speeds = remember { ChatReadAloud.state.map { it.speed }.distinctUntilChanged() }
+        speeds.collectAsState(initial = ChatReadAloud.state.value.speed).value
+    } else Jarvis.ttsRate.state.collectAsState().value
     val pitch = if (chat) p.pitch else Jarvis.ttsPitch.state.collectAsState().value
     fun edit(change: (VoiceProfile) -> VoiceProfile) = store.edit(provider, change)
     searchDependency(provider == VoiceProvider.DEVICE, "common.voice", L.common.voice) { it == "speech.browse" }
@@ -79,8 +91,10 @@ internal fun VoiceSettings(store: VoiceProfiles, chat: Boolean) {
     SettingsCardRow {
         val choice: @Composable () -> Unit = {
             SettingsChoice(L.settings.targets.voiceEngine, provider, VoiceProvider.entries.map { it to it.title }) {
-                if (chat && provider != it) ChatReadAloud.stop()
-                store.select(it)
+                if (provider != it) {
+                    if (chat) ChatReadAloud.stop()
+                    store.select(it)
+                }
             }
         }
         if (chat) SearchableSetting(SettingsSection.READ_ALOUD, L.settings.targets.voiceEngine,
@@ -215,7 +229,11 @@ private fun VoiceModel(store: VoiceProfiles, p: VoiceProfile, chat: Boolean) {
     if (custom && LocalSettingsPresented.current) {
         var value by remember { mutableStateOf(p.modelId) }
         AlertDialog(onDismissRequest = { custom = false }, title = { Text(L.speech.otherModel) },
-            text = { SettingsField(L.speech.model, value, Modifier.fillMaxWidth()) { value = it } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SettingsField(L.speech.model, value, Modifier.fillMaxWidth()) { value = it }
+                }
+            },
             confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = {
                 store.edit(p.provider) { it.copy(model = value.trim()) }
                 custom = false

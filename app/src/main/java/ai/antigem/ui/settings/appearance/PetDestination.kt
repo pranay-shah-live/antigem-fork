@@ -6,7 +6,6 @@ import ai.antigem.ui.components.PetSession
 import ai.antigem.ui.components.pet.PetKind
 import ai.antigem.ui.components.pet.PetSettings
 import ai.antigem.ui.components.pet.pack.PetPacks
-import ai.antigem.ui.components.pet.pack.PetStore
 import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.components.*
@@ -14,8 +13,6 @@ import ai.antigem.ui.settings.navigation.SettingsRoute
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchDependency
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,11 +43,20 @@ internal class PetPreferences(
         scope.launch { prefs.updatePetSettingsJson { old -> change(PetSettings.fromJson(old)).toJson() } }
     }
 
+    private suspend fun setVisible(value: Boolean) {
+        prefs.setGemmyEnabled(value)
+        prefs.setHasSeenGemmyIntro(true)
+        if (value) PetSession.hidden.value = false
+    }
+
     fun show(value: Boolean) {
+        scope.launch { setVisible(value) }
+    }
+
+    fun useFromStore(id: String) {
         scope.launch {
-            prefs.setGemmyEnabled(value)
-            prefs.setHasSeenGemmyIntro(true)
-            if (value) PetSession.hidden.value = false
+            prefs.updatePetSettingsJson { old -> PetSettings.fromJson(old).withPack(id).toJson() }
+            setVisible(true)
         }
     }
 }
@@ -61,20 +67,23 @@ internal fun PetDestination(
     route: SettingsRoute, open: (SettingsSection) -> Unit, edit: (String) -> Unit,
     done: () -> Unit, back: () -> Unit, gone: () -> Unit
 ) {
+    if (route.section == PET_ADD) {
+        AddPetPage(prefs::update, done) { open(PET_STORE) }
+        return
+    }
     if (route.section == PET_STORE) {
-        PetStoreScreen(edit)
+        PetStoreScreen(prefs, edit)
         return
     }
     val values = prefs.values.collectAsState().value
     if (values == null) {
-        SettingsList { item { SettingsStatus(SettingsState.Busy, L.common.loading) } }
+        SettingsList { item { SettingsCardRow { SettingsStatus(SettingsState.Busy, L.common.loading) } } }
         return
     }
     val (enabled, s) = values
     when (route.section) {
         PETS -> PetsPage(prefs, enabled, s, open, edit)
         MY_PETS -> PetCollection(s, prefs::update, edit, open)
-        PET_ADD -> AddPetPage(prefs::update, done) { open(PET_STORE) }
         PET_BEHAVIOR -> PetBehavior(s, prefs::update)
         PET_OUTSIDE -> PetOutside(s, enabled, prefs::update)
         PET_POWER -> PetPowerPage(s, prefs::update)
@@ -108,7 +117,7 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                     if (!missing) {
                         SettingsPetSample(s.kind, s.look(), zoom = .95f, modifier = Modifier.alpha(if (enabled) 1f else .45f),
                             packId = s.packId.takeIf { s.usesPack }, packLook = s.packLook(), workAnim = s.workAnim,
-                            interactive = false, haptics = false, live = LocalSettingsReady.current && enabled)
+                            live = enabled)
                     }
                     Column(Modifier.weight(1f)) {
                         Text(if (missing) L.pets.packs.missing else s.displayName(), style = MaterialTheme.typography.titleLarge)
@@ -123,8 +132,8 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                     SettingsSwitch(L.pets.settings.showPet, enabled, prefs::show)
                 }
                 if (hidden && enabled) SearchableSetting(SettingsSection.PETS, L.pets.settings.showNow) {
-                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(L.pets.settings.hiddenNow, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    SettingsActions(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceBetween) {
+                        Text(L.pets.settings.hiddenNow, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodySmall)
                         TextButton(onClick = { PetSession.hidden.value = false }) { Text(L.pets.settings.showNow) }
                     }
                 }

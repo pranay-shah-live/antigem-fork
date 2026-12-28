@@ -134,7 +134,7 @@ internal fun DiagnosticsSubScreen(
     }
     if (crash && LocalSettingsPresented.current) AlertDialog(
         onDismissRequest = { crash = false },
-        title = { Text(t.crashThisApp) }, text = { Text(t.crashThisAppWarning) },
+        title = { Text(t.crashThisApp) }, text = { SettingsDialogText(t.crashThisAppWarning) },
         confirmButton = {
             TextButton(onClick = { throw RuntimeException("Test crash from Settings > Diagnostics & Performance > Crash this app") }) {
                 Text(t.crashNow, color = MaterialTheme.colorScheme.error)

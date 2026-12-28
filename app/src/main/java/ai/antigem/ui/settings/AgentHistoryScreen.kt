@@ -1,7 +1,8 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.components.SettingsDialogText
 import ai.antigem.ui.settings.components.SettingsActions
-import ai.antigem.ui.settings.components.settingsScroll
+import ai.antigem.ui.settings.search.SearchList
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -50,7 +51,10 @@ private const val HISTORY_EDIT_LIMIT = 300_000
  * (the user's messages and the replies, no tool output), grouped by project. Open one to read or edit it, or remove it.
  */
 @Composable
-fun AgentHistoryScreen() {
+fun AgentHistoryScreen() = SettingsRecords { endpoint -> SavedChats(endpoint) }
+
+@Composable
+private fun SavedChats(endpoint: ai.antigem.data.files.storage.StorageEndpoint) {
     val saveHistory by AgentMemory.saveHistory.collectAsState()
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -69,13 +73,16 @@ fun AgentHistoryScreen() {
     var clearing by remember { mutableStateOf(false) }
     var clearError by remember { mutableStateOf<String?>(null) }
 
-    if (LocalSettingsReady.current) LaunchedEffect(changes, reload) {
+    var listed by remember(endpoint, changes, reload) { mutableStateOf(false) }
+    if (LocalSettingsReady.current) LaunchedEffect(endpoint, changes, reload) {
+        if (listed) return@LaunchedEffect
         loading = true
-        val r = MemoryBridgeClient.historyList()
+        val r = endpoint.forCurrentHost { MemoryBridgeClient.historyList() }
         ensureActive()
         r.onSuccess { chats = it; loadError = null }
             .onFailure { loadError = it.message ?: L.settings.agentHistory.couldNotReachTheBridge }
         loading = false
+        listed = true
     }
 
     val q = filter.trim()
@@ -95,71 +102,67 @@ fun AgentHistoryScreen() {
             .sortedByDescending { it.first().updated }
     }
 
-    Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(16.dp)) {
-        ai.antigem.ui.settings.agents.AgentCard {
-            Text(
-                L.settings.agentHistory.chatsSavedForTheAgentsTo,
-                fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
-            )
+    // Keep only visible records composed. Search can still jump straight to the final action.
+    SearchList(complete = !loading, keyFor = { it.row }) {
+        item("settings.agentHistory.filterByTitleProjectOrAgent", "filter") {
+            ai.antigem.ui.settings.agents.AgentCard {
+                Text(
+                    L.settings.agentHistory.chatsSavedForTheAgentsTo,
+                    fontSize = 12.5.sp, lineHeight = 17.sp, color = muted
+                )
 
-            if (!saveHistory) {
-                Spacer(Modifier.height(12.dp))
-                Surface(shape = RoundedCornerShape(16.dp), color = ai.antigem.ui.settings.components.settingsCardColor(), modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        L.settings.agentHistory.chatHistoryIsOffNewMessages,
-                        fontSize = 12.5.sp, lineHeight = 17.sp,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                if (!saveHistory) Text(L.settings.agentHistory.chatHistoryIsOffNewMessages,
+                    fontSize = 12.5.sp, lineHeight = 17.sp)
+                OutlinedTextField(
+                    value = filter, onValueChange = { filter = it }, singleLine = true,
+                    label = { Text(L.settings.agentHistory.filterByTitleProjectOrAgent) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = if (filter.isNotEmpty()) ({ IconButton(onClick = { filter = "" }) { Icon(Icons.Outlined.Close, L.common.clear) } }) else null,
+                    modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.AGENT_HISTORY, L.settings.agentHistory.filterByTitleProjectOrAgent)
+                )
+
+                Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val count = when {
+                        chats.isEmpty() -> ""
+                        q.isEmpty() -> L.settings.agentHistory.savedChats(chats.size)
+                        else -> L.settings.agentHistory.shownOfSavedChats(chats.size, shown.size)
+                    }
+                    Text(count, fontSize = 12.sp, color = muted, modifier = Modifier.weight(1f))
+                    if (loading) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
                 }
-            }
 
-            Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
-                value = filter, onValueChange = { filter = it }, singleLine = true,
-                placeholder = { Text(L.settings.agentHistory.filterByTitleProjectOrAgent) },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = if (filter.isNotEmpty()) ({ IconButton(onClick = { filter = "" }) { Icon(Icons.Outlined.Close, L.common.clear) } }) else null,
-                modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.AGENT_HISTORY, L.settings.agentHistory.filterByTitleProjectOrAgent)
-            )
-
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val count = when {
-                    chats.isEmpty() -> ""
-                    q.isEmpty() -> L.settings.agentHistory.savedChats(chats.size)
-                    else -> L.settings.agentHistory.shownOfSavedChats(chats.size, shown.size)
+                loadError?.let { err ->
+                    HistoryErrorText(err)
+                    TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(L.common.tryAgain) }
                 }
-                Text(count, fontSize = 12.sp, color = muted, modifier = Modifier.weight(1f))
-                if (loading) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
-            }
+                if (chats.isEmpty() && !loading && loadError == null) {
+                    Text(L.settings.agentHistory.noSavedChatsYet, fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+                }
+                if (chats.isNotEmpty() && shown.isEmpty()) {
+                    Text(L.settings.agentHistory.noSavedChatMatchesQ(q), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
+                }
 
-            loadError?.let { err ->
-                HistoryErrorText(err)
-                TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(L.common.tryAgain) }
             }
-            if (chats.isEmpty() && !loading && loadError == null) {
-                Text(L.settings.agentHistory.noSavedChatsYet, fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
-            }
-            if (chats.isNotEmpty() && shown.isEmpty()) {
-                Text(L.settings.agentHistory.noSavedChatMatchesQ(q), fontSize = 12.5.sp, color = muted, modifier = Modifier.padding(vertical = 8.dp))
-            }
-
         }
-        if (saved) Text(L.settings.agents.savedChat, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (saved) item("saved", "notice") {
+            Text(L.settings.agents.savedChat, Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        }
         groups.forEach { group ->
             val first = group.first()
             val project = first.project.trim()
-            HistoryGroupHeader(
-                title = if (project.isBlank()) L.settings.agentHistory.noProjectFolder else first.projectName.ifBlank { project },
-                subtitle = project.ifBlank { null }
-            )
-            group.forEach { c ->
-                HistoryRow(c, onClick = { saved = false; open = c })
+            item("project:$project", "heading") {
+                HistoryGroupHeader(
+                    title = if (project.isBlank()) L.settings.agentHistory.noProjectFolder else first.projectName.ifBlank { project },
+                    subtitle = project.ifBlank { null }
+                )
+            }
+            items(group, key = { "history:${it.agent}:${it.chatId}:${it.path}" }, contentType = { "chat" }) { chat ->
+                HistoryRow(chat, onClick = { saved = false; open = chat })
                 Spacer(Modifier.height(8.dp))
             }
         }
-
-        if (chats.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
+        if (chats.isNotEmpty()) item("settings.agentHistory.removeAllSavedChats", "action") {
+            Spacer(Modifier.height(4.dp))
             ai.antigem.ui.settings.agents.AgentCard {
                 OutlinedButton(
                     modifier = Modifier.searchableSetting(
@@ -170,13 +173,12 @@ fun AgentHistoryScreen() {
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text(if (clearing) L.common.removing else L.settings.agentHistory.removeAllSavedChats) }
             }
+            clearError?.let { HistoryErrorText(it) }
         }
-        clearError?.let { HistoryErrorText(it) }
-        Spacer(Modifier.height(24.dp))
     }
 
     open?.let { c ->
-        HistoryViewer(chat = c, onSaved = { saved = true }, onClose = { open = null })
+        HistoryViewer(endpoint, chat = c, onSaved = { saved = true }, onClose = { open = null })
     }
 
     if (confirmClear) {
@@ -184,14 +186,14 @@ fun AgentHistoryScreen() {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(if (n == 1) L.settings.agentHistory.remove1SavedChat else L.settings.agentHistory.removeAllNSavedChats(n)) },
-            text = { Text(L.settings.agentHistory.theyAreNotSavedAgainNew) },
+            text = { SettingsDialogText(L.settings.agentHistory.theyAreNotSavedAgainNew) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false
                     clearing = true
                     clearError = null
                     scope.launch {
-                        MemoryBridgeClient.historyClear()
+                        endpoint.forCurrentHost { MemoryBridgeClient.historyClear() }
                             .onSuccess { AgentMemory.changed() }
                             .onFailure { clearError = it.message ?: L.settings.agentHistory.couldNotRemoveTheSavedChats }
                         clearing = false
@@ -269,7 +271,10 @@ private fun HistoryEditedChip() {
 
 /** Reads a saved chat and lets the user edit it (or only read it when it is very long) or remove it. */
 @Composable
-private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onSaved: () -> Unit, onClose: () -> Unit) {
+private fun HistoryViewer(
+    endpoint: ai.antigem.data.files.storage.StorageEndpoint, chat: MemoryBridgeClient.HistoryChat,
+    onSaved: () -> Unit, onClose: () -> Unit
+) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var info by remember { mutableStateOf(chat) }
     var loading by remember { mutableStateOf(true) }
@@ -286,7 +291,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onSaved: () -> U
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(chat.chatId, retry) {
         loading = true
-        val r = MemoryBridgeClient.historyGet(chat.chatId)
+        val r = endpoint.forCurrentHost { MemoryBridgeClient.historyGet(chat.chatId) }
         ensureActive()
         r.onSuccess { (c, t) ->
             // The bridge sends a bare chat (only the id) when it has no details: keep the list's.
@@ -366,7 +371,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onSaved: () -> U
                     saving = true
                     error = null
                     scope.launch {
-                        MemoryBridgeClient.historySave(chat.chatId, text).onSuccess {
+                        endpoint.forCurrentHost { MemoryBridgeClient.historySave(chat.chatId, text) }.onSuccess {
                             onSaved()
                             AgentMemory.changed()
                             onClose()
@@ -392,14 +397,14 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, onSaved: () -> U
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text(L.settings.agentHistory.removeThisSavedChat) },
-            text = { Text(L.settings.agentHistory.theAgentsCanNoLongerLook) },
+            text = { SettingsDialogText(L.settings.agentHistory.theAgentsCanNoLongerLook) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = false
                     removing = true
                     error = null
                     scope.launch {
-                        MemoryBridgeClient.deleteHistory(chat.chatId).onSuccess {
+                        endpoint.forCurrentHost { MemoryBridgeClient.deleteHistory(chat.chatId) }.onSuccess {
                             AgentMemory.changed()
                             onClose()
                         }.onFailure {

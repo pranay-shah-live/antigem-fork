@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.components.SettingsDialogText
 import ai.antigem.ui.settings.components.SettingsDisclosure
 import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.components.settingsScroll
@@ -29,10 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,8 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.settingsToggle
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.ui.semantics.contentDescription
@@ -58,7 +55,6 @@ fun GlobalContextScreen() {
     var showBuiltIn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<GlobalContext.Entry?>(null) }
     val place = GlobalContext.runPlace
-    val builtIn = remember(place) { GlobalContext.builtInText() }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(16.dp)) {
@@ -92,7 +88,7 @@ fun GlobalContextScreen() {
             Column(Modifier.padding(16.dp)) {
                 Row(Modifier.searchableSetting(
                     SettingsSection.GLOBAL_CONTEXT, L.settings.globalContext.builtInContext, hint = L.settings.globalContext.byAntigemReadOnlyFirstMessage, keywords = "system prompt environment"
-                ).toggleRowSemantics(builtInOn, { GlobalContext.setBuiltInEnabled(it) }), verticalAlignment = Alignment.CenterVertically) {
+                ).settingsToggle(builtInOn, { GlobalContext.setBuiltInEnabled(it) }), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L.settings.globalContext.builtInContext, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,7 +97,7 @@ fun GlobalContextScreen() {
                             Text(L.settings.globalContext.byAntigemReadOnlyFirstMessage, fontSize = 12.sp, color = muted)
                         }
                     }
-                    Switch(checked = builtInOn, onCheckedChange = { GlobalContext.setBuiltInEnabled(it) }, modifier = Modifier.mergedIntoRow())
+                    Switch(checked = builtInOn, onCheckedChange = null)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -120,6 +116,7 @@ fun GlobalContextScreen() {
                     Text(if (showBuiltIn) L.settings.globalContext.hideTheText else L.settings.globalContext.showExactlyWhatIsSent)
                 }
                 if (showBuiltIn) {
+                    val builtIn = remember(place) { GlobalContext.builtInText() }
                     SelectionContainer {
                         Text(
                             builtIn,
@@ -282,7 +279,7 @@ private fun EntryEditor(
                 WhenOption(L.settings.globalContext.everyMessage, L.settings.globalContext.forRulesTheAgentMustNever, everyMessage) { everyMessage = true }
                 Spacer(Modifier.height(10.dp))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { forJarvis = !forJarvis }.semantics { role = Role.Switch; toggleableState = ToggleableState(forJarvis) }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).settingsToggle(forJarvis, { forJarvis = it }).padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -293,7 +290,7 @@ private fun EntryEditor(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Switch(checked = forJarvis, onCheckedChange = { forJarvis = it }, modifier = Modifier.mergedIntoRow())
+                    Switch(checked = forJarvis, onCheckedChange = null)
                 }
             }
         },
@@ -315,7 +312,7 @@ private fun EntryEditor(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text(L.settings.language.deleteTitle(entry.title.ifBlank { L.common.untitled })) },
-            text = { Text(L.settings.globalContext.newMessagesWillNoLongerCarry) },
+            text = { SettingsDialogText(L.settings.globalContext.newMessagesWillNoLongerCarry) },
             confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text(L.common.delete, color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(L.common.cancel) } }
         )
@@ -332,7 +329,7 @@ private fun WhenOption(title: String, subtitle: String, selected: Boolean, onSel
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = selected, onClick = onSelect, modifier = Modifier.mergedIntoRow())
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.size(48.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp)
             Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

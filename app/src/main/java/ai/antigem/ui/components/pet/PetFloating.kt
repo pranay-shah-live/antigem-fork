@@ -735,7 +735,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         menuWin?.let { w -> if (placeMenu(ses, w.params)) update(w) }
                     }
                 }
-                .padding(8.dp) // room for the shadow
+                .padding(8.dp) // keep the menu inset from the screen edge
         ) {
             PetGlancePanel(
                 onTouch = { s.keepMenuOpen(GLANCE_S) },

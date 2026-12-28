@@ -13,13 +13,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,6 +44,7 @@ internal fun PetBehavior(s: PetSettings, update: PetUpdate) {
     }) }
     var size by remember(s.size) { mutableFloatStateOf(s.size) }
     var opacity by remember(s.opacity) { mutableFloatStateOf(s.opacity) }
+    val activityLabels = listOf(L.common.off, L.pets.settings.activityRare, L.pets.settings.activityNormal, L.pets.settings.activityOften)
     SettingsForm {
         part("area", "selector") {
             SettingsCardRow {
@@ -45,18 +52,34 @@ internal fun PetBehavior(s: PetSettings, update: PetUpdate) {
             }
         }
         part("stage", "preview") {
-            SettingsPreview {
-                Box(Modifier.fillMaxWidth().height(148.dp), contentAlignment = Alignment.Center) {
-                    SettingsPetSample(s.kind, s.look(), Modifier.alpha(opacity), zoom = size,
+            val state = when (tab) {
+                1 -> "${L.pets.settings.activity} · ${activityLabels[s.activity]} · ${L.pets.settings.sleepAfter} · ${secondsLabel(s.sleepAfterS)}"
+                2 -> "${L.pets.settings.speech} · ${if (s.speech) L.common.on else L.common.off} · " +
+                    "${L.pets.settings.effects} · ${if (s.effects) L.common.on else L.common.off}"
+                else -> "${L.pets.settings.size} · ${L.pets.settings.multiplier("%.1f".format(size))} · ${L.pets.settings.opacity} · ${percent(opacity)}"
+            }
+            SettingsPreview("${s.displayName()} · $state") {
+                // Reserve the largest canvas only when adjusting size. Other tabs use the chosen size.
+                val maxZoom = if (tab == 0) PetSettings.SIZES.endInclusive else size
+                val height = 96.dp * maxZoom
+                Box(Modifier.fillMaxWidth().height(height + if (tab == 2) 20.dp else 0.dp)
+                    .clipToBounds().alpha(opacity), contentAlignment = Alignment.Center) {
+                    SettingsPetSample(s.kind, s.look(), zoom = size, stageMaxZoom = maxZoom,
                         packId = s.packId.takeIf { s.usesPack }, packLook = s.packLook(), workAnim = s.workAnim,
-                        interactive = false, haptics = false, settings = s, live = tab != 1 || s.activity != 0,
-                        attempt = when (tab) { 1 -> if (s.agentReact) 1 else 2; 2 -> if (s.speech) 3 else 4; else -> 0 }) { controller ->
-                        if (tab == 2 && s.speech) controller.sayName()
-                        if (tab == 1 && s.agentReact) controller.toggleThinking()
+                        settings = s, live = tab != 1 || s.activity != 0 || s.agentReact,
+                        attempt = when (tab) {
+                            1 -> s.agentReact
+                            2 -> Triple(s.speech, s.effects, s.bubbleTime)
+                            else -> Unit
+                        }) { controller ->
+                        when {
+                            tab == 1 && s.agentReact -> controller.toggleThinking()
+                            tab == 2 && s.speech -> controller.sayName()
+                            tab == 2 && s.effects -> controller.tap()
+                            else -> Unit
+                        }
                     }
                 }
-                if (tab == 1) Text(listOf(L.common.off, L.pets.settings.activityRare,
-                    L.pets.settings.activityNormal, L.pets.settings.activityOften)[s.activity] + " · " + secondsLabel(s.sleepAfterS))
             }
         }
         if (tab == 0) part("visibility", "sliders", "pets.settings.size", "pets.settings.opacity", "pets.settings.hideKeyboard") {
@@ -64,12 +87,14 @@ internal fun PetBehavior(s: PetSettings, update: PetUpdate) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     SearchableSetting(SettingsSection.PET_BEHAVIOR, L.pets.settings.size, keywords = "pet bigger smaller scale") {
                         SettingsSlider(L.pets.settings.size, size, PetSettings.SIZES, 9, { L.pets.settings.multiplier("%.1f".format(it)) },
-                            { size = (it * 10).roundToInt() / 10f }, onFinished = { update { it.copy(size = size) } })
+                            { size = (it * 10).roundToInt() / 10f }, onFinished = { update { it.copy(size = size) } },
+                            adjustment = .1f, numericButtons = true)
                     }
                     SettingsRule(0.dp)
                     SearchableSetting(SettingsSection.PET_BEHAVIOR, L.pets.settings.opacity, keywords = "pet transparent fade") {
                         SettingsSlider(L.pets.settings.opacity, opacity, PetSettings.OPACITIES, 12, ::percent,
-                            { opacity = it }, onFinished = { update { it.copy(opacity = opacity) } })
+                            { opacity = (it * 20).roundToInt() / 20f }, onFinished = { update { it.copy(opacity = opacity) } },
+                            adjustment = .05f, numericButtons = true)
                     }
                 }
                 SettingsRule()
@@ -83,8 +108,7 @@ internal fun PetBehavior(s: PetSettings, update: PetUpdate) {
         if (tab == 1) part("activity", "choices", "pets.settings.activity", "pets.settings.wander", "pets.settings.sleepAfter", "pets.settings.agentReact") {
             SettingsCardRow {
                 SearchableSetting(SettingsSection.PET_BEHAVIOR, L.pets.settings.activity, keywords = "pet activity idle animations") {
-                    val labels = listOf(L.common.off, L.pets.settings.activityRare, L.pets.settings.activityNormal, L.pets.settings.activityOften)
-                    SettingsChoice(L.pets.settings.activity, s.activity, labels.mapIndexed { i, label -> i to label }) { v ->
+                    SettingsChoice(L.pets.settings.activity, s.activity, activityLabels.mapIndexed { i, label -> i to label }) { v ->
                         update { it.copy(activity = v) }
                     }
                 }
@@ -133,7 +157,7 @@ internal fun PetBehavior(s: PetSettings, update: PetUpdate) {
     }
     if (reset && LocalSettingsPresented.current) AlertDialog(
         onDismissRequest = { reset = false }, title = { Text(L.pets.settings.restoreDefaults) },
-        text = { Text(L.pets.settings.resetScope) },
+        text = { Text(L.pets.settings.resetScope, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { Button(onClick = {
             update { PetSettings(kind = it.kind, looks = it.looks, packId = it.packId, packLooks = it.packLooks) }
             reset = false
@@ -148,7 +172,7 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
     var allowed by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
     var failed by rememberSaveable { mutableStateOf(false) }
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
+    if (LocalSettingsReady.current) DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) allowed = android.provider.Settings.canDrawOverlays(context)
         }
@@ -160,30 +184,15 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
     }
     searchDependency(!s.outside || allowed, "pets.settings.showOutside", L.pets.settings.showOutside) { it == "common.allow" }
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        SettingsPreview {
-            Box(Modifier.fillMaxWidth().height(96.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(L.settings.alpha.outside, style = MaterialTheme.typography.labelMedium)
-                    repeat(2) { Spacer(Modifier.padding(top = 8.dp).fillMaxWidth(.58f).height(6.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))) }
-                }
-                if (s.outside && enabled && allowed) SettingsPetSample(s.kind, s.look(), Modifier.align(Alignment.BottomEnd),
-                    zoom = .85f, packId = s.packId.takeIf { s.usesPack }, packLook = s.packLook(),
-                    workAnim = s.workAnim, interactive = false, haptics = false, live = false)
-            }
-            Text(when {
-                !enabled -> L.pets.settings.disabled
-                !s.outside -> L.pets.settings.overlayOff
-                !allowed -> L.pets.settings.needsOverlay
-                s.outsideWhen == PetSettings.OUTSIDE_WORKING -> L.pets.settings.whileAgentWorksSub
-                else -> L.pets.settings.alwaysOutsideSub
-            }, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(SettingsGap))
         SettingsCardRow {
             SearchableSetting(SettingsSection.PET_OUTSIDE, L.pets.settings.showOutside, hint = L.pets.settings.showOutsideSub, keywords = "pet overlay home screen") {
                 SettingsSwitch(L.pets.settings.showOutside, s.outside, { v -> update { it.copy(outside = v) } },
-                    hint = L.pets.settings.showOutsideSub)
+                    hint = when {
+                        !enabled -> L.pets.settings.disabled
+                        !s.outside -> L.pets.settings.showOutsideSub
+                        !allowed -> L.pets.settings.needsOverlay
+                        else -> null
+                    })
             }
             if (s.outside && !allowed) {
                 Text(L.pets.settings.overlayHint, Modifier.padding(horizontal = 16.dp))
@@ -196,6 +205,25 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
                     }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(L.common.allow) }
                 }
                 if (failed) Text(L.pets.settings.overlayError, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (s.outside && enabled && allowed) {
+            Spacer(Modifier.height(SettingsGap))
+            val status = if (s.outsideWhen == PetSettings.OUTSIDE_WORKING) L.pets.settings.whileAgentWorksSub
+                else L.pets.settings.alwaysOutsideSub
+            SettingsPreview("${s.displayName()} · $status") {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(L.settings.alpha.outside, style = MaterialTheme.typography.labelMedium)
+                        repeat(2) { Spacer(Modifier.padding(top = 8.dp).fillMaxWidth(if (it == 0) .86f else .58f).height(6.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))) }
+                    }
+                    SettingsPetSample(s.kind, s.look(), Modifier.alpha(s.opacity),
+                        zoom = .85f * s.size, packId = s.packId.takeIf { s.usesPack }, packLook = s.packLook(),
+                        workAnim = s.workAnim, live = false)
+                }
+                Text(status, style = MaterialTheme.typography.bodyMedium)
             }
         }
         if (s.outside) {
@@ -230,11 +258,29 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
 internal fun PetPowerPage(s: PetSettings, update: PetUpdate) {
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)) {
-        SettingsPreview {
-            val move = if (s.moveFps == 0) L.pets.settings.screenRate else L.pets.settings.fps(s.moveFps)
-            Text(L.settings.alpha.powerIdle + " · " + L.pets.settings.fps(s.idleFps) +
-                " → " + L.settings.alpha.powerMove + " · " + move +
-                " → " + L.settings.alpha.powerStop + " · " + secondsLabel(s.restAfterS))
+        val stages = listOf(
+            L.settings.alpha.powerIdle to L.pets.settings.fps(s.idleFps),
+            L.settings.alpha.powerMove to if (s.moveFps == 0) L.pets.settings.screenRate else L.pets.settings.fps(s.moveFps),
+            L.settings.alpha.powerStop to secondsLabel(s.restAfterS)
+        )
+        SettingsPreview(stages.joinToString(". ") { (label, value) -> "$label · $value" }) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 220.dp * LocalDensity.current.fontScale) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        stages.forEach { (label, value) -> SettingsDetailRow(label, value) }
+                    }
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    stages.forEachIndexed { index, (label, value) ->
+                        if (index > 0) Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(value, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+            }
         }
         SearchableSetting(SettingsSection.PET_POWER, L.pets.settings.power, hint = L.pets.settings.powerSub, keywords = "fps frame rate cpu saver") {
             SettingsCardRow {
@@ -289,7 +335,7 @@ internal fun PetPowerPage(s: PetSettings, update: PetUpdate) {
 internal fun WorkAnimation(s: PetSettings, update: PetUpdate) {
     var reason by remember { mutableStateOf(PackPower.reason()) }
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
+    if (LocalSettingsReady.current) DisposableEffect(owner) {
         val refresh = { PackPower.still(); reason = PackPower.reason() }
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
         owner.lifecycle.addObserver(observer)

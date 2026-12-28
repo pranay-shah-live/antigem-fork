@@ -98,7 +98,7 @@ fun ShortcutIconHost(fallback: Boolean = false) {
 }
 
 /** The launcher's look of [icon] (adaptive icons cut to the phone's shape), for the preview. */
-private fun preview(context: Context, icon: IconCompat, px: Int): ImageBitmap? =
+internal fun shortcutIconPreview(context: Context, icon: IconCompat, px: Int): ImageBitmap? =
     runCatching { icon.loadDrawable(context)?.toBitmap(px, px)?.asImageBitmap() }.getOrNull()
 
 /**
@@ -124,9 +124,9 @@ fun ShortcutIconDialog(request: ShortcutIconPicker.Request, onDone: () -> Unit) 
         val saved = withContext(Dispatchers.IO) { ShortcutIcons.bitmap(context, request.id) }
         if (saved != null) chosen = saved
         loadedSaved = true
-        defaultPreview = withContext(Dispatchers.Default) { runCatching { request.defaultIcon(context) }.getOrNull()?.let { preview(context, it, previewPx) } }
+        defaultPreview = withContext(Dispatchers.Default) { runCatching { request.defaultIcon(context) }.getOrNull()?.let { shortcutIconPreview(context, it, previewPx) } }
     }
-    val chosenPreview = remember(chosen) { chosen?.let { preview(context, IconCompat.createWithAdaptiveBitmap(it), previewPx) } }
+    val chosenPreview = remember(chosen) { chosen?.let { shortcutIconPreview(context, IconCompat.createWithAdaptiveBitmap(it), previewPx) } }
 
     val picker = rememberFilePickerLauncher(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberFilePickerLauncher

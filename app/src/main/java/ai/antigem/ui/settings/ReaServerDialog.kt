@@ -4,8 +4,8 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.settings.components.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -29,10 +29,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.rea.ReaManager
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
-import ai.antigem.ui.components.mergedIntoRow
 import kotlinx.coroutines.launch
 import ai.antigem.i18n.L
 
@@ -161,27 +156,35 @@ internal fun ReaServerDialog(
                 )
 
                 Text(L.settings.rea.howTheAgentSeesReasTools, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                ModeCard(
-                    selected = mode == ReaManager.Mode.ON_DEMAND,
-                    title = L.settings.rea.onDemand,
-                    badge = L.common.recommended,
-                    cost = tk(onDemandTokens),
-                    text = L.settings.rea.theAgentGets4SmallTools
-                ) { changed = true; mode = ReaManager.Mode.ON_DEMAND }
-                ModeCard(
-                    selected = mode == ReaManager.Mode.DIRECT,
-                    title = L.settings.rea.directly,
-                    badge = null,
-                    cost = tk(directTokens),
-                    text = L.settings.rea.everyAllowedToolIsANormal
-                ) { changed = true; mode = ReaManager.Mode.DIRECT }
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModeCard(
+                        selected = mode == ReaManager.Mode.ON_DEMAND,
+                        title = L.settings.rea.onDemand,
+                        badge = L.common.recommended,
+                        cost = tk(onDemandTokens),
+                        text = L.settings.rea.theAgentGets4SmallTools
+                    ) { changed = true; mode = ReaManager.Mode.ON_DEMAND }
+                    ModeCard(
+                        selected = mode == ReaManager.Mode.DIRECT,
+                        title = L.settings.rea.directly,
+                        badge = null,
+                        cost = tk(directTokens),
+                        text = L.settings.rea.everyAllowedToolIsANormal
+                    ) { changed = true; mode = ReaManager.Mode.DIRECT }
+                }
 
                 Text(L.settings.rea.toolsTheAgentMayUse, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().selectable(!allTools, role = Role.RadioButton) { changed = true; allTools = false }) {
-                    RadioButton(selected = !allTools, onClick = null, modifier = Modifier.padding(12.dp)); Text(L.settings.rea.chosenToolGroups, fontSize = 13.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().selectable(allTools, role = Role.RadioButton) { changed = true; allTools = true }) {
-                    RadioButton(selected = allTools, onClick = null, modifier = Modifier.padding(12.dp)); Text(L.settings.shell.allTools(state.allToolNames.size), fontSize = 13.sp)
+                Column(Modifier.selectableGroup()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                        .selectable(!allTools, role = Role.RadioButton) { changed = true; allTools = false }.heightIn(min = 48.dp)) {
+                        RadioButton(selected = !allTools, onClick = null, modifier = Modifier.padding(12.dp))
+                        Text(L.settings.rea.chosenToolGroups, fontSize = 13.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                        .selectable(allTools, role = Role.RadioButton) { changed = true; allTools = true }.heightIn(min = 48.dp)) {
+                        RadioButton(selected = allTools, onClick = null, modifier = Modifier.padding(12.dp))
+                        Text(L.settings.shell.allTools(state.allToolNames.size), fontSize = 13.sp)
+                    }
                 }
                 if (!allTools) {
                     if (state.groups.isEmpty()) {
@@ -241,16 +244,10 @@ internal fun ReaServerDialog(
                         if (tokens != null && tokens > 40_000) Text(L.settings.rea.thatIsALotAgentsGet, fontSize = 11.5.sp, color = Amber)
                     }
                 }
-                Row(verticalAlignment = Alignment.Top, modifier = Modifier.clickable { changed = true; fullSchemas = !fullSchemas }.semantics { role = Role.Checkbox; toggleableState = ToggleableState(fullSchemas) }) {
-                    Checkbox(checked = fullSchemas, onCheckedChange = null, modifier = Modifier.mergedIntoRow())
-                    Column(Modifier.padding(top = 12.dp)) {
-                        Text(L.settings.rea.fullOutputSchemas, fontSize = 13.sp)
-                        Text(
-                            L.settings.rea.describesTheShapeOfEveryRea(ReaManager.FULL_SCHEMA_FACTOR),
-                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
-                }
+                SettingsCheckbox(L.settings.rea.fullOutputSchemas, fullSchemas, {
+                    changed = true
+                    fullSchemas = it
+                }, hint = L.settings.rea.describesTheShapeOfEveryRea(ReaManager.FULL_SCHEMA_FACTOR), horizontalPadding = 0.dp)
                 Hint(L.settings.rea.changesApplyWhenTheServerRestarts)
             }
             }
@@ -291,12 +288,12 @@ private fun ModeCard(selected: Boolean, title: String, badge: String?, cost: Str
         shape = RoundedCornerShape(10.dp),
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
         border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().settingsFocusRing().selectable(selected, role = Role.RadioButton, onClick = onClick)
     ) {
         Row(Modifier.padding(end = 10.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
-            RadioButton(selected = selected, onClick = onClick)
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(12.dp))
+            Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                     badge?.let { Pill(it, QuotaGreen) }
                 }

@@ -17,8 +17,7 @@ import ai.antigem.data.local.chroot.ChrootSource
 import ai.antigem.data.local.chroot.UbuntuRelease
 import androidx.compose.material3.MaterialTheme
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.SettingsCheckbox
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
@@ -26,7 +25,9 @@ import ai.antigem.ui.components.rememberFilePickerLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,8 +58,6 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,7 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -130,6 +129,19 @@ internal val PackageSaver = androidx.compose.runtime.saveable.listSaver<Set<Chro
 private enum class SourceChoice { PREBUILT, OFFICIAL_2404, OFFICIAL_2604, OFFICIAL_2204, URL, FILE }
 private enum class LocationChoice { DEFAULT, APP, CUSTOM }
 
+/** Keep the action card pinned when there is room. In a short window the whole page scrolls,
+ * so warnings and the action card cannot crowd the last field out above the keyboard. */
+@Composable
+private fun SetupLayout(panel: Int, installing: Boolean, content: @Composable ColumnScope.(Modifier) -> Unit) {
+    val scroll = androidx.compose.runtime.key(panel, installing) { rememberScrollState() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val short = maxHeight < 420.dp * LocalDensity.current.fontScale
+        Column(Modifier.fillMaxSize().then(if (short) Modifier.verticalScroll(scroll) else Modifier)) {
+            content(if (short) Modifier.fillMaxWidth() else Modifier.weight(1f).verticalScroll(scroll))
+        }
+    }
+}
+
 @Composable
 fun ChrootSetupScreen(
     onClose: () -> Unit,
@@ -149,6 +161,7 @@ fun ChrootSetupScreen(
     var review by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var prebuiltAvailable by remember { mutableStateOf<Boolean?>(null) }
+    var prebuiltChecked by remember { mutableStateOf(false) }
 
     var source by rememberSaveable { mutableStateOf(if (restore) SourceChoice.FILE else SourceChoice.OFFICIAL_2404) }
     val memory = androidx.lifecycle.viewmodel.compose.viewModel<UbuntuSetupMemory>()
@@ -219,7 +232,6 @@ fun ChrootSetupScreen(
     }
     LaunchedEffect(Unit) {
         if (!state.running && state.result == null && state.error == null) ChrootInstaller.reset()
-        prebuiltAvailable = ChrootInstaller.prebuiltAvailable()
     }
 
     // the release decides the default name
@@ -250,6 +262,11 @@ fun ChrootSetupScreen(
         else listOf(L.common.thisPhone, L.settings.connections.setupLocation, L.settings.connections.userAccess,
             L.settings.connections.storage, L.settings.connections.network, L.settings.chrootSetup.packages)
     var panel by rememberSaveable { mutableStateOf(0) }
+    // An adoption, a backup restore or a return to an active installer never uses this source.
+    if (!restore && !installing && panel == 1 && !prebuiltChecked) LaunchedEffect(Unit) {
+        prebuiltAvailable = ChrootInstaller.prebuiltAvailable()
+        prebuiltChecked = true
+    }
     fun back() {
         when {
             adoptBusy -> Unit
@@ -261,7 +278,7 @@ fun ChrootSetupScreen(
     }
     BackHandler { back() }
 
-    Column(Modifier.fillMaxSize()) {
+    SetupLayout(panel, installing) { body ->
         // header
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = ::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, L.common.back, tint = MaterialTheme.colorScheme.onSurface) }
@@ -273,7 +290,7 @@ fun ChrootSetupScreen(
         HorizontalDivider(color = AppColors.border.copy(alpha = 0.5f))
 
         Column(
-            Modifier.weight(1f).verticalScroll(androidx.compose.runtime.key(panel, installing) { rememberScrollState() }).padding(16.dp),
+            body.padding(16.dp),
             verticalArrangement = chrootColumnSpacing
         ) {
             if (installing) {
@@ -315,11 +332,11 @@ fun ChrootSetupScreen(
                         foundList.forEach { f ->
                             val known = installs.firstOrNull { it.path == f.path }
                             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(f.os.ifBlank { L.settings.chrootSetup.linux }, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                SettingsActions {
+                                    Text(f.os.ifBlank { L.settings.chrootSetup.linux }, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
                                     if (f.running) ChrootTag(L.common.running, AppColors.success)
                                     else if (f.mounted) ChrootTag(L.settings.chrootSetup.mountedNothingRunning, AppColors.warning)
-                                    if (!f.hasManifest) { Spacer(Modifier.width(4.dp)); ChrootTag(L.settings.chrootSetup.notAntigemsYet, AppColors.warning) }
+                                    if (!f.hasManifest) ChrootTag(L.settings.chrootSetup.notAntigemsYet, AppColors.warning)
                                 }
                                 Text("${f.path} · ${f.arch}", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -375,7 +392,11 @@ fun ChrootSetupScreen(
                         L.settings.chrootSetup.ubuntu2404WithSudoGit,
                         selected = source == SourceChoice.PREBUILT,
                         enabled = prebuiltAvailable == true,
-                        tag = when (prebuiltAvailable) { true -> L.settings.connections.recommended; false -> L.settings.chrootSetup.notPublishedYet; null -> L.common.checking },
+                        tag = when (prebuiltAvailable) {
+                            true -> L.settings.connections.recommended
+                            false -> L.settings.chrootSetup.notPublishedYet
+                            null -> if (prebuiltChecked) L.settings.shell.unavailable else L.common.checking
+                        },
                         tagColor = if (prebuiltAvailable == true) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant
                     ) { source = SourceChoice.PREBUILT }
                     ChrootRadioRow(UbuntuRelease.NOBLE.label, L.settings.chrootSetup.officialUbuntuBaseFromCdimageUbuntu,
@@ -484,22 +505,11 @@ fun ChrootSetupScreen(
                 if (panel == 5) {
                 // ---------------- packages
                 ChrootSection(L.settings.chrootSetup.packages, L.settings.chrootSetup.installedWithAptRightAfterThe, Icons.Outlined.Inventory2) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp).toggleRowSemantics(true, null, role = Role.Checkbox, enabled = false)) {
-                        Checkbox(true, null, enabled = false, modifier = Modifier.mergedIntoRow())
-                        Column(Modifier.weight(1f)) {
-                            Text(L.settings.connections.always(ChrootPackageBundle.ESSENTIALS.title), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(ChrootPackageBundle.ESSENTIALS.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                    SettingsCheckbox(L.settings.connections.always(ChrootPackageBundle.ESSENTIALS.title), true, {},
+                        enabled = false, hint = ChrootPackageBundle.ESSENTIALS.description, horizontalPadding = 0.dp)
                     ChrootPackageBundle.entries.filter { it != ChrootPackageBundle.ESSENTIALS }.forEach { b ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).toggleRowSemantics(b in bundles, { on -> bundles = if (on) bundles + b else bundles - b }, role = Role.Checkbox)) {
-                            Checkbox(b in bundles, null,
-                                colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                            Column(Modifier.weight(1f)) {
-                                Text(b.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                Text(b.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        SettingsCheckbox(b.title, b in bundles, { on -> bundles = if (on) bundles + b else bundles - b },
+                            hint = b.description, horizontalPadding = 0.dp)
                     }
                     OutlinedTextField(extraPackages, { extraPackages = it }, label = { Text(L.settings.chrootSetup.morePackagesSpaceSeparated) },
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp))

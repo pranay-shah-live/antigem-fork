@@ -6,7 +6,6 @@ import ai.antigem.data.clipboard.SafeClipboard
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,8 +39,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,8 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -100,17 +93,11 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.settings.agents.ProviderPart
 import ai.antigem.ui.settings.agents.ProviderParts
 import ai.antigem.ui.settings.agents.rememberEditorClose
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
+import ai.antigem.ui.agents.ProviderModelChoices
+import ai.antigem.ui.agents.ProviderModelEditorRow
+import ai.antigem.ui.settings.components.SettingsSwitch
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.components.LocalTalkBackOn
-import ai.antigem.ui.components.a11yMinTouchTarget
 
 private const val OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
@@ -383,7 +370,7 @@ private fun ProviderCard(
         }
         Text(L.settings.agents.testRequest(p.models.firstOrNull()?.id ?: L.codex.providers.theFirstModel),
             style = MaterialTheme.typography.bodySmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        SettingsActions {
             TextButton(enabled = !testing, onClick = onTest) {
                 Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp), tint = ClaudeAccent)
                 Spacer(Modifier.width(6.dp))
@@ -552,7 +539,7 @@ private fun ProviderEditor(
                 out.models.isNotEmpty() -> {
                     fetched = out.models
                     out.raw?.paging_error?.takeIf { it.isNotBlank() }?.let {
-                        Toast.makeText(context, "Only part of the list was read ($it)", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, L.claude.providers.partialList(it), Toast.LENGTH_LONG).show()
                     }
                 }
                 else -> {
@@ -594,7 +581,9 @@ private fun ProviderEditor(
             Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = closeEditor) { Icon(Icons.Outlined.Close, L.common.close) }
-                    Text(if (isNew) L.claude.providers.addProvider else L.claude.providers.editName(initial.name), fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(if (isNew) L.claude.providers.addProvider else L.claude.providers.editName(initial.name),
+                        fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
                     TextButton(
                         enabled = !saving && name.isNotBlank() && baseUrl.isNotBlank() && (!isNew || key.isNotBlank()),
                         onClick = {
@@ -651,13 +640,12 @@ private fun ProviderEditor(
                             else L.claude.providers.xApiKeyKeyAnthropicApi,
                             fontSize = 11.sp, color = muted
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsActions {
                             OutlinedButton(enabled = !testing && baseUrl.isNotBlank(), onClick = { runTest(models.firstOrNull()?.id ?: newModel.trim()) }) {
                                 Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(L.claude.providers.testConnection)
                             }
-                            Spacer(Modifier.width(10.dp))
                             if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
                         }
                         Text(
@@ -674,20 +662,16 @@ private fun ProviderEditor(
                                 placeholder = { Text("https://api.example.com/v1/models") }, modifier = Modifier.fillMaxWidth()
                             )
                         } else {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(freeOnly, { freeOnly = it })) {
-                                Switch(checked = freeOnly, onCheckedChange = { freeOnly = it }, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                                Spacer(Modifier.width(10.dp))
-                                Text(L.claude.providers.onlyFreeModelsThatCanCall, fontSize = 12.5.sp)
-                            }
+                            SettingsSwitch(L.claude.providers.onlyFreeModelsThatCanCall, freeOnly, { freeOnly = it },
+                                compact = true, horizontalPadding = 0.dp)
                         }
                         val canFetch = openRouter || modelsUrl.isNotBlank()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsActions {
                             OutlinedButton(enabled = canFetch && !fetching && baseUrl.isNotBlank(), onClick = { runFetch() }) {
                                 Icon(Icons.Outlined.CloudDownload, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(L.claude.providers.fetchTheProvidersList)
                             }
-                            Spacer(Modifier.width(4.dp))
                             if (fetching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ClaudeAccent)
                             fetchRaw?.let { raw ->
                                 IconButton(onClick = { showRaw = true }) {
@@ -721,26 +705,16 @@ private fun ProviderEditor(
                         if (isNew && key.isBlank() && canFetch) Text(L.claude.providers.enterTheApiKeyFirst, fontSize = 11.sp, color = muted)
 
                         models.forEach { m ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).clickable { editingModel = m }.padding(vertical = 4.dp)) {
-                                    Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        listOfNotNull(
-                                            m.id.takeIf { !m.name.isNullOrBlank() },
-                                            m.contextLabel(draft) ?: L.claude.providers.contextUnknownTapToSet,
-                                            m.thinkingLabel(draft),
-                                            L.claude.providers.canReason.takeIf { m.can_think }
-                                        ).joinToString(" · "),
-                                        fontSize = 10.5.sp, fontFamily = FontFamily.Monospace,
-                                        color = if (m.contextLabel(draft) != null) muted else QuotaAmber, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                TextButton(enabled = !testing, onClick = { runTest(m.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                                    Text(L.claude.providers.test, color = ClaudeAccent, fontSize = 12.sp)
-                                }
-                                IconButton(onClick = { editingModel = m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.Edit, L.claude.providers.editModel, Modifier.size(16.dp)) }
-                                IconButton(onClick = { models = models - m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) { Icon(Icons.Outlined.Close, L.claude.providers.removeModel, Modifier.size(16.dp)) }
-                            }
+                            val size = m.contextLabel(draft)
+                            val details = listOfNotNull(m.id.takeIf { !m.name.isNullOrBlank() },
+                                size ?: L.claude.providers.contextUnknownTapToSet, m.thinkingLabel(draft),
+                                L.claude.providers.canReason.takeIf { m.can_think }).joinToString(" · ")
+                            ProviderModelEditorRow(
+                                m.name?.takeIf { it.isNotBlank() } ?: m.id, details, if (size == null) QuotaAmber else muted,
+                                L.claude.providers.editModel, L.claude.providers.test, L.claude.providers.removeModel,
+                                canTest = !testing, onEdit = { editingModel = m }, onTest = { runTest(m.id) },
+                                onRemove = { models = models - m }
+                            )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
@@ -768,16 +742,8 @@ private fun ProviderEditor(
                             L.claude.providers.sonnetOpusAndSubagentRequestsAre,
                             fontSize = 11.sp, color = muted
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(sendThinking, { sendThinking = it })) {
-                            Column(Modifier.weight(1f)) {
-                                Text(L.claude.providers.sendAThinkingBudget, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(
-                                    L.claude.providers.offThinkingInTheChatNever,
-                                    fontSize = 11.sp, color = muted
-                                )
-                            }
-                            Switch(checked = sendThinking, onCheckedChange = { sendThinking = it }, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                        }
+                        SettingsSwitch(L.claude.providers.sendAThinkingBudget, sendThinking, { sendThinking = it },
+                            hint = L.claude.providers.offThinkingInTheChatNever, compact = true, horizontalPadding = 0.dp)
                         if (sendThinking) {
                             OutlinedTextField(
                                 budgetText, { budgetText = it.filter(Char::isDigit) }, label = { Text(L.claude.providers.thinkingBudgetTokens) }, singleLine = true,
@@ -807,13 +773,8 @@ private fun ProviderEditor(
                             modifier = Modifier.fillMaxWidth(),
                             supportingText = { Text(L.claude.providers.rateLimitsRejectedKeysAndNetwork) }
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.toggleRowSemantics(disableBetas, { disableBetas = it })) {
-                            Column(Modifier.weight(1f)) {
-                                Text(L.claude.providers.disableExperimentalBetas, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                Text(L.claude.providers.turnOnIfTheProviderAnswers, fontSize = 11.sp, color = muted)
-                            }
-                            Switch(checked = disableBetas, onCheckedChange = { disableBetas = it }, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow())
-                        }
+                        SettingsSwitch(L.claude.providers.disableExperimentalBetas, disableBetas, { disableBetas = it },
+                            hint = L.claude.providers.turnOnIfTheProviderAnswers, compact = true, horizontalPadding = 0.dp)
                     }
 
                     // ---- advanced
@@ -901,7 +862,8 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
     val inherited = if (provider.thinking_budget > 0) "thinking ${tokenLabel(provider.thinking_budget.toLong())}" else L.claude.providers.noThinkingBudget2
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace) },
+        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace,
+            maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(L.claude.providers.displayNameOptional) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -961,45 +923,19 @@ private fun FetchedModelsDialog(
 ) {
     val existing = remember(current) { current.map { it.id }.toSet() }
     var picked by remember { mutableStateOf(models.map { it.id }.filter { it !in existing }.toSet()) }
-    var query by remember { mutableStateOf("") }
-    val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.orEmpty().contains(query, true) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L.settings.agents.foundModels(providerName, models.size), fontWeight = FontWeight.Bold) },
+        title = { Text(L.settings.agents.foundModels(providerName, models.size), fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (models.size > 8) {
-                    OutlinedTextField(query, { query = it }, placeholder = { Text(L.common.search) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                SettingsActions {
-                    TextButton(onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } }) { Text(L.common.selectAll) }
-                    TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text(L.claude.providers.none) }
-                }
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(shown, key = { it.id }) { m ->
-                        val added = m.id in existing
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id }
-                                .semantics { role = Role.Checkbox; toggleableState = ToggleableState(added || m.id in picked) },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = added || m.id in picked, onCheckedChange = null, enabled = !added,
-                                colors = CheckboxDefaults.colors(checkedColor = ClaudeAccent),
-                                modifier = Modifier.mergedIntoRow()
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                Text(m.name?.takeIf { it.isNotBlank() } ?: m.id, fontSize = 13.sp)
-                                Text(
-                                    listOfNotNull(m.id, m.contextLabel(), L.claude.providers.canReason.takeIf { m.can_think }, "added".takeIf { added }).joinToString(" · "),
-                                    fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                                )
-                            }
-                        }
-                    }
-                }
+            ProviderModelChoices(models, { it.id }, { it.name }, existing, picked, { picked = it }, L.claude.providers.none) { m, added ->
+                val summary = listOfNotNull(
+                    m.id.takeIf { !m.name.isNullOrBlank() && m.name != m.id }, m.contextLabel(),
+                    L.claude.providers.canReason.takeIf { m.can_think }, L.common.added.takeIf { added }
+                ).joinToString(" · ")
+                if (summary.isNotBlank()) Text(summary, fontSize = 11.sp, lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace, color = muted)
             }
         },
         confirmButton = {

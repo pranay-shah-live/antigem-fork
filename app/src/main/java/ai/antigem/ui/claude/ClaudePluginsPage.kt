@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,11 +44,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.claude.ClaudePluginAction
+import ai.antigem.data.agent.claude.ClaudePluginEntry
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 
 // ======================================================================== Plugins
 
@@ -103,18 +101,21 @@ internal fun ClaudePluginsPage(deps: ClaudeSettingsDeps) {
 
     // the catalog has thousands of plugins: search once typing pauses, off the main thread
     // rows are keyed by plugin id: a marketplace that lists a plugin twice would crash the list
-    val available = remember(data) { data?.plugins?.available.orEmpty().distinctBy { it.key } }
-    val searchIndex = remember(available) { available.map { p -> "${p.name}\n${p.description}\n${p.category.orEmpty()}".lowercase() } }
-    var results by remember { mutableStateOf(available) }
-    var searching by remember { mutableStateOf(false) }
-    LaunchedEffect(query, available) {
-        searching = true
-        if (query.isNotBlank()) kotlinx.coroutines.delay(300)
-        val q = query.trim().lowercase()
-        results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            if (q.isEmpty()) available else available.filterIndexed { i, _ -> searchIndex[i].contains(q) }
+    val catalog = data?.plugins?.available.orEmpty()
+    val available by remember(catalog) { lazy { catalog.distinctBy { it.key } } }
+    val searchIndex = remember(catalog) {
+        lazy { available.map { p -> "${p.name}\n${p.description}\n${p.category.orEmpty()}".lowercase() } }
+    }
+    var filtered by remember(catalog) { mutableStateOf<Pair<String, List<ClaudePluginEntry>>?>(null) }
+    val q = query.trim().lowercase()
+    val searching = tab == 1 && q.isNotEmpty() && filtered?.first != q
+    if (searching && ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(q, catalog) {
+        kotlinx.coroutines.delay(300)
+        val results = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val index = searchIndex.value
+            available.filterIndexed { i, _ -> index[i].contains(q) }
         }
-        searching = false
+        filtered = q to results
     }
 
     val tabs: @Composable () -> Unit = {
@@ -150,13 +151,13 @@ internal fun ClaudePluginsPage(deps: ClaudeSettingsDeps) {
         }
         val installedIds = remember(d) { d.plugins.installed.map { it.key }.toSet() }
         // every marketplace's plugins (ids are name@marketplace), the installed ones included
-        val byMarket = remember(d) {
+        val byMarket by remember(d) { lazy {
             val availableIds = d.plugins.available.map { it.key }.toSet()
             (d.plugins.available + d.plugins.installed.filter { it.key !in availableIds })
                 .distinctBy { it.key }
                 .groupBy { it.key.substringAfter('@', "") }
                 .mapValues { (_, list) -> list.sortedBy { it.name.lowercase() } }
-        }
+        } }
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         LaunchedEffect(scrollToMarket, d) {
             val name = scrollToMarket ?: return@LaunchedEffect
@@ -180,19 +181,17 @@ internal fun ClaudePluginsPage(deps: ClaudeSettingsDeps) {
                         val p = d.plugins.installed[i]
                         val op = ops[p.key]
                         ClaudeCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            val toggle = if (op == null && p.enabled != null) Modifier.settingsToggle(p.enabled, { on ->
+                                deps.config.pluginAction(if (on) "enable" else "disable",
+                                    ClaudePluginAction(plugin = p.key, scope = p.scope))
+                            }) else Modifier
+                            Row(toggle.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name.ifBlank { p.key }, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                                     ToolHint(listOfNotNull(p.version?.let { "v$it" }, p.scope, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
                                 }
                                 if (op != null) PluginProgress(op)
-                                else if (p.enabled != null) Switch(
-                                    checked = p.enabled,
-                                    onCheckedChange = { deps.config.pluginAction(if (it) "enable" else "disable", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                                    // TalkBack: which one this turns on or off
-                                    modifier = Modifier.semantics { contentDescription = p.name.ifBlank { p.key } }
-                                )
+                                else if (p.enabled != null) Switch(checked = p.enabled, onCheckedChange = null)
                             }
                             if (p.description.isNotBlank()) Text(p.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
@@ -215,7 +214,7 @@ internal fun ClaudePluginsPage(deps: ClaudeSettingsDeps) {
                         )
                     } }
                     // Keep the count, keys and rows on the same list when a search finishes.
-                    val visibleResults = results
+                    val visibleResults = if (q.isEmpty()) available else filtered?.takeIf { it.first == q }?.second.orEmpty()
                     item(key = "count") { ToolHint(if (searching) L.claude.settings.searching else L.settings.targets.plugins(visibleResults.size)) }
                     items(visibleResults, key = { "a_" + it.key }) { p ->
                         val op = ops[p.key]

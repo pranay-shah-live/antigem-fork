@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -152,7 +153,9 @@ fun LocalToolsInstallDialog(
                     else -> LocalProgress(current)
                 }
                 if (source == 2) archive?.let { Text(L.settings.localToolsInstall.selectedValue(it.lastPathSegment.orEmpty())) }
-                TextButton(onClick = { details = !details }) { Text(L.settings.connections.details) }
+                TextButton(onClick = { details = !details }, modifier = Modifier.semantics {
+                    stateDescription = if (details) L.components.a11y.expanded else L.components.a11y.collapsed
+                }) { Text(L.settings.connections.details) }
                 if (details) LocalDetails(source)
                 if (state !is LocalInstallerState.Idle && logs.isNotEmpty()) InstallationLog(logs, 0L, running)
                 when (val current = state) {

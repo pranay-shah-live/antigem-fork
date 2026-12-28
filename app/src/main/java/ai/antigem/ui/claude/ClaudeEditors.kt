@@ -5,6 +5,7 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.settings.LocalSettingsReady
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.agents.AgentEditGuard
+import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -81,7 +82,7 @@ internal fun MemoryPage(deps: ClaudeSettingsDeps) {
         SectionTitle(L.claude.settings.instructionsClaudeMd)
         Hint(L.claude.settings.rulesClaudeFollowsInEveryChat)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ControlChip(L.common.allProjects, highlighted = scope == "user", color = if (scope == "user") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { changeScope("user") })
             ControlChip(projectName, highlighted = scope == "project", color = if (scope == "project") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { changeScope("project") })
         }

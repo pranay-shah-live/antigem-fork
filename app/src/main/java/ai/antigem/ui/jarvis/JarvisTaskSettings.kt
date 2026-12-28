@@ -2,10 +2,13 @@ package ai.antigem.ui.jarvis
 
 import ai.antigem.data.jarvis.JarvisPreferences as P
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.LocalSettingsPresented
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,22 +24,26 @@ import androidx.compose.ui.semantics.Role
 
 @Composable
 internal fun TaskResults(open: (SettingsSection) -> Unit) {
+    val routing by P.eventRouting.state.collectAsState()
+    val approvals by P.taskApprovals.state.collectAsState()
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_RESULTS, L.jarvis.settings.whenATaskFinishesFailsOr, keywords = "task news announce routing", jarvis = "jarvis_event_routing") {
-            SettingsChoice(L.jarvis.settings.whenATaskFinishesFailsOr, P.eventRouting.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.whenATaskFinishesFailsOr, routing,
                 listOf("model" to L.jarvis.settings.jarvisDecides, "speak" to L.jarvis.settings.justTellMe), P.eventRouting::set)
         }
-        JarvisHint(if (P.eventRouting.state.collectAsState().value == "model") L.jarvis.settings.jarvisReadsTheResultTellsYou else L.jarvis.settings.jarvisJustAnnouncesItReleaseBuild)
+        JarvisHint(if (routing == "model") L.jarvis.settings.jarvisReadsTheResultTellsYou else L.jarvis.settings.jarvisJustAnnouncesItReleaseBuild)
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_RESULTS, L.jarvis.settings.approvalsInsideTasks, keywords = "permission allow", jarvis = "jarvis_task_approvals") {
-            SettingsChoice(L.jarvis.settings.approvalsInsideTasks, P.taskApprovals.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.approvalsInsideTasks, approvals,
                 listOf("policy" to L.jarvis.settings.useMyApprovalRules, "jarvis" to L.jarvis.settings.jarvisDecides), P.taskApprovals::set)
         }
-        JarvisHint(if (P.taskApprovals.state.collectAsState().value == "jarvis") L.jarvis.settings.jarvisApprovesWhatClearlyServesThe else L.settings.assistants.approvalRules)
+        JarvisHint(if (approvals == "jarvis") L.jarvis.settings.jarvisApprovesWhatClearlyServesThe else L.settings.assistants.approvalRules)
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_RESULTS, L.jarvis.settings.reportATaskWithNoProgress, keywords = "stall stuck minutes", jarvis = "jarvis_stall_minutes") {
-            SettingsChoice(L.jarvis.settings.reportATaskWithNoProgress, P.stallMinutes.state.collectAsState().value.toString(),
-                listOf("0" to L.common.never, "5" to L.vscreen.settingsCard.minutes(5), "10" to L.vscreen.settingsCard.minutes(10), "20" to L.vscreen.settingsCard.minutes(20), "45" to L.vscreen.settingsCard.minutes(45)), P.stallMinutes.value.toString()) { P.stallMinutes.set(it.toInt()) }
+            val minutes by P.stallMinutes.state.collectAsState()
+            SettingsChoice(L.jarvis.settings.reportATaskWithNoProgress, minutes,
+                listOf(0 to L.common.never) + listOf(5, 10, 20, 45).map { it to L.vscreen.settingsCard.minutes(it) },
+                L.vscreen.settingsCard.minutes(minutes), P.stallMinutes::set)
         }
     }
     DirectoryLinks(SettingsSection.JARVIS_APPROVALS to Icons.Outlined.VerifiedUser, open = open)
@@ -50,7 +57,7 @@ internal fun Announcements() {
     }
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_ANNOUNCEMENTS, L.jarvis.settings.sayWhenAnyOtherChatFinishes, hint = L.jarvis.settings.chatTitleIsDonePleaseCheck, keywords = "announce done finished", jarvis = "jarvis_announce_done") {
-            SettingsSwitch(L.jarvis.settings.sayWhenAnyOtherChatFinishes, P.announceDone.state.collectAsState().value, P.announceDone::set, hint = L.jarvis.settings.chatTitleIsDonePleaseCheck)
+            SettingsSwitch(L.jarvis.settings.sayWhenAnyOtherChatFinishes, done, P.announceDone::set, hint = L.jarvis.settings.chatTitleIsDonePleaseCheck)
         }
         if (done) {
             SettingsRule()
@@ -71,6 +78,7 @@ internal fun Announcements() {
 
 @Composable
 internal fun CommandCenter() {
+    val guard by P.waitGuard.state.collectAsState()
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_COMMAND_CENTER, L.jarvis.settings.commandCenter, hint = L.jarvis.settings.openTheJarvisTabInThe, keywords = "manager autopilot") {
             SettingsGroupLabel(L.jarvis.settings.commandCenter)
@@ -80,24 +88,28 @@ internal fun CommandCenter() {
         }
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_COMMAND_CENTER, L.jarvis.settings.whenJarvisSleepsOrPollsWhile, keywords = "wait guard") {
-            SettingsChoice(L.jarvis.settings.whenJarvisSleepsOrPollsWhile, P.waitGuard.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.whenJarvisSleepsOrPollsWhile, guard,
                 listOf("interrupt" to L.jarvis.settings.stopItHandItTheNews, "remind" to L.jarvis.settings.onlyRemindIt, "off" to L.jarvis.settings.leaveIt), P.waitGuard::set)
         }
-        JarvisHint(when (P.waitGuard.state.collectAsState().value) {
+        JarvisHint(when (guard) {
             "interrupt" -> L.jarvis.settings.aTurnThatWaitsSleepWait
             "remind" -> L.jarvis.settings.theNextMessageTellsItNot
             else -> L.jarvis.settings.noGuardNewsWaitsUntilJarvis
         })
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_COMMAND_CENTER, L.jarvis.settings.collectNewsBeforeSendingIt, hint = L.jarvis.settings.whateverComesInMeanwhileAndEverything, keywords = "batch delay events") {
-            SettingsChoice(L.jarvis.settings.collectNewsBeforeSendingIt, P.eventBatchMs.state.collectAsState().value.toString(),
-                listOf("0" to L.jarvis.settings.atOnce, "2000" to L.queue.seconds(2), "5000" to L.queue.seconds(5), "15000" to L.queue.seconds(15)), P.eventBatchMs.value.toString()) { P.eventBatchMs.set(it.toInt()) }
+            val ms by P.eventBatchMs.state.collectAsState()
+            SettingsChoice(L.jarvis.settings.collectNewsBeforeSendingIt, ms,
+                listOf(0 to L.jarvis.settings.atOnce) + listOf(2, 5, 15).map { it * 1000 to L.queue.seconds(it) },
+                L.queue.seconds(ms / 1000f), P.eventBatchMs::set)
         }
         JarvisHint(L.jarvis.settings.whateverComesInMeanwhileAndEverything)
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_COMMAND_CENTER, L.jarvis.settings.autopilotGivesUpAfter, hint = L.jarvis.settings.withAutopilotOnJarvisIsNudged, keywords = "nudges retries") {
-            SettingsChoice(L.jarvis.settings.autopilotGivesUpAfter, P.autopilotMaxNudges.state.collectAsState().value.toString(),
-                listOf("2" to L.settings.targets.nudges(2), "4" to L.settings.targets.nudges(4), "8" to L.settings.targets.nudges(8), "15" to L.settings.targets.nudges(15)), P.autopilotMaxNudges.value.toString()) { P.autopilotMaxNudges.set(it.toInt()) }
+            val nudges by P.autopilotMaxNudges.state.collectAsState()
+            SettingsChoice(L.jarvis.settings.autopilotGivesUpAfter, nudges,
+                listOf(2, 4, 8, 15).map { it to L.settings.targets.nudges(it) },
+                L.settings.targets.nudges(nudges), P.autopilotMaxNudges::set)
         }
         JarvisHint(L.jarvis.settings.withAutopilotOnJarvisIsNudged)
     }
@@ -132,11 +144,11 @@ internal fun Approvals() {
             }
         }
     }
-    if (confirmAll) {
+    if (confirmAll && LocalSettingsPresented.current) {
         AlertDialog(
             onDismissRequest = { confirmAll = false },
             title = { Text(L.jarvis.settings.approveEverythingAutomatically) },
-            text = { Text(L.jarvis.settings.agentsWillRunCommandsEditFiles) },
+            text = { Text(L.jarvis.settings.agentsWillRunCommandsEditFiles, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = { P.permissionPolicy.set("auto_all"); confirmAll = false }) { Text(L.jarvis.settings.yesApproveEverything) } },
             dismissButton = { TextButton(onClick = { confirmAll = false }) { Text(L.common.cancel) } }
         )

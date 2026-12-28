@@ -48,7 +48,7 @@ private fun InspectPack(review: PackReview) {
         title = { Text(pack.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                review.art?.let { androidx.compose.foundation.Image(it.asImageBitmap(), pack.name, Modifier.fillMaxWidth().height(112.dp)) }
+                review.art?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(112.dp)) }
                 if (pack.author.isNotBlank()) Text(L.pets.packs.by(pack.author))
                 if (pack.license.isNotBlank()) Text(pack.license)
                 Text(L.pets.store.stats(pack.animations.size, pack.animations.values.sumOf { it.frames.size }, pack.states.size))
@@ -111,7 +111,7 @@ internal fun AddPetPage(update: PetUpdate, onCloseSettings: () -> Unit, store: (
     SettingsList {
         item("actions") {
             SettingsCardRow(0, 2) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (busy && review == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 TextButton({
                     picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                 }, Modifier.searchableSetting(SettingsSection.PET_ADD, L.pets.packs.importPack,
@@ -158,7 +158,7 @@ internal fun AddPetPage(update: PetUpdate, onCloseSettings: () -> Unit, store: (
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { failure = null },
             title = { Text(L.pets.packs.importFailedTitle) },
-            text = { Text(f, fontSize = 13.sp) },
+            text = { Text(f, Modifier.verticalScroll(rememberScrollState()), fontSize = 13.sp) },
             confirmButton = { TextButton(onClick = { failure = null }) { Text(L.common.close) } }
         )
     }

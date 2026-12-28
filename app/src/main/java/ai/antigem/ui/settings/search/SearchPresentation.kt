@@ -2,10 +2,12 @@ package ai.antigem.ui.settings.search
 
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.moveTalkBackFocus
-import ai.antigem.ui.components.rememberTalkBackOn
+import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.settings.navigation.SettingsNavigation
 import ai.antigem.ui.settings.navigation.SettingsRoute
 import android.widget.Toast
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -24,11 +26,11 @@ internal fun SearchReturnFocus(
 ) {
     val id = nav.visit.id
     val searching = nav.searchOpen
-    val talkBack = rememberTalkBackOn()
+    val talkBack = LocalTalkBackOn.current
     val view = LocalView.current
     var caller by rememberSaveable { mutableStateOf<Long?>(null) }
     val visit = nav.search.titleVisit
-    LaunchedEffect(id, searching, presented, settled, visit, nav.confirmingLeave) {
+    LaunchedEffect(id, searching, presented, settled, visit, nav.confirmingLeave, talkBack) {
         if (!presented || nav.confirmingLeave) return@LaunchedEffect
         if (searching) {
             caller = id
@@ -49,8 +51,7 @@ internal fun SearchReturnFocus(
             }
             nav.search.titleVisit = null
         } else if (caller == id) {
-            button.requestFocus()
-            if (talkBack) moveTalkBackFocus(view, SettingsSearchNav.SEARCH_MARK)
+            if (!talkBack || !moveTalkBackFocus(view, SettingsSearchNav.SEARCH_MARK)) button.requestFocus()
         }
         caller = null
     }
@@ -59,11 +60,11 @@ internal fun SearchReturnFocus(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSearchOverlay(
-    nav: SettingsNavigation, state: SettingsSearchState, load: IndexLoad, settled: Boolean, retry: () -> Unit
+    nav: SettingsNavigation, state: SettingsSearchState, load: IndexLoad, settled: Boolean,
+    petSettings: kotlinx.coroutines.flow.Flow<String>, retry: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val petPrefs = remember(context) { ai.antigem.data.preferences.AuthPreferences(context) }
-    val petJson by petPrefs.petSettingsJson.collectAsState(initial = "")
+    val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val ime = WindowInsets.isImeVisible
     val id = nav.visit.id
@@ -83,10 +84,11 @@ internal fun SettingsSearchOverlay(
     ) {
         SettingsSearchScreen(state, load.index, nav.search, settled, load.failed, retry,
             onOpen = { entry ->
-                if (nav.visit.id == id && nav.searchOpen && !nav.confirmingLeave) {
-                    val petSetting = entry.section == ai.antigem.ui.settings.SettingsSection.PET_EDIT && entry.page == null
-                    val route = if (petSetting) {
-                        val pet = ai.antigem.ui.components.pet.PetSettings.fromJson(petJson)
+                val petSetting = entry.section == ai.antigem.ui.settings.SettingsSection.PET_EDIT && entry.page == null
+                val query = state.query.text
+                fun open(pet: ai.antigem.ui.components.pet.PetSettings? = null) {
+                    if (nav.visit.id != id || !nav.searchOpen || nav.confirmingLeave || query != state.query.text) return
+                    val route = if (pet != null) {
                         val packOnly = entry.id.substringAfter('/') !in setOf("common.name", "settings.alpha.tryAction", "pets.settings.resetLook", "pets.settings.colors")
                         val selected = if (pet.usesPack) "pack:" + pet.packId else pet.kind.id
                         if (packOnly && !pet.usesPack) SettingsRoute.of(ai.antigem.ui.settings.SettingsSection.MY_PETS)
@@ -103,6 +105,15 @@ internal fun SettingsSearchOverlay(
                             entry.title, nav.visit.id, generatedRow = entry.generatedRow,
                             keywords = entry.keywords.takeIf { entry.generatedRow != null })
                         state.record(context, entry.id)
+                    }
+                }
+                // Only a static pet-edit hit needs the active pet. Never route via an empty
+                // initial preference while DataStore is still delivering the saved selection.
+                if (!petSetting) open() else scope.launch {
+                    try {
+                        open(ai.antigem.ui.components.pet.PetSettings.fromJson(petSettings.first()))
+                    } catch (_: java.io.IOException) {
+                        Toast.makeText(context, L.settings.dialog.pageUnavailable, Toast.LENGTH_SHORT).show()
                     }
                 }
             }, onClose = ::close)

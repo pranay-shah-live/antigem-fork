@@ -233,7 +233,7 @@ internal fun HistoryFilterIcons(
         val slot = maxOf(48.dp, maxWidth / sources.size)
         val scroll = rememberScrollState()
         val density = androidx.compose.ui.platform.LocalDensity.current
-        LaunchedEffect(selected, sources, slot, maxWidth, density) {
+        if (onSelect != null) LaunchedEffect(selected, sources, slot, maxWidth, density) {
             val index = sources.indexOf(selected).coerceAtLeast(0)
             with(density) {
                 val start = index * slot.roundToPx()
@@ -242,7 +242,8 @@ internal fun HistoryFilterIcons(
                 else if (end > scroll.value + maxWidth.roundToPx()) scroll.scrollTo(end - maxWidth.roundToPx())
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup()) {
+        val navigation = if (onSelect == null) Modifier else Modifier.horizontalScroll(scroll).selectableGroup()
+        Row(Modifier.fillMaxWidth().then(navigation)) {
             sources.forEach { source ->
                 val active = source == selected
                 val label = source.label()

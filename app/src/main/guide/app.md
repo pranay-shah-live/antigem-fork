@@ -10,7 +10,8 @@ With Page icons only or Two pills selected under Tap action & overview, tap Try 
 
 ## Bottom navigation
 Open Settings → Chat & navigation → Bottom navigation. Set Navigation style to Bottom bar or Both. Choose Floating pills to turn the bar off and return to your saved pills. This setting controls the main Android window.
-Under Pinned pages and chats, choose at least three pages. You can pin every available page. Drag the handles to change their order. Try the bottom bar is a local preview.
+Under Pinned pages and chats, choose at least three pages. You can pin every available page. Drag the handles to change their order.
+With Floating pills selected, tap **Try the bottom bar** to see the bar without changing your navigation style. Tap or drag across the sample to try a tab. The preview stays in Settings.
 Tap an icon to open a page. Swipe sideways to see more icons. To select by dragging, hold an icon first, slide across the row and release on the page you want.
 In chat, the icons share the message box. The sidebar slides over them. Tap outside the three-dot menu to dismiss it before switching pages.
 In Browser, use the upper row for browser controls and the lower row to switch app pages. Tap the tab count to see open web pages. The app icons stay below the tab overview controls.
@@ -63,6 +64,10 @@ In **Glass & motion**, set **Blur strength** to 0% to turn **Glass effects** off
 ## Menu expansion
 
 Open Settings → Appearance → Glass & motion. Turn off **Menu expansion** for a lighter fade and zoom, then tap **Try menu** to preview it. Devices without full expansion support use the lighter effect automatically. Turning off animations in Android skips both effects.
+
+## Crop a Jarvis picture or shortcut icon
+
+Use the zoom slider to adjust the crop. TalkBack calls it **Picture zoom**. Focus the image and choose **Move left**, **Move right**, **Move up** or **Move down** in its actions. Only directions with room to move are available. A keyboard’s arrow keys also move the picture. Tap **Save** when finished.
 
 ## Preview pet actions
 

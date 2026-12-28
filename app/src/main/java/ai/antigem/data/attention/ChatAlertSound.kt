@@ -133,12 +133,17 @@ internal object BannerChime {
         runCatching { if (eligible()) pool?.play(sample, 1f, 1f, 1, 0, 1f) }
     }
 
-    private fun allowed(context: Context, channel: ChatAlertChannel): Boolean {
+    /** Foreground sound is independent of the Android permission to post in the notification shade. */
+    internal fun deviceAllowsSound(context: Context, manager: NotificationManager): Boolean {
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
         if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
             audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0) return false
+        return manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+    }
+
+    private fun allowed(context: Context, channel: ChatAlertChannel): Boolean {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-        if (manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return false
+        if (!deviceAllowsSound(context, manager)) return false
         if (Build.VERSION.SDK_INT >= 26) channel.existing(manager)?.let {
             if (it.importance < NotificationManager.IMPORTANCE_DEFAULT || it.sound == null) return false
         }

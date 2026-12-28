@@ -79,6 +79,9 @@ import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.agents.AgentEditGuard
 import ai.antigem.ui.settings.components.SettingsSlider
+import ai.antigem.ui.settings.components.SettingsActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import ai.antigem.ui.settings.search.searchableSetting
 
 /** 8192 → "8K", 32000 → "32K", 2140 → "2.1K", 512 → "512". */
@@ -233,8 +236,8 @@ private fun SamplingRow(
     if (ai.antigem.ui.settings.components.inSettingsPage()) {
         SettingsSlider(title, value ?: range.start, range, steps,
             format = { if (value == null) L.common.default else format(it) },
-            onChange = { onChange(it) }, onReset = if (value == null) null else ({ onChange(null) }),
-            adjustment = (range.endInclusive - range.start) / (steps + 1))
+            onChange = { onChange(it) }, onReset = { onChange(null) },
+            adjustment = (range.endInclusive - range.start) / (steps + 1), resetEnabled = value != null)
         Note(detail)
         return
     }
@@ -259,7 +262,7 @@ private fun SamplingRow(
 @Composable
 private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     if (ai.antigem.ui.settings.components.inSettingsPage()) {
-        ai.antigem.ui.settings.components.SettingsSwitch(title, checked, onChange, hint = detail)
+        ai.antigem.ui.settings.components.SettingsSwitch(title, checked, onChange, hint = detail, horizontalPadding = 0.dp)
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,9 +303,10 @@ fun LocalChatSettingsPanel(prefs: LocalAgentPreferences, model: LocalLlmModel?, 
                 SectionTitle(L.local.chatUi.systemPrompt, L.local.chatUi.whatTheModelReadsBeforeEvery)
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it },
-                    modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 8, textStyle = MaterialTheme.typography.bodySmall
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = L.local.chatUi.systemPrompt },
+                    minLines = 2, maxLines = 8, textStyle = MaterialTheme.typography.bodySmall
                 )
-                Row {
+                SettingsActions {
                     TextButton(modifier = Modifier.searchableSetting(SettingsSection.LOCAL_DEFAULTS, L.local.chatUi.save), enabled = draft.trim() != s.systemPrompt, onClick = { set { it.copy(systemPrompt = draft.trim()) } }) { Text(L.local.chatUi.save) }
                     TextButton(modifier = Modifier.searchableSetting(SettingsSection.LOCAL_DEFAULTS, L.local.chatUi.resetToDefault), enabled = s.systemPrompt != LocalChatSettings.DEFAULT_SYSTEM_PROMPT, onClick = {
                         set { it.copy(systemPrompt = LocalChatSettings.DEFAULT_SYSTEM_PROMPT) }

@@ -10,6 +10,7 @@ import ai.antigem.ui.components.pet.PetSim
 import ai.antigem.ui.components.pet.Trick
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -68,8 +69,8 @@ internal class SpritePetArt(
     val pack: LoadedPack,
     private val look: PackLook,
     private val workMode: Int,
-    /** The pet on screen (not a Settings preview): asks for a bake that fits the size it is shown at. */
-    live: Boolean = true
+    /** Only the live pet follows real agent activity and prepares a resident bake. */
+    private val live: Boolean = true
 ) : PetArt(d) {
     val m: PackManifest = pack.manifest
     private var idx: BakedIndex = pack.index
@@ -92,10 +93,34 @@ internal class SpritePetArt(
             val want = PackBaker.bakeUnit(m, raw)
             if (abs(want - idx.u) > 0.01f) PetPacks.requestBake(pack.id, want)
         }
-        if (m.pixelArt && idx.u <= 1.001f) max(1f, raw.roundToInt().toFloat()) else raw
+        displayScale(raw)
     }
     /** Where the feet line sits below the body center (px): on the ground shadow. */
     private val feet = 1.22f * r
+
+    private fun displayScale(raw: Float) =
+        if (m.pixelArt && idx.u <= 1.001f) max(1f, raw.roundToInt().toFloat()) else raw
+
+    /** Settings fits one stable envelope for every trial. The baked frames are trimmed,
+     * so unused transparent borders don't shrink the sample. Include the anchor,
+     * either facing, and the same hop and shadow clearance as the floating window. */
+    internal fun previewBounds(maxLookSize: Float): Rect {
+        val scale = displayScale(PackBaker.drawScale(m, PetPacks.BODY_R * r) * maxLookSize)
+        var halfWidth = r
+        var top = 0f
+        var bottom = if (shadowAlpha > 0f) 1.55f * r else feet
+        for (animation in idx.anims.values) for (frame in animation.frames) {
+            if (frame.page < 0) continue
+            val left = (frame.dx - m.anchorX) * scale
+            val y = feet + (frame.dy - m.baseline) * scale
+            halfWidth = maxOf(halfWidth, abs(left), abs(left + frame.dw * scale))
+            top = min(top, y)
+            bottom = max(bottom, y + frame.dh * scale)
+        }
+        val side = halfWidth * 1.2f
+        val bob = 3f * d * bobScale
+        return Rect(-side, top - bob - .9f * r, side, bottom + bob + .1f * r)
+    }
 
     override val face: FaceSpec = FaceSpec(
         mouthY = (feet + (m.contentBox.y + m.contentBox.h * 0.42f - m.baseline) * k) / r,
@@ -207,10 +232,12 @@ internal class SpritePetArt(
     override fun attach(s: PetSim) {
         if (sim === s) return
         sim = s
-        PackSignals.start()
-        PackSignals.listen(poke)
-        PackPower.listen(poke)
-        PackAtlas.warm(idx, idx.anims[m.idle.name], poke)
+        if (live) {
+            PackSignals.start()
+            PackSignals.listen(poke)
+            PackPower.listen(poke)
+        }
+        prepareIdle()
         val now = SystemClock.uptimeMillis()
         shownAt = now
         stateStart = now
@@ -220,9 +247,27 @@ internal class SpritePetArt(
 
     override fun detach(s: PetSim) {
         if (sim !== s) return
-        PackSignals.unlisten(poke)
-        PackPower.unlisten(poke)
+        if (live) {
+            PackSignals.unlisten(poke)
+            PackPower.unlisten(poke)
+        }
         sim = null
+    }
+
+    private fun prepareIdle() {
+        val idle = idx.anims[m.idle.name]
+        if (live) return PackAtlas.warm(idx, idle, poke)
+        // A still Settings preview never takes a simulation step. Draw its first idle
+        // frame with the actual look and mirror without pinning the entire atlas.
+        val frame = idle?.frames?.firstOrNull { it.page >= 0 } ?: return
+        drawFrame = frame
+        drawMirror = look.mirror
+        PackAtlas.request(idx, frame.page, pinned = false) {
+            sim?.let {
+                it.frame = System.nanoTime()
+                it.poke()
+            }
+        }
     }
 
     override fun quietTrick(t: Trick): Boolean = !proceduralIdle &&
@@ -557,6 +602,7 @@ internal class SpritePetArt(
         s.sleeping -> PackStates.SLEEPING
         s.waitingBadge > 0 -> PackStates.NOTIFICATION
         s.agentWorking -> when {
+            !live -> PackStates.THINKING
             PackSignals.compacting -> PackStates.SWEEPING
             PackSignals.subagents > 0 -> PackStates.JUGGLING
             PackSignals.tools || PackSignals.running > 1 -> PackStates.WORKING
@@ -565,7 +611,7 @@ internal class SpritePetArt(
         else -> PackStates.IDLE
     }
 
-    private fun levelTier(state: String): Int = when (state) {
+    private fun levelTier(state: String): Int = if (!live) 1 else when (state) {
         PackStates.WORKING -> PackSignals.running.coerceIn(1, 3)
         PackStates.JUGGLING -> PackSignals.subagents.coerceIn(1, 2)
         else -> 1
@@ -637,7 +683,7 @@ internal class SpritePetArt(
         curAnim = null
         drawFrame = null
         fadeFrame = null
-        PackAtlas.warm(idx, idx.anims[m.idle.name], poke)
+        prepareIdle()
     }
 
     // ---------------------------------------------------------------------------------------------- drawing

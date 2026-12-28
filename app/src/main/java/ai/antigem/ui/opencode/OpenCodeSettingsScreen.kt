@@ -4,7 +4,6 @@ import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.ui.settings.components.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +17,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -101,12 +105,8 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.settings.agents.ProviderPart
 import ai.antigem.ui.settings.agents.ProviderParts
 import ai.antigem.ui.settings.agents.rememberEditorClose
-import ai.antigem.ui.components.mergedIntoRow
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.selection.selectable
@@ -174,8 +174,7 @@ fun OpenCodeSettingsScreen(
     }
     val job by backend.cliJob.collectAsState()
     val jobRunning = job?.running == true
-    // a finished install changes everything on this page
-    if (page == OpenCodeSettingsPage.SERVER && ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
+    // Finished jobs and restarts refresh status in OpenCodeChatBackend.
 
     Column(
         Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(16.dp),
@@ -210,7 +209,7 @@ fun OpenCodeSettingsScreen(
             }
             if (state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsActions {
                     if (state == OpenCodeState.NOT_INSTALLED) {
                         Button(
                             onClick = { backend.startCliJob("install") },
@@ -226,7 +225,6 @@ fun OpenCodeSettingsScreen(
                         )
                     }
                     if (jobRunning) {
-                        Spacer(Modifier.width(10.dp))
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = OpenCodeAccent)
                     }
                 }
@@ -251,7 +249,6 @@ fun OpenCodeSettingsScreen(
                         backend.restartServer { err ->
                             restarting = false
                             if (err == null) toast(L.opencode.settings.opencodeRestarted) else toast(L.opencode.settings.restartFailedErr(err), ok = false)
-                            scope.launch { reload() }
                         }
                     },
                     enabled = !restarting,
@@ -293,14 +290,16 @@ fun OpenCodeSettingsScreen(
         ClaudeCard(Modifier.searchableSetting(
             SettingsSection.OPENCODE_PAGE, L.common.approvals, hint = L.opencode.settings.appliesToNewChatsAndTo,
             keywords = "permission mode ask auto", page = "DEFAULTS"
-        )) {
+        ).selectableGroup()) {
             listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT).forEach { m ->
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).selectable(selected = mode == m, role = Role.RadioButton) { backend.setPermissionMode(m) }.padding(vertical = 4.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).settingsFocusRing()
+                        .selectable(selected = mode == m, role = Role.RadioButton) { backend.setPermissionMode(m) }
+                        .heightIn(min = 48.dp).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = mode == m, onClick = { backend.setPermissionMode(m) }, modifier = Modifier.mergedIntoRow())
-                    Column {
+                    RadioButton(selected = mode == m, onClick = null, modifier = Modifier.padding(end = 12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(openCodeModeLabel(m), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                         Text(openCodeModeDescription(m), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     }
@@ -316,7 +315,7 @@ fun OpenCodeSettingsScreen(
             SettingsSection.OPENCODE_PAGE, L.opencode.settings.agentForNewChats, hint = L.opencode.settings.buildMakesChangesPlanOnlyReads,
             keywords = "build plan default mode", page = "DEFAULTS"
         )) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsActions {
                 agents.ifEmpty {
                     listOf(ai.antigem.data.agent.opencode.OpenCodeAgent("build", "build", ""), ai.antigem.data.agent.opencode.OpenCodeAgent("plan", "plan", ""))
                 }.forEach { a ->
@@ -575,9 +574,17 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) { Text(if (saving) L.common.saving else L.common.save) }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)) }
-
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                // A long endpoint error must remain readable without pinning the form offscreen.
+                val list = rememberLazyListState()
+                LaunchedEffect(error) { if (error != null) list.scrollToItem(0) }
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                    error?.let { message ->
+                        item(key = "error") {
+                            Text(message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp,
+                                modifier = Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                    }
                     item(key = "fields") {
                         Column {
                             OutlinedTextField(name, { name = it }, label = { Text(L.common.name) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -611,8 +618,8 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                     }
                     item(key = "models-header") {
                         Column(Modifier.padding(top = 14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(L.common.models, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                                Text(L.common.models, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                 if (fetching) CircularProgressIndicator(Modifier.size(16.dp).padding(end = 2.dp), strokeWidth = 2.dp, color = OpenCodeAccent)
                                 TextButton(onClick = { fetch() }, enabled = baseUrl.isNotBlank() && !fetching) {
                                     Icon(Icons.Outlined.Refresh, null, Modifier.size(16.dp))
@@ -659,10 +666,10 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                                 }
                             }
                             val allShownAdded = shown.isNotEmpty() && shown.all { models.containsKey(it.id) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                                 Text(
                                     L.opencode.settings.countAdded(models.size) + if (shown.size != rows.size) L.opencode.settings.countShown(shown.size) else "",
-                                    fontSize = 11.5.sp, color = dim, modifier = Modifier.weight(1f)
+                                    fontSize = 11.5.sp, color = dim
                                 )
                                 TextButton(onClick = {
                                     if (allShownAdded) shown.forEach { models.remove(it.id) }
@@ -673,7 +680,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                             }
                         }
                     }
-                    items(shown, key = { it.id }) { m ->
+                    items(shown, key = { "model:" + it.id }) { m ->
                         ProviderModelRow(
                             model = m,
                             added = models[m.id],
@@ -695,9 +702,11 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
 private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomModel?, onToggle: () -> Unit, onChange: (OpenCodeCustomModel) -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
     val cur = added ?: model
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onToggle).semantics { role = Role.Checkbox; toggleableState = ToggleableState(added != null) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = added != null, onCheckedChange = { onToggle() }, modifier = Modifier.mergedIntoRow())
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .settingsToggle(added != null, { onToggle() }, Role.Checkbox)
+            .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = added != null, onCheckedChange = null, modifier = Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f)) {
                 val title = model.name?.takeIf { it.isNotBlank() && it != model.id }
                 Text(title ?: model.id, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -712,7 +721,7 @@ private fun ProviderModelRow(model: OpenCodeCustomModel, added: OpenCodeCustomMo
                 if (facts.isNotEmpty()) Text(facts.joinToString(" · "), fontSize = 10.5.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (added != null) ModelCapabilityChips(added, onChange, Modifier.padding(start = 48.dp, bottom = 6.dp))
+        if (added != null) ModelCapabilityChips(added, onChange, Modifier.padding(bottom = 6.dp))
     }
 }
 

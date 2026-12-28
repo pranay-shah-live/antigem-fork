@@ -2158,7 +2158,6 @@ fun ChatScreen(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    shadowElevation = 8.dp,
                     tonalElevation = 6.dp
                 ) {
                     LazyColumn(

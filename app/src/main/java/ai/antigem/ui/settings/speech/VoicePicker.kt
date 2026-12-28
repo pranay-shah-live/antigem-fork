@@ -12,18 +12,27 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 
@@ -31,6 +40,19 @@ import kotlinx.coroutines.CancellationException
 internal fun VoiceSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean) {
     var browsing by remember { mutableStateOf(false) }
     val provider = p.provider
+    // Reopening the device list in the same foreground visit needn't bind a TTS
+    // engine again. Never retain account catalogs, keys or queries here.
+    var deviceCatalog by remember(store, Locale.getDefault()) { mutableStateOf<List<SpeechVoice>?>(null) }
+    if (deviceCatalog != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) deviceCatalog = null
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+    }
     val tag = if (chat) Modifier.searchableSetting(SettingsSection.READ_ALOUD, L.common.voice, keywords = "voice id reference name")
         else Modifier.searchableSetting(SettingsSection.JARVIS_ENGINE, L.common.voice, keywords = "voice id reference name")
     fun select(item: SpeechVoice) {
@@ -41,14 +63,18 @@ internal fun VoiceSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean
         browsing = false
     }
     if (provider == VoiceProvider.DEVICE) {
-        Row(tag.fillMaxWidth().settingsFocusRing().clickable(role = Role.Button) { browsing = true }
+        val selected = p.voiceLabel.ifBlank { p.voice.ifBlank { L.jarvis.settings.systemDefault } }
+        SettingsActions(tag.fillMaxWidth().settingsFocusRing().semantics { stateDescription = selected }
+            .clickable(role = Role.Button) { browsing = true }
             .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(L.common.voice, Modifier.weight(1f).padding(end = 8.dp),
+            Arrangement.SpaceBetween) {
+            Text(L.common.voice, Modifier.padding(end = 8.dp),
                 fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
-            Text(p.voiceLabel.ifBlank { p.voice.ifBlank { L.jarvis.settings.systemDefault } },
-                Modifier.weight(1f, fill = false), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
+            Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+                Text(selected, Modifier.weight(1f, fill = false), fontSize = 13.sp, lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(18.dp))
+            }
         }
     } else {
         VoiceInset {
@@ -69,22 +95,26 @@ internal fun VoiceSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean
             }
         }
     }
-    if (browsing && LocalSettingsPresented.current) VoiceBrowser(store, p, { browsing = false }, ::select)
+    if (browsing && LocalSettingsPresented.current) VoiceBrowser(store, p, deviceCatalog,
+        { deviceCatalog = it.takeIf { voices -> voices.isNotEmpty() } }, { browsing = false }, ::select)
 }
 
 @Composable
 internal fun LanguageSelection(store: VoiceProfiles, p: VoiceProfile, chat: Boolean) {
     var manual by remember { mutableStateOf(false) }
     val short = p.provider == VoiceProvider.ELEVEN
-    val codes = listOf("en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "hi-IN", "ne-NP", "bn-IN", "ur-PK",
-        "pt-BR", "it-IT", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "ar-SA", "ru-RU", "nl-NL", "tr-TR", "id-ID", "vi-VN")
-    val locales = (listOf(Locale.getDefault().toLanguageTag()) + codes).map { if (short) it.substringBefore('-') else it }
-    val options = (locales + p.language).filter { it.isNotBlank() }.distinct().map {
-        it to Locale.forLanguageTag(it).displayName.ifBlank { it }
+    val locale = Locale.getDefault()
+    val options = remember(locale, short, p.language) {
+        val codes = listOf(locale.toLanguageTag(), "en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "hi-IN", "ne-NP", "bn-IN", "ur-PK",
+            "pt-BR", "it-IT", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "ar-SA", "ru-RU", "nl-NL", "tr-TR", "id-ID", "vi-VN")
+        val locales = codes.map { if (short) it.substringBefore('-') else it }
+        (locales + p.language).filter { it.isNotBlank() }.distinct().map {
+            it to Locale.forLanguageTag(it).displayName.ifBlank { it }
+        }
     }
     val default = when (p.provider) {
         VoiceProvider.DEVICE -> L.jarvis.settings.systemDefault
-        VoiceProvider.GOOGLE -> Locale.US.displayName
+        VoiceProvider.GOOGLE -> "${L.common.default} · ${Locale.US.displayName}"
         else -> L.speech.automatic
     }
     fun setLanguage(tag: String) {
@@ -107,8 +137,12 @@ internal fun LanguageSelection(store: VoiceProfiles, p: VoiceProfile, chat: Bool
         val valid = if (short) code.trim().matches(Regex("[a-zA-Z]{2}"))
             else runCatching { Locale.Builder().setLanguageTag(code.trim()).build().language.isNotBlank() }.getOrDefault(false)
         AlertDialog(onDismissRequest = { manual = false }, title = { Text(L.speech.otherLanguage) },
-            text = { SettingsField(L.common.language, code, Modifier.fillMaxWidth(),
-                example = if (short) L.speech.shortCode else L.speech.longCode) { code = it } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SettingsField(L.common.language, code, Modifier.fillMaxWidth(),
+                        example = if (short) L.speech.shortCode else L.speech.longCode) { code = it }
+                }
+            },
             confirmButton = { TextButton(enabled = valid, onClick = { setLanguage(code.trim()); manual = false }) { Text(L.common.save) } },
             dismissButton = { TextButton({ manual = false }) { Text(L.common.cancel) } })
     }
@@ -122,7 +156,8 @@ private fun openAiVoices(model: String): List<SpeechVoice> {
 
 @Composable
 private fun VoiceBrowser(
-    store: VoiceProfiles, p: VoiceProfile, dismiss: () -> Unit, select: (SpeechVoice) -> Unit
+    store: VoiceProfiles, p: VoiceProfile, deviceCatalog: List<SpeechVoice>?,
+    onDeviceLoaded: (List<SpeechVoice>) -> Unit, dismiss: () -> Unit, select: (SpeechVoice) -> Unit
 ) {
     val context = LocalContext.current
     val remoteSearch = p.provider == VoiceProvider.FISH || p.provider == VoiceProvider.ELEVEN
@@ -132,11 +167,18 @@ private fun VoiceBrowser(
     var page by remember { mutableStateOf<String?>(null) }
     var next by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
-    var entries by remember { mutableStateOf(emptyList<SpeechVoice>()) }
-    var loading by remember { mutableStateOf(true) }
+    val local = remember(p.provider, p.modelId) {
+        when (p.provider) {
+            VoiceProvider.OPENAI -> openAiVoices(p.modelId)
+            VoiceProvider.DEVICE -> deviceCatalog
+            else -> null
+        }
+    }
+    var entries by remember(local) { mutableStateOf(local.orEmpty()) }
+    var loading by remember(local) { mutableStateOf(local == null) }
     var error by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
-    LaunchedEffect(p.copy(encryptedKey = ""), submitted, mine, page, retry) {
+    if (local == null) LaunchedEffect(p.copy(encryptedKey = ""), submitted, page, retry) {
         loading = true
         error = null
         next = null
@@ -145,12 +187,10 @@ private fun VoiceBrowser(
             list.scrollToItem(0)
         }
         try {
-            val data = when (p.provider) {
-                VoiceProvider.DEVICE -> VoicePage(deviceVoices(context))
-                VoiceProvider.OPENAI -> VoicePage(openAiVoices(p.modelId))
-                else -> SpeechApi.voices(store, p, submitted, mine, page)
-            }
+            val data = if (p.provider == VoiceProvider.DEVICE) VoicePage(deviceVoices(context))
+                else SpeechApi.voices(store, p, submitted, mine, page)
             entries = (entries + data.voices).distinctBy { it.id }
+            if (p.provider == VoiceProvider.DEVICE) onDeviceLoaded(entries)
             next = data.next
         } catch (e: CancellationException) {
             throw e
@@ -166,17 +206,21 @@ private fun VoiceBrowser(
         }
     }
     SettingsSheet(dismiss) {
-        SettingsGroupLabel(L.speech.browse)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            SettingsField(L.common.search, query, Modifier.weight(1f)) { query = it }
-            if (remoteSearch) TextButton(onClick = {
-                submitted = query.trim()
-                page = null
-                retry++
-            }) { Text(L.common.search) }
-        }
+        // Let the heading and field scroll away on a short screen with the keyboard open.
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).imePadding().selectableGroup(), state = list,
-            contentPadding = PaddingValues(vertical = 12.dp)) {
+            contentPadding = PaddingValues(bottom = 12.dp)) {
+            item {
+                SettingsGroupLabel(L.speech.browse)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    SettingsField(L.common.search, query, Modifier.weight(1f)) { query = it }
+                    if (remoteSearch) IconButton(enabled = !loading || submitted != query.trim(), onClick = {
+                        submitted = query.trim()
+                        page = null
+                        retry++
+                    }) { Icon(Icons.Outlined.Search, L.common.search) }
+                }
+            }
             if (p.provider == VoiceProvider.DEVICE) item {
                 CheckedSetting(L.jarvis.settings.systemDefault, p.voice.isEmpty()) { select(SpeechVoice("", "")) }
             }
@@ -184,7 +228,7 @@ private fun VoiceBrowser(
                 val label = if (voice.name.contains(voice.id)) voice.name else "${voice.name}\n${voice.id}"
                 CheckedSetting(label, voice.id == p.voice) { select(voice) }
             }
-            item {
+            if (loading || error != null || visible.isEmpty() || next != null) item {
                 VoiceInset {
                     when {
                         loading -> LinearProgressIndicator(Modifier.fillMaxWidth())

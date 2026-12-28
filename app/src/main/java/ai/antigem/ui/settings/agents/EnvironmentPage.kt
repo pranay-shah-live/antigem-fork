@@ -234,7 +234,7 @@ private fun EnvironmentEditor(
     if (deleting && initial != null) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text(L.settings.environment.deleteTitle) },
-        text = { Text(L.settings.environment.deleteBody(initial.name, scopes.first { it.first == originalScope }.second)) },
+        text = { SettingsDialogText(L.settings.environment.deleteBody(initial.name, scopes.first { it.first == originalScope }.second)) },
         confirmButton = {
             TextButton(onClick = { deleting = false; applyChange(true) }) {
                 Text(L.common.delete, color = MaterialTheme.colorScheme.error)

@@ -1,11 +1,13 @@
 package ai.antigem.ui.jarvis
 
 import ai.antigem.ui.settings.components.SettingsActions
+import ai.antigem.ui.settings.components.settingsFocusRing
 import ai.antigem.data.jarvis.JarvisAvatar
 import ai.antigem.i18n.L
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,9 +46,20 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -93,6 +106,7 @@ internal fun AvatarCropDialog(
     val scope = rememberCoroutineScope()
     var src by remember { mutableStateOf(source) }
     var zoom by remember { mutableFloatStateOf(1f) }
+    // Store pan in viewport units so resizing a floating window preserves the crop.
     var offset by remember { mutableStateOf(Offset.Zero) }
     var busy by remember { mutableStateOf(false) }
     val image = remember(src) { src.asImageBitmap() }
@@ -106,34 +120,68 @@ internal fun AvatarCropDialog(
                 val side = minOf(maxWidth, 320.dp, (maxHeight - 230.dp).coerceAtLeast(140.dp))
                 val v = with(LocalDensity.current) { side.toPx() }.coerceAtLeast(1f)
                 val base = v / minOf(src.width, src.height).coerceAtLeast(1)
-                fun clamp(o: Offset, z: Float): Offset {
-                    val mx = ((src.width * base * z - v) / 2f).coerceAtLeast(0f)
-                    val my = ((src.height * base * z - v) / 2f).coerceAtLeast(0f)
-                    return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+                fun limit(z: Float) = Offset(
+                    ((src.width * base * z / v - 1f) / 2f).coerceAtLeast(0f),
+                    ((src.height * base * z / v - 1f) / 2f).coerceAtLeast(0f)
+                )
+                fun transform(z: Float, pan: Offset = Offset.Zero): Boolean {
+                    if (busy) return false
+                    val next = z.coerceIn(1f, MAX_ZOOM)
+                    val max = limit(next)
+                    val at = offset * (next / zoom) + pan
+                    val moved = Offset(at.x.coerceIn(-max.x, max.x), at.y.coerceIn(-max.y, max.y))
+                    if (zoom == next && moved == offset) return false
+                    offset = moved
+                    zoom = next
+                    return true
                 }
+                // The picture moves physically under the crop circle, including in RTL.
+                fun move(dx: Int, dy: Int): Boolean {
+                    val max = limit(zoom)
+                    return transform(zoom, Offset(dx * maxOf(.05f, max.x / 10), dy * maxOf(.05f, max.y / 10)))
+                }
+                fun position(value: Float, limit: Float) = if (limit <= 0f) 50
+                    else (50f + 50f * value / limit).roundToInt().coerceIn(0, 100)
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth())
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().semantics { heading() })
                     Canvas(
-                        Modifier.size(side).clip(RoundedCornerShape(8.dp)).pointerInput(src, v) {
-                            detectTransformGestures { _, pan, gestureZoom, _ ->
-                                if (busy) return@detectTransformGestures
-                                val z = (zoom * gestureZoom).coerceIn(1f, MAX_ZOOM)
-                                offset = clamp(offset * (z / zoom) + pan, z)
-                                zoom = z
+                        Modifier.size(side).clip(RoundedCornerShape(8.dp)).settingsFocusRing()
+                            .onKeyEvent {
+                                if (it.type != KeyEventType.KeyDown) false else when (it.key) {
+                                    Key.DirectionLeft -> move(-1, 0)
+                                    Key.DirectionRight -> move(1, 0)
+                                    Key.DirectionUp -> move(0, -1)
+                                    Key.DirectionDown -> move(0, 1)
+                                    else -> false
+                                }
+                            }.semantics {
+                                val max = limit(zoom)
+                                contentDescription = L.components.a11y.image
+                                stateDescription = L.settings.personal.pillPositionValue(
+                                    position(offset.x, max.x), position(offset.y, max.y))
+                                if (!busy) customActions = buildList {
+                                    if (offset.x > -max.x) add(CustomAccessibilityAction(L.settings.extraKeys.moveLeft) { move(-1, 0) })
+                                    if (offset.x < max.x) add(CustomAccessibilityAction(L.settings.extraKeys.moveRight) { move(1, 0) })
+                                    if (offset.y > -max.y) add(CustomAccessibilityAction(L.settings.extraKeys.moveUp) { move(0, -1) })
+                                    if (offset.y < max.y) add(CustomAccessibilityAction(L.settings.extraKeys.moveDown) { move(0, 1) })
+                                }
+                            }.focusable(enabled = !busy).pointerInput(src, v) {
+                                detectTransformGestures { _, pan, gestureZoom, _ ->
+                                    transform(zoom * gestureZoom, pan * (1f / v))
+                                }
                             }
-                        }
                     ) {
                         val s = base * zoom
                         val w = src.width * s
                         val h = src.height * s
                         drawImage(
                             image, IntOffset.Zero, IntSize(image.width, image.height),
-                            IntOffset((size.width / 2f + offset.x - w / 2f).roundToInt(), (size.height / 2f + offset.y - h / 2f).roundToInt()),
+                            IntOffset((size.width / 2f + offset.x * v - w / 2f).roundToInt(), (size.height / 2f + offset.y * v - h / 2f).roundToInt()),
                             IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1))
                         )
                         val circle = Path().apply { addOval(Rect(Offset.Zero, size)) }
                         clipPath(circle, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.6f)) }
-                        drawCircle(Color.White.copy(alpha = 0.85f), radius = size.minDimension / 2f - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                        drawCircle(Color.White.copy(alpha = 0.85f), radius = (size.minDimension / 2f - 1.dp.toPx()).coerceAtLeast(0f), style = Stroke(1.5.dp.toPx()))
                     }
                     Text(
                         hint, fontSize = 12.sp,
@@ -141,7 +189,11 @@ internal fun AvatarCropDialog(
                     )
                     Slider(
                         value = zoom, valueRange = 1f..MAX_ZOOM, enabled = !busy,
-                        onValueChange = { z -> offset = clamp(offset * (z / zoom), z); zoom = z }
+                        modifier = Modifier.semantics {
+                            contentDescription = L.settings.personal.cropZoom
+                            stateDescription = L.settings.shell.percent((zoom * 100).roundToInt())
+                        },
+                        onValueChange = { transform(it) }
                     )
                     SettingsActions(Modifier.fillMaxWidth()) {
                         TextButton(enabled = !busy, onClick = {
@@ -161,7 +213,7 @@ internal fun AvatarCropDialog(
                             busy = true
                             val cur = src
                             val scale = base * zoom
-                            val o = offset
+                            val o = offset * v
                             scope.launch {
                                 val round = withContext(Dispatchers.Default) {
                                     try { render(cur, v, scale, o.x, o.y) } catch (_: Throwable) { null }

@@ -1,5 +1,8 @@
 package ai.antigem.ui.checkpoint
 
+import ai.antigem.data.files.storage.StorageEndpoint
+import ai.antigem.ui.settings.SettingsRecords
+import ai.antigem.ui.settings.forCurrentHost
 import ai.antigem.ui.settings.LocalSettingsReady
 import ai.antigem.ui.settings.LocalSettingsPresented
 import ai.antigem.ui.settings.components.*
@@ -7,6 +10,9 @@ import ai.antigem.ui.settings.connections.ConnectionCard
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,20 +55,19 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
  * checkpoints (space used, history with restore, clean up, delete).
  */
 @Composable
-fun ProjectCheckpointsScreen() {
+fun ProjectCheckpointsScreen() = SettingsRecords { endpoint -> CheckpointSettingsBody(endpoint) }
+
+@Composable
+private fun CheckpointSettingsBody(endpoint: StorageEndpoint) {
     val scope = rememberCoroutineScope()
     val settings by ProjectCheckpoints.settings.collectAsState()
     val changes by ProjectCheckpoints.changes.collectAsState()
@@ -73,40 +78,74 @@ fun ProjectCheckpointsScreen() {
     var deleteAllFor by remember { mutableStateOf<CheckpointProjectInfo?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
-    if (LocalSettingsReady.current) LaunchedEffect(changes, refresh) {
-        ProjectCheckpoints.projects().fold({ projects = it; loadError = null }, { loadError = it.message ?: L.checkpoint.projectCheckpoints.theBridgeDidNotAnswer })
+    // Closing search should not repeat an unchanged project scan on the same bridge.
+    var listed by remember(endpoint, changes, refresh) { mutableStateOf(false) }
+    if (LocalSettingsReady.current) LaunchedEffect(endpoint, changes, refresh) {
+        if (listed) return@LaunchedEffect
+        endpoint.forCurrentHost { ProjectCheckpoints.projects() }.fold({
+            projects = it
+            loadError = if (ProjectCheckpoints.settings.value == null) L.checkpoint.projectCheckpoints.theBridgeDidNotAnswer else null
+        }, { loadError = it.message ?: L.checkpoint.projectCheckpoints.theBridgeDidNotAnswer })
+        listed = true
     }
 
     val t = L.checkpoint.projectCheckpoints
-    val s = settings
+    // The shared settings flow may still describe the previous bridge. Publish controls and
+    // searchable anchors together once the current host has answered.
+    if (projects == null && loadError == null) {
+        SettingsList {
+            item("mode") {
+                SettingsCardRow {
+                    SettingsGroupLabel(t.checkpoints)
+                    Text(t.checkpointsWorkInGitProjectsOnly, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (LocalSettingsReady.current) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            }
+        }
+        return
+    }
+    val s = settings.takeIf { projects != null }
     val mode = s?.mode ?: CheckpointSettings.MODE_OFF
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    ai.antigem.ui.settings.search.searchDependency(loadError != null, "checkpoint.projectCheckpoints.checkpoints", t.checkpoints) {
+        it != "common.tryAgain"
+    }
+    ai.antigem.ui.settings.search.searchDependency(s != null && loadError == null, "checkpoint.projectCheckpoints.checkpoints", t.checkpoints) {
+        it == "common.tryAgain"
+    }
     SettingsForm {
         part("mode", "choice", "checkpoint.projectCheckpoints.checkpoints", "common.tryAgain") {
-            SettingsPreview() {
-                Text(L.settings.systemPages.checkpointExample)
-                Text(t.beforeEveryMessageYouSendClaude, style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.height(SettingsGap))
             SettingsCardRow {
                 SearchableSetting(SettingsSection.PROJECT_CHECKPOINTS, L.checkpoint.projectCheckpoints.checkpoints,
                     hint = L.checkpoint.projectCheckpoints.checkpointsWorkInGitProjectsOnly, keywords = "restore undo git snapshot") {
                     if (s == null || loadError != null) {
-                        Text(if (loadError == null) L.common.loading else t.checkpoints, Modifier.padding(16.dp))
+                        Text(t.checkpoints, Modifier.padding(16.dp))
                     } else SettingsChoice(t.checkpoints, mode, listOf(
                         CheckpointSettings.MODE_OFF to L.common.off,
                         CheckpointSettings.MODE_SELECTED to t.projectsIChoose,
                         CheckpointSettings.MODE_ALL to t.allGitProjects
                     )) { value ->
-                        if (mode != value) scope.launch { ProjectCheckpoints.updateSettings(mode = value).onFailure(::toastError) }
+                        if (mode != value) scope.launch { endpoint.forCurrentHost { ProjectCheckpoints.updateSettings(mode = value) }.onFailure(::toastError) }
                     }
                 }
-                Text(t.checkpointsWorkInGitProjectsOnly, Modifier.padding(16.dp), color = muted)
+                Text(t.checkpointsWorkInGitProjectsOnly, Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                    color = muted, style = MaterialTheme.typography.bodySmall)
                 loadError?.let {
                     Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { refresh++ }, modifier = Modifier.padding(horizontal = 16.dp)
                         .searchableSetting(SettingsSection.PROJECT_CHECKPOINTS, L.common.tryAgain)) { Text(L.common.tryAgain) }
                 }
+            }
+        }
+        if (s != null && loadError == null && mode != CheckpointSettings.MODE_OFF) part("sample", "sample") {
+            SettingsPreview {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary)
+                    Text(L.settings.systemPages.checkpointExample, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                }
+                Text(if (mode == CheckpointSettings.MODE_ALL) t.everyGitProjectGetsCheckpointsTurn else t.aNewChatInAProject,
+                    style = MaterialTheme.typography.bodySmall, color = muted)
             }
         }
         part("limits", "retention", "settings.systemPages.retention", "checkpoint.projectCheckpoints.deleteCheckpointsOlderThan",
@@ -119,52 +158,51 @@ fun ProjectCheckpointsScreen() {
                 SettingsCardRow {
                     SearchableSetting(SettingsSection.PROJECT_CHECKPOINTS, L.checkpoint.projectCheckpoints.deleteCheckpointsOlderThan, hint = L.checkpoint.projectCheckpoints.oldCheckpointsAreRemovedAutomaticallyThe, keywords = "retention days age cleanup") {
                         SettingsChoice(L.checkpoint.projectCheckpoints.deleteCheckpointsOlderThan, s.retentionDays, listOf(7 to L.settings.systemPages.days(7), 30 to L.settings.systemPages.days(30), 90 to L.settings.systemPages.days(90), 0 to L.common.never)) {
-                            scope.launch { ProjectCheckpoints.updateSettings(retentionDays = it).onFailure(::toastError) }
+                            scope.launch { endpoint.forCurrentHost { ProjectCheckpoints.updateSettings(retentionDays = it) }.onFailure(::toastError) }
                         }
                     }
                     SettingsRule()
                     SearchableSetting(SettingsSection.PROJECT_CHECKPOINTS, L.checkpoint.projectCheckpoints.atMostPerChat, keywords = "limit count maximum") {
                         SettingsChoice(L.checkpoint.projectCheckpoints.atMostPerChat, s.maxPerChat, listOf(50 to "50", 100 to "100", 200 to "200", 0 to L.checkpoint.projectCheckpoints.noLimit)) {
-                            scope.launch { ProjectCheckpoints.updateSettings(maxPerChat = it).onFailure(::toastError) }
+                            scope.launch { endpoint.forCurrentHost { ProjectCheckpoints.updateSettings(maxPerChat = it) }.onFailure(::toastError) }
                         }
                     }
                     SettingsRule()
                     SearchableSetting(SettingsSection.PROJECT_CHECKPOINTS, L.checkpoint.projectCheckpoints.spacePerProject, keywords = "storage size limit disk") {
-                        SettingsChoice(L.checkpoint.projectCheckpoints.spacePerProject, s.maxProjectMb, listOf(200 to "200 MB", 500 to "500 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to L.checkpoint.projectCheckpoints.noLimit)) {
-                            scope.launch { ProjectCheckpoints.updateSettings(maxProjectMb = it).onFailure(::toastError) }
+                        SettingsChoice(L.checkpoint.projectCheckpoints.spacePerProject, s.maxProjectMb, listOf(200 to L.settings.connections.sizeMb(200), 500 to L.settings.connections.sizeMb(500), 1024 to L.settings.connections.sizeGb(1), 2048 to L.settings.connections.sizeGb(2), 0 to L.checkpoint.projectCheckpoints.noLimit)) {
+                            scope.launch { endpoint.forCurrentHost { ProjectCheckpoints.updateSettings(maxProjectMb = it) }.onFailure(::toastError) }
                         }
                     }
                     SettingsRule()
                     SearchableSetting(SettingsSection.PROJECT_CHECKPOINTS, L.checkpoint.projectCheckpoints.skipFilesLargerThan, keywords = "file size limit big") {
-                        SettingsChoice(L.checkpoint.projectCheckpoints.skipFilesLargerThan, s.maxFileMb, listOf(5 to "5 MB", 20 to "20 MB", 50 to "50 MB", 100 to "100 MB")) {
-                            scope.launch { ProjectCheckpoints.updateSettings(maxFileMb = it).onFailure(::toastError) }
+                        SettingsChoice(L.checkpoint.projectCheckpoints.skipFilesLargerThan, s.maxFileMb, listOf(5 to L.settings.connections.sizeMb(5), 20 to L.settings.connections.sizeMb(20), 50 to L.settings.connections.sizeMb(50), 100 to L.settings.connections.sizeMb(100))) {
+                            scope.launch { endpoint.forCurrentHost { ProjectCheckpoints.updateSettings(maxFileMb = it) }.onFailure(::toastError) }
                         }
                     }
                     Text(t.oldCheckpointsAreRemovedAutomaticallyThe, Modifier.padding(16.dp), color = muted)
                 }
-            } else ConnectionCard { Text(if (loadError == null) L.common.loading else t.theBridgeDidNotAnswer) }
+            }
         }
-        part("projects", "heading") {
+        if (s != null && loadError == null) part("projects", "heading") {
             SettingsGroupLabel(L.common.projects)
-            if (projects.isNullOrEmpty() && loadError == null) ConnectionCard {
-                Text(when {
-                    projects == null -> L.common.loading
-                    mode == CheckpointSettings.MODE_OFF -> t.turnCheckpointsOnAboveThenStart
-                    else -> t.noProjectHasCheckpointsYetThey
-                })
+            if (projects.isNullOrEmpty()) ConnectionCard {
+                Text(if (mode == CheckpointSettings.MODE_OFF) t.turnCheckpointsOnAboveThenStart else t.noProjectHasCheckpointsYetThey)
             }
         }
         if (loadError == null) projects.orEmpty().forEach { p ->
             part("project:" + p.path, "project") {
                 ProjectCard(p, mode,
-                    onToggle = { on -> scope.launch { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off").onFailure(::toastError) } },
+                    onToggle = { on -> scope.launch {
+                        endpoint.forCurrentHost { ProjectCheckpoints.setDecision(p.path, if (on) "on" else "off") }
+                            .onFailure(::toastError)
+                    } },
                     onHistory = { historyFor = p }, onClean = { cleanFor = p }, onDeleteAll = { deleteAllFor = p })
             }
         }
         part("scope", "note") {
             ConnectionCard {
                 Text(t.goodToKnow, style = MaterialTheme.typography.titleMedium)
-                listOf(t.onlyFilesInsideTheProjectGo, t.filesYourGitignoreIgnoresAndNode, t.aRestoreFirstSavesTheFiles,
+                listOf(t.beforeEveryMessageYouSendClaude, t.onlyFilesInsideTheProjectGo, t.filesYourGitignoreIgnoresAndNode, t.aRestoreFirstSavesTheFiles,
                     t.goingBackInAChatEdit, t.theCopiesLiveWithTheBridge).forEach { Text(it, color = muted) }
             }
         }
@@ -174,7 +212,7 @@ fun ProjectCheckpointsScreen() {
         val project = projects?.find { it.path == selected.path } ?: selected
         Dialog(onDismissRequest = { historyFor = null }) {
             Surface(shape = RoundedCornerShape(16.dp)) {
-                CheckpointHistory(project, onBack = { historyFor = null }, onClean = { cleanFor = project },
+                CheckpointHistory(endpoint, project, onBack = { historyFor = null }, onClean = { cleanFor = project },
                     onDeleteAll = { deleteAllFor = project })
             }
         }
@@ -183,7 +221,7 @@ fun ProjectCheckpointsScreen() {
         CleanOldDialog(p, onDismiss = { cleanFor = null }) { days ->
             cleanFor = null
             scope.launch {
-                ProjectCheckpoints.delete(p.path, olderThanDays = days).fold(
+                endpoint.forCurrentHost { ProjectCheckpoints.delete(p.path, olderThanDays = days) }.fold(
                     { r -> AppToastHelper.showToast(L.checkpoint.projectCheckpoints.deletedCheckpointsFreed(r.deleted, formatBytes((r.sizeBefore - r.sizeAfter).coerceAtLeast(0))), ChatToastType.SUCCESS) },
                     ::toastError
                 )
@@ -198,12 +236,10 @@ fun ProjectCheckpointsScreen() {
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(L.checkpoint.projectCheckpoints.deleteAllCheckpoints, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(L.checkpoint.projectCheckpoints.everyCheckpointOfNameIsDeleted(p.name, formatBytes(p.sizeBytes)), fontSize = 14.sp, lineHeight = 20.sp)
-                    Row(Modifier.padding(top = 10.dp).clickable { forget = !forget }.semantics { role = Role.Checkbox; toggleableState = ToggleableState(forget) }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = forget, onCheckedChange = { forget = it }, modifier = Modifier.mergedIntoRow())
-                        Text(L.checkpoint.projectCheckpoints.alsoForgetMyAnswerForThis, fontSize = 13.5.sp)
-                    }
+                    SettingsCheckbox(L.checkpoint.projectCheckpoints.alsoForgetMyAnswerForThis, forget,
+                        { forget = it }, horizontalPadding = 0.dp, modifier = Modifier.padding(top = 10.dp))
                 }
             },
             confirmButton = {
@@ -211,7 +247,7 @@ fun ProjectCheckpointsScreen() {
                     deleteAllFor = null
                     if (historyFor?.path == p.path) historyFor = null
                     scope.launch {
-                        ProjectCheckpoints.delete(p.path, all = true, forget = forget).fold(
+                        endpoint.forCurrentHost { ProjectCheckpoints.delete(p.path, all = true, forget = forget) }.fold(
                             { AppToastHelper.showToast(L.checkpoint.projectCheckpoints.allCheckpointsOfNameDeleted(p.name), ChatToastType.SUCCESS) }, ::toastError
                         )
                     }
@@ -249,7 +285,7 @@ private fun ProjectCard(
             SettingsSwitch(p.name, switchOn, onToggle, enabled = mode != CheckpointSettings.MODE_OFF && p.exists && p.isGit,
                 hint = p.path)
             Spacer(Modifier.height(8.dp))
-            FlowRow(Modifier.padding(horizontal = 16.dp)) {
+            FlowRow(Modifier.padding(horizontal = 16.dp).semantics(mergeDescendants = true) {}, itemVerticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(color))
                 Spacer(Modifier.width(6.dp))
                 Text(status, fontSize = 12.sp, color = color, fontWeight = FontWeight.Medium)
@@ -266,14 +302,15 @@ private fun ProjectCard(
                 Text(L.checkpoint.projectCheckpoints.runGitInitInThisFolder, Modifier.padding(horizontal = 16.dp), fontSize = 11.5.sp, color = muted)
             }
             if (p.hasData) {
+                fun action(label: String) = Modifier.semantics { contentDescription = "$label · ${p.name}" }
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onHistory) {
+                    TextButton(onClick = onHistory, modifier = action(L.checkpoint.projectCheckpoints.history)) {
                         Icon(Icons.Outlined.History, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(L.checkpoint.projectCheckpoints.history)
                     }
-                    TextButton(onClick = onClean) {
+                    TextButton(onClick = onClean, modifier = action(L.checkpoint.projectCheckpoints.cleanOld)) {
                         Icon(Icons.Outlined.CleaningServices, null, Modifier.size(16.dp)); Spacer(Modifier.width(5.dp)); Text(L.checkpoint.projectCheckpoints.cleanOld)
                     }
-                    TextButton(onClick = onDeleteAll) {
+                    TextButton(onClick = onDeleteAll, modifier = action(L.checkpoint.projectCheckpoints.deleteAll)) {
                         Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(16.dp), tint = AppColors.danger); Spacer(Modifier.width(5.dp))
                         Text(L.checkpoint.projectCheckpoints.deleteAll, color = AppColors.danger)
                     }
@@ -292,12 +329,12 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text(L.checkpoint.projectCheckpoints.cleanOldCheckpoints, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
                 Text(L.checkpoint.projectCheckpoints.deleteTheCheckpointsOfNameOlder(p.name), fontSize = 14.sp)
                 Spacer(Modifier.height(6.dp))
                 listOf(1, 3, 7, 30).map { it to if (it == 1) L.settings.systemPages.oneDay else L.settings.systemPages.days(it) }.forEach { (d, label) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { days = d }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = days == d, onClick = { days = d })
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).selectable(days == d, role = Role.RadioButton) { days = d }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = days == d, onClick = null, modifier = Modifier.size(48.dp))
                         Text(label, fontSize = 14.sp)
                     }
                 }
@@ -311,14 +348,17 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
 
 /** One project's checkpoints, newest first: tap one to see what it would change and restore it (files only). */
 @Composable
-private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit, onClean: () -> Unit, onDeleteAll: () -> Unit) {
+private fun CheckpointHistory(
+    endpoint: StorageEndpoint, project: CheckpointProjectInfo, onBack: () -> Unit,
+    onClean: () -> Unit, onDeleteAll: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val changes by ProjectCheckpoints.changes.collectAsState()
     var items by remember { mutableStateOf<List<CheckpointSummary>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<CheckpointSummary?>(null) }
     LaunchedEffect(project.path, changes) {
-        ProjectCheckpoints.history(project.path).fold({ items = it; error = null }, { error = it.message })
+        endpoint.forCurrentHost { ProjectCheckpoints.history(project.path) }.fold({ items = it; error = null }, { error = it.message })
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize()) {
@@ -348,9 +388,10 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, onBack: () -> Unit
             projectPath = project.path,
             checkpoint = cp,
             onDismiss = { open = null },
+            ownerCurrent = endpoint::current,
             onDelete = {
                 open = null
-                scope.launch { ProjectCheckpoints.delete(project.path, ids = listOf(cp.id)).onFailure(::toastError) }
+                scope.launch { endpoint.forCurrentHost { ProjectCheckpoints.delete(project.path, ids = listOf(cp.id)) }.onFailure(::toastError) }
             }
         )
     }

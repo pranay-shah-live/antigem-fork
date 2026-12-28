@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.foundation.UiDropdownMenu
+import ai.antigem.ui.foundation.dropdownOutline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
@@ -99,8 +100,7 @@ internal fun AppDropdownMenu(
     modifier: Modifier = Modifier,
     shape: Shape = MenuDefaults.shape,
     containerColor: Color = MenuDefaults.containerColor,
-    shadowElevation: Dp = MenuDefaults.ShadowElevation,
-    border: BorderStroke? = null,
+    border: BorderStroke = dropdownOutline(),
     content: @Composable ColumnScope.() -> Unit
 ) {
     var lastProperties by remember { mutableStateOf(PopupProperties(focusable = true)) }
@@ -118,14 +118,13 @@ internal fun AppDropdownMenu(
     } else lastProperties
     val show = expanded && overlayReady(properties.focusable, onDismissRequest)
     if (show && !properties.focusable) BackHandler(onBack = onDismissRequest)
-    DropdownMenu(
+    UiDropdownMenu(
         expanded = show,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         properties = properties,
         shape = shape,
         containerColor = containerColor,
-        shadowElevation = shadowElevation,
         border = border,
         content = content
     )

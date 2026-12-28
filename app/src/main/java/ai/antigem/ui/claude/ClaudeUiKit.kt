@@ -45,6 +45,12 @@ import ai.antigem.ui.components.ClaudeAccent
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.components.a11yMinTouchTarget
+import ai.antigem.ui.settings.components.SettingsActions
+import ai.antigem.ui.settings.components.inSettingsPage
+import ai.antigem.ui.settings.components.settingsFocusRing
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun claudeCardColor(): Color = ai.antigem.theme.AppColors.card
@@ -125,7 +131,7 @@ fun usageColor(fraction: Double): Color = when {
 fun UsageBar(label: String, usedFraction: Double, resetText: String?, modifier: Modifier = Modifier, compact: Boolean = false) {
     val color = usageColor(usedFraction)
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        @Composable fun labels() {
             Text(label, fontSize = if (compact) 10.5.sp else 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
             Text(
                 L.settings.agents.percent((usedFraction * 100).toInt()) + (resetText?.let { " · " + L.settings.agents.resetInfo(it) } ?: ""),
@@ -133,6 +139,9 @@ fun UsageBar(label: String, usedFraction: Double, resetText: String?, modifier: 
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             )
         }
+        if (inSettingsPage()) {
+            SettingsActions(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.SpaceBetween) { labels() }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { labels() }
         Spacer(Modifier.height(3.dp))
         Box(
             Modifier.fillMaxWidth().height(if (compact) 4.dp else 6.dp).clip(RoundedCornerShape(3.dp))
@@ -161,11 +170,14 @@ fun ControlChip(
 ) {
     // Chat tools have a glyph. Text-only choices in Claude settings keep their selected pill.
     val flat = icon != null
+    val choice = !flat && onLongClick == null && inSettingsPage()
     val tint = if (flat) lerp(color, MaterialTheme.colorScheme.onSurface, if (highlighted) .32f else .17f) else color
     Surface(
-        // TalkBack on: a tappable chip is at least 48dp (nothing changes otherwise)
-        modifier = modifier.a11yMinTouchTarget(LocalTalkBackOn.current && (onClick != null || onLongClick != null)).clip(RoundedCornerShape(14.dp)).then(
+        modifier = modifier.a11yMinTouchTarget(choice || (LocalTalkBackOn.current && (onClick != null || onLongClick != null)))
+            .clip(RoundedCornerShape(14.dp)).then(
             when {
+                choice -> Modifier.settingsFocusRing().selectable(highlighted, enabled = onClick != null,
+                    role = Role.RadioButton) { onClick?.invoke() }
                 onLongClick != null -> Modifier.combinedClickable(
                     onLongClickLabel = onLongClickLabel,
                     onLongClick = onLongClick,
@@ -177,7 +189,8 @@ fun ControlChip(
         ),
         shape = RoundedCornerShape(14.dp),
         color = if (flat) Color.Transparent else if (highlighted) color.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.background) else MaterialTheme.colorScheme.background,
-        border = if (flat) null else BorderStroke(1.dp, if (highlighted) color.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+        border = if (flat) null else BorderStroke(if (choice && highlighted) 2.dp else 1.dp,
+            if (highlighted) color.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
     ) {
         Row(Modifier.padding(horizontal = if (flat) 7.dp else 9.dp, vertical = if (flat) 7.dp else 5.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) {
@@ -185,7 +198,8 @@ fun ControlChip(
                 Spacer(Modifier.width(5.dp))
             }
             if (flat) Text(text, style = ChatType.effort, color = tint, maxLines = 1)
-            else Text(text, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tint, maxLines = 1)
+            else Text(text, fontSize = if (choice) 13.sp else 11.5.sp, fontWeight = FontWeight.SemiBold,
+                color = tint, maxLines = if (choice) Int.MAX_VALUE else 1)
         }
     }
 }

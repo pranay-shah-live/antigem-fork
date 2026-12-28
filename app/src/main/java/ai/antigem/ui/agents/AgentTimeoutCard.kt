@@ -2,6 +2,7 @@ package ai.antigem.ui.agents
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,6 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.i18n.L
 import ai.antigem.ui.claude.ClaudeCard
+import ai.antigem.ui.settings.components.SettingsActions
 
 private const val MIN_CUSTOM_TIMEOUT_SEC = 10
 private const val MAX_CUSTOM_TIMEOUT_SEC = 86_400
@@ -80,6 +85,7 @@ fun AgentTimeoutCard(
     )
 
     fun applyCustom() {
+        if (saving) return
         val v = customText.trim().toIntOrNull()
         if (v == null || v < MIN_CUSTOM_TIMEOUT_SEC) {
             customError = L.agents.timeout.minSecondsError
@@ -92,23 +98,25 @@ fun AgentTimeoutCard(
     }
 
     ClaudeCard(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Timer, null, tint = accent, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(L.agents.timeout.responseTimeout, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            if (saving) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
-            } else {
+        SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Timer, null, tint = accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(L.agents.timeout.responseTimeout, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            }
+            // Keep the readout's space while saving to avoid moving the choices underneath it.
+            Box(contentAlignment = Alignment.Center) {
                 Text(
                     formatTimeoutDuration(seconds, zeroLabel),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
-                    modifier = Modifier
+                    modifier = Modifier.then(if (saving) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier)
                         .clip(RoundedCornerShape(8.dp))
                         .background(accent.copy(alpha = 0.14f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
+                if (saving) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -155,7 +163,7 @@ fun AgentTimeoutCard(
         }
         if (customOpen) {
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsActions(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = customText,
                     onValueChange = {
@@ -168,13 +176,14 @@ fun AgentTimeoutCard(
                     isError = customError != null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { applyCustom() }),
-                    modifier = Modifier.weight(1f)
+                    enabled = !saving,
+                    modifier = Modifier.widthIn(max = 220.dp)
                 )
                 Button(
                     onClick = { applyCustom() },
                     enabled = !saving && customText.isNotBlank(),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = MaterialTheme.colorScheme.onPrimary)
                 ) {
                     Text(L.agents.timeout.apply, fontSize = 12.5.sp)
                 }

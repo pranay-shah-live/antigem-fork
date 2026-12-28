@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -77,7 +79,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     var enablingViaAdb by remember { mutableStateOf(false) }
     var adbError by remember(accessMode) { mutableStateOf<String?>(null) }
     val adbDevice = adb.connectedDevice
-    if (active) LaunchedEffect(Unit) {
+    if (active && accessMode == DeviceAccess.Mode.SHIZUKU) LaunchedEffect(Unit) {
         while (true) {
             ShizukuShell.refresh()
             delay(2000)
@@ -217,7 +219,9 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 Text(L.settings.androidAutomation.thenAddTheMcp, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                 Hint(L.settings.androidAutomation.inSettingsMcpServersAntigravityOr)
                 var details by rememberSaveable { mutableStateOf(false) }
-                TextButton(onClick = { details = !details }, modifier = Modifier.searchableSetting(
+                TextButton(onClick = { details = !details }, modifier = Modifier.semantics {
+                    stateDescription = if (details) L.components.a11y.expanded else L.components.a11y.collapsed
+                }.searchableSetting(
                     SettingsSection.ANDROID_AUTOMATION, L.settings.setup.tools)) { Text(L.settings.setup.tools) }
                 if (details) {
                     val names = remember(context) {

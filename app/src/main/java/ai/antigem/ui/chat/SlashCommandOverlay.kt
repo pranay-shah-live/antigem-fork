@@ -6,6 +6,7 @@ import ai.antigem.ui.components.LocalChatOverlays
 import ai.antigem.ui.components.LocalChatPage
 import ai.antigem.ui.components.PickerHeading
 import ai.antigem.ui.components.rememberChatConfirmation
+import ai.antigem.ui.components.solidDropdown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import androidx.compose.foundation.background
@@ -135,10 +135,10 @@ fun SlashCommandOverlay(
         val visuals = GlassPopupDefaults.visuals()
         Modifier.appGlassPanel(
             backdrop = page, shape = shape, style = visuals.style, material = visuals.material,
-            stroke = visuals.stroke, shadow = visuals.shadow, alpha = visuals.alpha
+            stroke = visuals.stroke, shadow = null, alpha = visuals.alpha
         )
     } else {
-        Modifier.shadow(8.dp, shape).clip(shape).background(colors.surfaceContainer)
+        Modifier.solidDropdown(shape, colors.surfaceContainer)
     }
     BoxWithConstraints(
         modifier.fillMaxSize().then(panel).semantics { paneTitle = title }

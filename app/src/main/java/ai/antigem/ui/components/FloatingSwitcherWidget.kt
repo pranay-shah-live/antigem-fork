@@ -114,6 +114,16 @@ const val FLOATING_SWITCHER_ARROW_ICON = "arrow"
 fun floatingSwitcherHandleIcon(id: String): ImageVector =
     FloatingSwitcherHandleIcons.firstOrNull { it.first == id }?.second ?: FloatingSwitcherHandleIcons.first().second
 
+/** The directional handle points away from its physical anchor, including in previews. */
+internal fun floatingSwitcherPillIcon(
+    id: String, vertical: Boolean, anchorRight: Boolean, anchorBottom: Boolean
+): ImageVector = when {
+    id != FLOATING_SWITCHER_ARROW_ICON -> floatingSwitcherHandleIcon(id)
+    vertical -> if (anchorBottom) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore
+    anchorRight -> Icons.Outlined.ChevronLeft
+    else -> Icons.Outlined.ChevronRight
+}
+
 /** Non-state bookkeeping used by the gesture handler (updating it must not trigger recomposition). */
 private class SwitcherHitState {
     var widgetCoords: LayoutCoordinates? = null
@@ -247,14 +257,7 @@ fun FloatingSwitcherWidget(
     val currentSavedPosXRatio by rememberUpdatedState(savedPosXRatio)
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    // The pill's icon. The "arrow" choice points toward where the bar opens (away from the anchored corner).
-    val pillIcon: ImageVector = handleIconOverride ?: if (handleIcon == FLOATING_SWITCHER_ARROW_ICON) {
-        if (isVertical) {
-            if (anchorBottom) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore
-        } else {
-            if (anchorRight) Icons.Outlined.ChevronLeft else Icons.Outlined.ChevronRight
-        }
-    } else floatingSwitcherHandleIcon(handleIcon)
+    val pillIcon = handleIconOverride ?: floatingSwitcherPillIcon(handleIcon, isVertical, anchorRight, anchorBottom)
 
     // Directional arrow in the expanded panel: collapse points back to the anchor.
     val collapseArrowIcon: ImageVector = if (isVertical) {
@@ -844,10 +847,8 @@ internal fun FloatingSwitcherItemButton(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = CircleShape,
-        color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.20f) else Color.Transparent,
-        border = if (isSelected) BorderStroke(1.dp, ClaudeTerracotta.copy(alpha = 0.5f)) else null,
+    FloatingSwitcherItem(
+        icon, contentDescription, isSelected,
         modifier = modifier
             .size(36.dp)
             .clip(CircleShape)
@@ -858,6 +859,19 @@ internal fun FloatingSwitcherItemButton(
                 onLongClick = onLongClick,
                 onClick = onClick
             )
+    )
+}
+
+/** The same plate and symbol can be used without a gesture target in a miniature. */
+@Composable
+internal fun FloatingSwitcherItem(
+    icon: ImageVector, contentDescription: String?, isSelected: Boolean, modifier: Modifier
+) {
+    Surface(
+        shape = CircleShape,
+        color = if (isSelected) ClaudeTerracotta.copy(alpha = 0.20f) else Color.Transparent,
+        border = if (isSelected) BorderStroke(1.dp, ClaudeTerracotta.copy(alpha = 0.5f)) else null,
+        modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

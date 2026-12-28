@@ -17,7 +17,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.local.*
 import ai.antigem.ui.components.rememberFilePickerLauncher
-import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.settings.home.DirectoryLinks
 import android.Manifest
 import android.content.Context
@@ -182,7 +181,7 @@ internal fun BackupsSubScreen(openSetup: () -> Unit, onStopServer: () -> Unit) {
             icon = { Icon(Icons.Outlined.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             title = { Text(L.settings.dialog.stopTheServerFirst, fontWeight = FontWeight.SemiBold) },
             text = {
-                Text(
+                SettingsDialogText(
                     L.settings.dialog.theAgyIdeBridgeAndHub(actionName),
                     fontSize = 13.sp
                 )
@@ -262,26 +261,9 @@ internal fun BackupsSubScreen(openSetup: () -> Unit, onStopServer: () -> Unit) {
                         }
                     }
                     envBackupDirError?.let { Text(it, fontSize = 12.sp, color = ai.antigem.theme.AppColors.danger) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { envBackupIncludeSecrets = !envBackupIncludeSecrets }
-                            .semantics { role = Role.Checkbox; toggleableState = ToggleableState(envBackupIncludeSecrets) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = envBackupIncludeSecrets, onCheckedChange = { envBackupIncludeSecrets = it }, modifier = Modifier.mergedIntoRow())
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(L.settings.dialog.includeSshKeysAndSignIns, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                L.settings.dialog.sshKeysAgentAndGithubLogins,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                            )
-                        }
-                    }
+                    SettingsCheckbox(L.settings.dialog.includeSshKeysAndSignIns, envBackupIncludeSecrets,
+                        { envBackupIncludeSecrets = it }, hint = L.settings.dialog.sshKeysAgentAndGithubLogins,
+                        horizontalPadding = 0.dp)
                     if (envBackupIncludeSecrets) {
                         BackupNote(L.settings.dialog.neverShareThisBackupWithAnyone)
                     }

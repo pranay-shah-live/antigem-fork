@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 enum class JarvisSettingsPage {
@@ -44,10 +45,10 @@ internal fun JarvisSettingsScreen(section: SettingsSection, statuses: List<Agent
             JarvisSettingsPage.PERSONALITY -> Personality()
             JarvisSettingsPage.WAKE -> WakeJarvis(open)
             JarvisSettingsPage.LISTEN -> {
-                PausePreview()
                 DirectoryLinks(JARVIS_SEND to icons.Schedule, JARVIS_FOLLOW_UP to icons.QuestionAnswer,
                     JARVIS_INTERRUPTIONS to icons.PauseCircle, JARVIS_RECOGNITION to icons.Hearing,
                     JARVIS_SHORTCUTS to icons.KeyboardVoice, open = open)
+                PausePreview()
             }
             JarvisSettingsPage.SEND -> WhenToSend()
             JarvisSettingsPage.FOLLOW_UP -> FollowUp()
@@ -65,9 +66,9 @@ internal fun JarvisSettingsScreen(section: SettingsSection, statuses: List<Agent
             JarvisSettingsPage.COMMAND_CENTER -> CommandCenter()
             JarvisSettingsPage.APPROVALS -> Approvals()
             JarvisSettingsPage.SCREEN -> {
-                ScreenPreview()
                 DirectoryLinks(JARVIS_CONVERSATION to icons.ChatBubbleOutline, JARVIS_OUTSIDE to icons.Layers,
                     JARVIS_AVATAR to icons.Face, open = open)
+                ScreenPreview()
             }
             JarvisSettingsPage.CONVERSATION -> ConversationDisplay()
             JarvisSettingsPage.OUTSIDE -> OutsideApp()
@@ -90,9 +91,10 @@ private fun Overview(checks: Map<AgentKind, Boolean>, open: (SettingsSection) ->
         it == "jarvis.settings.floatingButtonVoice"
     }
     SettingsCardRow {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             IdleOrb(40.dp, 0, false)
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(when {
                     !enabled -> L.common.off
                     voice -> L.settings.assistants.voiceAndChat

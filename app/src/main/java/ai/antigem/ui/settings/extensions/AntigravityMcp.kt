@@ -68,9 +68,12 @@ internal fun AntigravityMcp(
     var serverToDelete by remember { mutableStateOf<String?>(null) }
     val serverList = remember { BringIntoViewRequester() }
     val deviceId = currentMcpDeviceId()
-    if (LocalSettingsReady.current) LaunchedEffect(Unit) {
+    val hub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
+    var requested by remember(hub, deviceId) { mutableStateOf(false) }
+    if (LocalSettingsReady.current) LaunchedEffect(hub, deviceId) {
         // Looking at Settings should never reconnect servers or open an OAuth browser.
-        if (!isLoading && !isRefreshing) onLoad()
+        if (!requested && !isLoading && !isRefreshing) onLoad()
+        requested = true
     }
     AgentColumn {
         AgentCard {

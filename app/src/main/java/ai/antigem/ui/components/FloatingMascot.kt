@@ -20,7 +20,9 @@ import ai.antigem.ui.components.pet.packLines
 import ai.antigem.ui.components.pet.PetMenuLabels
 import ai.antigem.ui.components.pet.pack.PackLook
 import ai.antigem.ui.components.pet.pack.PetPacks
+import ai.antigem.ui.components.pet.pack.SpritePetArt
 import ai.antigem.ui.components.pet.drawPet
+import ai.antigem.ui.components.pet.petLoop
 import ai.antigem.ui.components.pet.runPetLoop
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -65,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -356,7 +359,12 @@ fun PetPreview(
     live: Boolean = true,
     /** Waits this long before it starts moving (a page sliding in stays smooth). */
     startDelayMs: Long = 0L,
-    previewSettings: ai.antigem.ui.components.pet.PetSettings? = null
+    previewSettings: ai.antigem.ui.components.pet.PetSettings? = null,
+    /** Settings owns the pack version and drives trials only from its local controller. */
+    localOnly: Boolean = false,
+    /** A bounded Settings stage fits the largest choice once, keeping smaller sizes proportional. */
+    stageMaxZoom: Float? = null,
+    stageMaxLook: Float = packLook.size
 ) {
     val density = LocalDensity.current.density
     val sim = remember(density) {
@@ -370,7 +378,7 @@ fun PetPreview(
             tuning = PetTuning(restAfterS = 4f, sleepAfterS = 45f, wander = false, haptics = haptics)
         }
     }
-    val packsVersion by PetPacks.version.collectAsState()
+    val packsVersion = if (packId != null && !localOnly) PetPacks.version.collectAsState().value else 0
     val art: PetArt = remember(kind, look.palette, look.option(kind), density, packId, packLook, workAnim, packsVersion) {
         if (packId != null) createPackArt(packId, packLook, workAnim, density) ?: createPetArt(PetKind.GEMMY, PetLook(), density)
         else createPetArt(kind, look, density)
@@ -389,20 +397,26 @@ fun PetPreview(
         controller?.sim = sim
     }
     LaunchedEffect(art) { sim.poke() }
+    if (localOnly) DisposableEffect(sim) {
+        onDispose { sim.art = null }
+    }
     val started = remember { booleanArrayOf(false) }
-    LaunchedEffect(sim, live) {
+    LaunchedEffect(sim, live, localOnly) {
         if (!live) return@LaunchedEffect
         // only the first start waits; scrolled back into view it moves again at once
         if (!started[0] && startDelayMs > 0L) kotlinx.coroutines.delay(startDelayMs)
         started[0] = true
-        runPetLoop(sim)
+        if (localOnly) petLoop(sim) else runPetLoop(sim)
     }
 
+    val frame = if (localOnly && art is SpritePetArt) {
+        remember(art.pack.index, density, stageMaxLook) { art.previewBounds(stageMaxLook) }
+    } else null
+    val stage = frame != null && stageMaxZoom != null
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         // Taller than wide: antennas, ears and the ground shadow reach well past the 48dp body.
         Canvas(
-            Modifier
-                .size(width = 72.dp * zoom, height = 96.dp * zoom)
+            (if (stage) Modifier.fillMaxSize() else Modifier.size(width = 72.dp * zoom, height = 96.dp * zoom))
                 .then(
                     if (!interactive) Modifier else Modifier.pointerInput(sim) {
                         detectTapGestures(
@@ -426,15 +440,25 @@ fun PetPreview(
                 )
         ) {
             sim.frame // redraw on every simulated frame
-            scale(zoom, pivot = center) { drawPet(sim, art) }
+            if (frame == null) scale(zoom, pivot = center) { drawPet(sim, art) }
+            else {
+                if (!frame.width.isFinite() || !frame.height.isFinite()) return@Canvas
+                val limit = stageMaxZoom ?: zoom
+                val fit = minOf(1f, size.width / (frame.width * limit), size.height / (frame.height * limit))
+                val drawZoom = zoom * fit
+                // Picture packs grow upward from their feet, not equally around the canvas center.
+                translate(top = -frame.center.y * drawZoom) {
+                    scale(drawZoom, pivot = center) { drawPet(sim, art) }
+                }
+            }
         }
         if (showBubble) {
             AnimatedVisibility(
                 visible = sim.speechVisible,
                 modifier = Modifier
                     .zIndex(1f)
-                    .wrapContentSize(unbounded = true)
-                    .offset(y = (-6).dp),
+                    .wrapContentSize(unbounded = !localOnly)
+                    .offset(y = if (stage) 0.dp else (-6).dp),
                 enter = fadeIn() + scaleIn(initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 1f)),
                 exit = fadeOut() + scaleOut(targetScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 1f))
             ) {
@@ -492,7 +516,7 @@ internal fun PetMenu(
     val shape = RoundedCornerShape(18.dp)
     Column(
         modifier = Modifier
-            .shadow(8.dp, shape)
+            .clip(shape)
             .background(Color.White, shape)
             .border(1.5.dp, MascotInk, shape)
             .padding(4.dp),

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -72,7 +74,7 @@ internal fun DeveloperOptionsScreen(
         AlertDialog(
             onDismissRequest = { confirmReplay = false },
             title = { Text(L.settings.developer.replaySetup) },
-            text = { Text(L.settings.developer.replaySetupConfirm) },
+            text = { SettingsDialogText(L.settings.developer.replaySetupConfirm) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -89,7 +91,7 @@ internal fun DeveloperOptionsScreen(
         AlertDialog(
             onDismissRequest = { confirmRestart = false },
             title = { Text(L.settings.developer.restartApp) },
-            text = { Text(L.settings.developer.restartConfirm) },
+            text = { SettingsDialogText(L.settings.developer.restartConfirm) },
             confirmButton = {
                 Button(
                     onClick = { confirmRestart = false; restartApp(context) },
@@ -224,17 +226,26 @@ private fun DevSwitchRow(title: String, subtitle: String, checked: Boolean, onCh
 /** A tool: title and what it does, the whole row is the button ([action] names it, on the right and for TalkBack). */
 @Composable
 private fun DevActionRow(title: String, subtitle: String, action: String, onClick: () -> Unit) {
-    Row(
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        @Composable fun label(modifier: Modifier) = Column(modifier) {
             Text(title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             Text(subtitle, fontSize = 11.5.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
         }
-        Text(action, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        @Composable fun verb(modifier: Modifier) = Text(action, modifier, fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        if (maxWidth < with(LocalDensity.current) { 264.sp.toDp() }) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                label(Modifier.fillMaxWidth())
+                verb(Modifier.align(Alignment.End))
+            }
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            label(Modifier.weight(2f).padding(end = 12.dp))
+            verb(Modifier.weight(1f, fill = false))
+        }
     }
 }

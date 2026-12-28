@@ -4,9 +4,7 @@ import ai.antigem.data.agent.agy.AgyWebAccess
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.theme.GeminiBlue
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.settingsToggle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +49,7 @@ fun AgyBrowserAccessCard(modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { AgyWebAccess.refresh().onFailure { error = it.message } }
     val on = enabled == true
+    val canChange = !busy && enabled != null
     fun set(target: Boolean) {
         if (busy || enabled == null) return
         busy = true
@@ -72,16 +71,13 @@ fun AgyBrowserAccessCard(modifier: Modifier = Modifier) {
                 modifier = Modifier.searchableSetting(
                     SettingsSection.AGY_PRIVACY, L.agents.agyBrowserAccessCard.browserAccess, hint = L.agents.agyBrowserAccessCard.opensAntigravitysOwnWebPageWith,
                     keywords = "web page chip proxy"
-                ).toggleRowSemantics(on, { set(it) })
+                ).fillMaxWidth().settingsToggle(on, ::set, enabled = canChange)
             ) {
-                Icon(Icons.Outlined.Language, null, tint = GeminiBlue, modifier = Modifier.size(20.dp))
+                if (busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(L.agents.agyBrowserAccessCard.browserAccess, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                }
-                Switch(checked = on, onCheckedChange = { set(it) }, enabled = !busy && enabled != null, modifier = Modifier.mergedIntoRow())
+                Switch(checked = on, onCheckedChange = null, enabled = canChange)
             }
             Spacer(Modifier.height(6.dp))
             Text(L.agents.agyBrowserAccessCard.opensAntigravitysOwnWebPageWith, fontSize = 12.5.sp, color = subtle())

@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -38,32 +40,33 @@ internal fun modeSummary(mode: String): String {
 
 @Composable
 internal fun ThemesPage(mode: String, select: (String) -> Unit) {
-    val dark = isAppInDarkTheme()
     SettingsForm {
         part("mode", "choice", "settings.dialog.colorTheme") {
             SettingsCardRow {
-            Row(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(false, true).forEach { night ->
-                    val scheme = baseScheme(ThemeManager.appearance, night, false).material
-                    val selected = dark == night && !mode.equals("SYSTEM", ignoreCase = true)
-                    val highlight by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        tween(180), label = "modeBorder")
-                    val shape = RoundedCornerShape(26.dp)
-                    Column(Modifier.weight(1f).clip(shape).settingsFocusRing()
-                        .selectable(selected, role = Role.RadioButton) { select(if (night) "DARK" else "LIGHT") }
-                        .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        BoxWithConstraints(Modifier.fillMaxWidth().border(3.dp, highlight, shape).padding(6.dp)) {
-                            val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
-                            Box(Modifier.fillMaxWidth().height((maxWidth * .62f).coerceIn(76.dp, 128.dp))
-                                .clip(RoundedCornerShape(20.dp)).landscape(scheme.surface, scheme.primary, night, widthPx))
+                Row(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(false, true).forEach { night ->
+                        val scheme = baseScheme(ThemeManager.appearance, night, false).material
+                        val option = if (night) "DARK" else "LIGHT"
+                        val selected = mode.equals(option, ignoreCase = true)
+                        val highlight by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            tween(180), label = "modeBorder")
+                        val shape = RoundedCornerShape(26.dp)
+                        Column(Modifier.weight(1f).clip(shape).settingsFocusRing()
+                            .selectable(selected, role = Role.RadioButton) { select(option) }
+                            .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            BoxWithConstraints(Modifier.fillMaxWidth().border(3.dp, highlight, shape).padding(6.dp)) {
+                                val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+                                Box(Modifier.fillMaxWidth().height((maxWidth * .62f).coerceIn(76.dp, 128.dp))
+                                    .clip(RoundedCornerShape(20.dp)).landscape(scheme.surface, scheme.primary, night, widthPx))
+                            }
+                            Text(if (night) L.settings.themeQuick.dark else L.settings.themeQuick.light,
+                                Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp), textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(if (night) L.settings.themeQuick.dark else L.settings.themeQuick.light,
-                            Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
                 SettingsRule()
                 SearchableSetting(SettingsSection.THEMES, L.settings.dialog.colorTheme,
                     keywords = "dark light night mode system", jarvis = "theme_mode") {
@@ -73,12 +76,15 @@ internal fun ThemesPage(mode: String, select: (String) -> Unit) {
                     ), select)
                 }
                 val c = MaterialTheme.colorScheme
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                    .background(c.surface, RoundedCornerShape(14.dp)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(modeSummary(mode), Modifier.weight(1f), color = c.onSurface, style = MaterialTheme.typography.bodyMedium)
-                    listOf(c.primary, c.primaryContainer, c.secondaryContainer, c.onSurface).forEach {
-                        Spacer(Modifier.size(20.dp).background(it, CircleShape))
+                SettingsActions(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                    .background(c.surface, RoundedCornerShape(14.dp)).padding(12.dp), Arrangement.SpaceBetween) {
+                    // Only System adds information to the value already announced by the mode menu.
+                    val spoken = if (mode.equals("SYSTEM", true)) Modifier else Modifier.clearAndSetSemantics {}
+                    Text(modeSummary(mode), spoken.padding(end = 8.dp), color = c.onSurface, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(c.primary, c.primaryContainer, c.secondaryContainer, c.onSurface).forEach {
+                            Spacer(Modifier.size(20.dp).background(it, CircleShape))
+                        }
                     }
                 }
             }

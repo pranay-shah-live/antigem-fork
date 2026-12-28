@@ -4,6 +4,7 @@ import ai.antigem.data.files.AntiGemDocumentsProvider
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.chroot.ChrootManager
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -89,18 +91,35 @@ fun FilePickerSettingsCard(modifier: Modifier = Modifier) {
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The provider exposes two roots. Dot directories are children, never another root.
         val roots = buildList {
-            if (enabled && homeReady) add(L.files.filePickerSettings.antigemHome)
-            if (enabled && chrootShown && chroot != null) add(L.common.ubuntuChroot)
-            if (isEmpty()) add(L.settings.systemPages.noRoots)
-            else if (hiddenShown) add(L.settings.systemPages.sampleHidden)
+            if (enabled && homeReady) add(L.settings.shell.antigem to L.files.antiGemDocumentsProvider.homeFolder)
+            if (enabled && chrootShown && chroot != null) {
+                add(L.settings.systemPages.pickerUbuntu to L.files.antiGemDocumentsProvider.ubuntuHome)
+            }
         }
-        SettingsPreview(description = roots.joinToString()) {
-            roots.forEach { name ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.FolderShared, null, Modifier.size(24.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Text(name)
+        val description = if (roots.isEmpty()) L.settings.systemPages.noRoots else buildList {
+            roots.forEach { (title, summary) -> add("$title, $summary") }
+            if (hiddenShown) add(L.settings.systemPages.sampleHidden + ", " + L.settings.systemPages.hiddenExample)
+        }.joinToString(". ")
+        SettingsPreview(description) {
+            if (roots.isEmpty()) Text(L.settings.systemPages.noRoots, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                roots.forEachIndexed { index, (title, summary) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Outlined.FolderShared, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.titleSmall)
+                            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (index == 0 && hiddenShown) Row(Modifier.padding(start = 36.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Outlined.Folder, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(L.settings.systemPages.hiddenExample, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

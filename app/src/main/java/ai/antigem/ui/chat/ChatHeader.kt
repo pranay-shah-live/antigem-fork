@@ -229,7 +229,7 @@ internal fun ChatHeader(
     }
 }
 
-private fun shortcutIcon(id: String): ImageVector = when (id) {
+internal fun shortcutIcon(id: String): ImageVector = when (id) {
     "newchat" -> NewChatIcon
     "ide" -> Icons.Outlined.Code
     "browser" -> Icons.Outlined.Language

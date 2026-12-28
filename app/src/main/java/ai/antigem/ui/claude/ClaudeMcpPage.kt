@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,7 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -294,33 +294,27 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
         val target = url ?: listOfNotNull(cfgStr("command"),
             (cfg?.get("args") as? kotlinx.serialization.json.JsonArray)?.joinToString(" ") { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").trim()
         ClaudeCard {
+            val editable = srv.scope in setOf("user", "project", "local")
+            val canToggle = editable || srv.status == "disabled"
+            val enabled = srv.status != "disabled"
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Extension, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(srv.name, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TransportBadge(transport)
-                        Badge(statusLabel, statusColor)
-                        (srv.scope ?: srv.source)?.let { ToolHint(scopeLabel(it)) }
-                    }
+                val toggle = if (canToggle && op == null) Modifier.settingsToggle(enabled,
+                    { session.setMcpEnabled(srv.name, it, cwd) }) else Modifier
+                Row(Modifier.weight(1f).then(toggle), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Extension, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(srv.name, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                    if (op != null) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                    else if (canToggle) Switch(checked = enabled, onCheckedChange = null)
                 }
-                when {
-                    op != null -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-                    else -> {
-                        // off: Claude neither starts nor lists it in any chat (the bridge lists it back as "disabled")
-                        if (srv.scope in setOf("user", "project", "local") || srv.status == "disabled") Switch(
-                            checked = srv.status != "disabled",
-                            onCheckedChange = { session.setMcpEnabled(srv.name, it, cwd) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
-                            // TalkBack: which one this turns on or off
-                            modifier = Modifier.semantics { contentDescription = srv.name }
-                        )
-                        if (srv.scope in setOf("user", "project", "local")) IconButton(onClick = { toDelete = srv }) {
-                            Icon(Icons.Outlined.Delete, L.common.remove, tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f))
-                        }
-                    }
+                if (op == null && editable) IconButton(onClick = { toDelete = srv }) {
+                    Icon(Icons.Outlined.Delete, L.common.remove + " · " + srv.name, tint = MaterialTheme.colorScheme.error)
                 }
+            }
+            SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TransportBadge(transport)
+                Badge(statusLabel, statusColor)
+                (srv.scope ?: srv.source)?.let { ToolHint(scopeLabel(it)) }
             }
             if (target.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
@@ -343,7 +337,10 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
                 val open = srv.name in expandedErrors
                 Spacer(Modifier.height(8.dp))
                 Surface(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name },
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).settingsFocusRing()
+                        .clickable(onClickLabel = if (open) L.common.collapse else L.common.expand) {
+                            expandedErrors = if (open) expandedErrors - srv.name else expandedErrors + srv.name
+                        }.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.error.copy(alpha = 0.08f)
                 ) {
                     Text(err, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
@@ -354,7 +351,9 @@ internal fun ClaudeMcpPage(deps: ClaudeSettingsDeps, onOpenRea: () -> Unit, onOp
                 val open = srv.name in expandedTools
                 Spacer(Modifier.height(6.dp))
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name }.padding(vertical = 4.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).settingsFocusRing()
+                        .clickable { expandedTools = if (open) expandedTools - srv.name else expandedTools + srv.name }
+                        .heightIn(min = 48.dp).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(L.settings.targets.tools(srv.tools.size), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
@@ -484,7 +483,7 @@ private fun AddMcpDialog(
                 } else {
                     OutlinedTextField(name, { name = it.trim() }, label = { Text(L.common.name) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Text(L.claude.settings.transport, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("stdio", "http", "sse").forEach { t ->
                             ControlChip(t, highlighted = transport == t, color = if (transport == t) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), onClick = { transport = t })
                         }
@@ -494,7 +493,7 @@ private fun AddMcpDialog(
                         listOf("user" to L.common.allProjects, "local" to L.claude.settings.thisProjectMe, "project" to L.claude.settings.thisProjectMcpJson2).forEach { (sc, label) ->
                             val enabled = sc == "user" || cwd != null
                             ControlChip(label, highlighted = scope == sc, color = if (scope == sc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.7f else 0.3f),
-                                onClick = { if (enabled) scope = sc })
+                                onClick = if (enabled) ({ scope = sc }) else null)
                         }
                     }
                 }

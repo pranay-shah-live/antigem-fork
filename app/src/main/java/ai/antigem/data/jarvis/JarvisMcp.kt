@@ -1632,11 +1632,31 @@ object JarvisMcp {
 
     /** [key]'s value now, null when unknown or unreadable. */
     internal suspend fun searchValue(key: String): Any? =
-        settings.firstOrNull { it.key == key }?.let { s -> runCatching { s.get() }.getOrNull() }
+        settings.firstOrNull { it.key == key }?.let { s ->
+            runCatching {
+                // These chat flows are WhileSubscribed. Their synchronous mirrors are updated
+                // before DataStore returns, even when only the search overlay is visible.
+                when (key) {
+                    "group_agent_steps" -> vm.authPreferences.getGroupAgentStepsSync()
+                    "group_steps_min" -> vm.authPreferences.getGroupStepsMinSync()
+                    "show_message_stats" -> vm.authPreferences.getShowMessageStatsSync()
+                    else -> s.get()
+                }
+            }.getOrNull()
+        }
 
     /** The user changed [key] from a search result (no Jarvis permission involved). Null = done, else the problem. */
-    internal suspend fun searchSet(key: String, value: String): String? =
-        settings.firstOrNull { it.key == key }?.set?.let { set -> runCatching { set(value) }.getOrElse { it.message ?: "failed" } } ?: "read-only"
+    internal suspend fun searchSet(key: String, value: String): String? {
+        // The setter itself returns null on success. Only a missing setter means read-only.
+        val set = settings.firstOrNull { it.key == key && !it.readOnly }?.set ?: return "read-only"
+        return try {
+            set(value)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            failure.message ?: "failed"
+        }
+    }
 
     private val settings: List<Setting> by lazy {
         listOf(

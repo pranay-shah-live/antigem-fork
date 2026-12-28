@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.local.chroot.ChrootManager
@@ -102,13 +103,16 @@ private fun Readiness(state: X11.State) {
     val location = if (state.chroot) ChrootManager.activeInstallNow()?.name ?: L.common.ubuntuChroot
         else L.settings.shell.antigem
     ConnectionCard {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            DesktopSample(state.running, state.canStart)
-            Column(Modifier.weight(1f)) {
-                Text(L.settings.x11Desktop.linuxDesktop, style = MaterialTheme.typography.titleMedium)
-                if (state.ready) Text(L.settings.shell.address(L.settings.connections.local(location), state.desktop.label))
-                Text(if (state.ready && !state.running && !state.canStart && state.task == null)
-                    L.settings.shell.address(L.settings.setup.next, status) else status)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val roomForArt = maxWidth >= 88.dp + 176.dp * LocalDensity.current.fontScale
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (roomForArt) DesktopSample(state.running, state.canStart)
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                    Text(L.settings.x11Desktop.linuxDesktop, style = MaterialTheme.typography.titleMedium)
+                    if (state.ready) Text(L.settings.shell.address(L.settings.connections.local(location), state.desktop.label))
+                    Text(if (state.ready && !state.running && !state.canStart && state.task == null)
+                        L.settings.shell.address(L.settings.setup.next, status) else status)
+                }
             }
         }
         if (state.chroot) Hint(L.settings.x11Desktop.notNeededInTheUbuntuChroot)

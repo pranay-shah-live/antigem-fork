@@ -153,7 +153,7 @@ internal fun DataProtectionSubScreen() {
             icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(L.settings.dialog.disableUninstallProtection) },
             text = {
-                Text(
+                SettingsDialogText(
                     L.settings.dialog.thisWillRemoveAntigemsDeviceAdmin,
                     fontSize = 13.sp
                 )

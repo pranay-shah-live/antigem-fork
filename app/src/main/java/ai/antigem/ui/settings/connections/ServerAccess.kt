@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -97,7 +101,7 @@ internal fun ServerDraft.Ssh() {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SetupFieldPair {
                 OutlinedTextField(
                     value = sshHost, onValueChange = { sshHost = it; sshTestStatus = null; saveFeedback = null },
                     label = { Text(L.settings.serversSettings.sshHost) }, placeholder = { Text(L.settings.serversSettings.serverHostOrIp) },
@@ -128,7 +132,7 @@ internal fun ServerDraft.Ssh() {
                 value = sshKey, onValueChange = { sshKey = it; sshTestStatus = null; saveFeedback = null },
                 label = { Text(L.settings.serversSettings.privateKeyRecommended) }, visualTransformation = PasswordVisualTransformation(),
                 placeholder = { Text("-----BEGIN OPENSSH PRIVATE KEY-----") },
-                modifier = Modifier.searchableSetting(SettingsSection.SERVER_SSH, L.settings.serversSettings.privateKeyRecommended).invalidField("sshKey").fillMaxWidth().height(110.dp), minLines = 3, maxLines = 4, shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.searchableSetting(SettingsSection.SERVER_SSH, L.settings.serversSettings.privateKeyRecommended).invalidField("sshKey").fillMaxWidth().heightIn(min = 110.dp), minLines = 3, maxLines = 4, shape = RoundedCornerShape(10.dp),
                 textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp)
             )
             SettingsActions(Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -156,7 +160,8 @@ internal fun ServerDraft.Ssh() {
             }
             sshTestStatus?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (sshSucceeded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                    color = if (sshSucceeded || isTestingSsh) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,7 +283,8 @@ internal fun ServerDraft.Addresses(isBridgeOnline: Boolean, isServerOnline: Bool
         )
         if (!dirty) ai.antigem.ui.agents.BridgeVersionLine(Modifier)
         StatusLine(if (isTestingBridge) null else if (bridgeTestStatus != null) bridgeSucceeded else if (!dirty) isBridgeOnline else null, L.settings.serversSettings.bridge, AuthPreferences.normalizeServerUrl(bridgeText, BuildConfig.BRIDGE_PORT) ?: L.settings.serversSettings.invalidAddress)
-        bridgeTestStatus?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (bridgeSucceeded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
+        bridgeTestStatus?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            color = if (bridgeSucceeded || isTestingBridge) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         OutlinedButton(
             onClick = {
                 val url = AuthPreferences.normalizeServerUrl(bridgeText, BuildConfig.BRIDGE_PORT)
@@ -314,7 +320,8 @@ internal fun ServerDraft.Addresses(isBridgeOnline: Boolean, isServerOnline: Bool
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
         StatusLine(if (isTestingHub) null else if (hubTestStatus != null) hubSucceeded else if (!dirty) isServerOnline else null, L.settings.serversSettings.hub, AuthPreferences.normalizeServerUrl(hubText, BuildConfig.HUB_PORT) ?: L.settings.serversSettings.invalidAddress)
-        hubTestStatus?.let { Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (hubSucceeded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
+        hubTestStatus?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            color = if (hubSucceeded || isTestingHub) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         OutlinedButton(
             onClick = {
                 val url = AuthPreferences.normalizeServerUrl(hubText, BuildConfig.HUB_PORT)
@@ -341,7 +348,6 @@ internal fun ServerDraft.Addresses(isBridgeOnline: Boolean, isServerOnline: Bool
         }
     }
     if (remote && !tunnel) ConnectionCard {
-        Spacer(Modifier.height(14.dp))
         Text(
             L.settings.serversSettings.portsOnTheServer, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.searchableSetting(SettingsSection.SERVER_ADDRESSES, L.settings.serversSettings.portsOnTheServer, keywords = "listen bind bridge hub")
@@ -350,8 +356,7 @@ internal fun ServerDraft.Addresses(isBridgeOnline: Boolean, isServerOnline: Bool
             L.settings.serversSettings.theAddressesAboveAreWhatThe(BuildConfig.BRIDGE_PORT, BuildConfig.HUB_PORT),
             fontSize = 13.sp, color = subtle
         )
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SetupFieldPair {
             OutlinedTextField(listenBridge, { listenBridge = it.filter(Char::isDigit); saveFeedback = null }, label = { Text(L.settings.serversSettings.bridgeListensOn) },
                 placeholder = { Text(BuildConfig.BRIDGE_PORT.toString()) }, modifier = Modifier.searchableSetting(SettingsSection.SERVER_ADDRESSES, L.settings.serversSettings.bridgeListensOn).invalidField("listenBridge").weight(1f), singleLine = true, shape = RoundedCornerShape(10.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))

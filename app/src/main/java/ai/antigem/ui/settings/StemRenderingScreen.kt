@@ -5,18 +5,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -27,35 +24,30 @@ import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.render.RenderBundle
 import ai.antigem.data.render.RenderComponent
-import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.settings.components.settingsScroll
-import ai.antigem.ui.components.mergedIntoRow
 import ai.antigem.ui.components.parseMarkdownBlocks
-import ai.antigem.ui.components.toggleRowSemantics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.components.LocalTalkBackOn
-import ai.antigem.ui.components.a11yMinTouchTarget
 
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 
 @Composable
 internal fun StemRenderingScreen(section: SettingsSection, open: (SettingsSection) -> Unit) {
     val context = LocalContext.current
     remember(context) { RenderBundle.init(context) }
-    val installed by RenderBundle.installed.collectAsState()
-    val active by RenderBundle.active.collectAsState()
-    var format by rememberSaveable { mutableStateOf(RenderComponent.CHEM) }
+    val installed = RenderBundle.installed.homeValue()
+    val active = RenderBundle.active.homeValue()
+    val target = ai.antigem.ui.settings.search.LocalSettingsSearchNav.current?.target?.title
+    var format by rememberSaveable {
+        mutableStateOf(RenderComponent.entries.firstOrNull { it.title == target } ?: RenderComponent.CHEM)
+    }
     var guide by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)) {
@@ -63,8 +55,12 @@ internal fun StemRenderingScreen(section: SettingsSection, open: (SettingsSectio
             SettingsSection.STEM_BUNDLE -> BundleSettings(installed)
             SettingsSection.STEM_INSTRUCTIONS -> AgentInstructions()
             else -> {
-                SettingsPreview {
-                    Text(format.title, style = MaterialTheme.typography.titleSmall)
+                SettingsCardRow {
+                    SearchableSetting(SettingsSection.STEM_RENDERING, L.settings.stemRendering.previewFormat,
+                        keywords = "example source preview syntax diagram") {
+                        SettingsChoice(L.settings.stemRendering.previewFormat, format,
+                            RenderComponent.entries.map { it to it.title }) { format = it }
+                    }
                     DiagramSample(format, format in active)
                 }
                 listOf(false, true).forEach { bundled ->
@@ -108,54 +104,6 @@ internal fun StemRenderingScreen(section: SettingsSection, open: (SettingsSectio
     if (guide && LocalSettingsReady.current) StemGuideDialog(format, active) { guide = false }
 }
 
-private fun RenderComponent.syntax() = when (this) {
-    RenderComponent.CHEM -> "\\ce{2H2 + O2 -> 2H2O}"
-    RenderComponent.SMILES -> "C1CCCCC1"
-    RenderComponent.FUNCTION_PLOT -> "y = x²"
-    RenderComponent.JSXGRAPH -> "A(0,0), B(1,2), C(3,0)"
-    RenderComponent.MATTER -> "Bodies.circle(100, 40, 12)"
-    RenderComponent.TIKZ -> "\\draw (0,0) rectangle (2,1);"
-    RenderComponent.MERMAID -> "graph LR; A --> B"
-}
-
-@Composable
-private fun DiagramSample(format: RenderComponent, enabled: Boolean) {
-    val ink = MaterialTheme.colorScheme.primary
-    Text(format.syntax(), fontFamily = FontFamily.Monospace)
-    if (!enabled) return
-    if (format == RenderComponent.CHEM) Text("2H₂ + O₂ → 2H₂O", style = MaterialTheme.typography.titleLarge)
-    else Canvas(Modifier.fillMaxWidth().height(68.dp)) {
-        val u = minOf(size.width / 5, size.height / 2.6f)
-        fun p(x: Float, y: Float) = center + Offset(x*u,y*u)
-        val pen = 2.dp.toPx()
-        fun line(a: Offset, b: Offset) = drawLine(ink, a, b, pen)
-        when (format) {
-            RenderComponent.SMILES -> {
-                fun point(i: Int) = p(kotlin.math.cos(i*Math.PI/3).toFloat(), kotlin.math.sin(i*Math.PI/3).toFloat())
-                repeat(6) { line(point(it), point(it+1)) }
-            }
-            RenderComponent.FUNCTION_PLOT -> {
-                line(p(-2f,1f),p(2f,1f)); line(p(0f,1f),p(0f,-1f))
-                fun plot(x: Float) = p(x,1f-x*x)
-                repeat(56) { line(plot((it-28)/20f), plot((it-27)/20f)) }
-            }
-            RenderComponent.JSXGRAPH -> {
-                val points = listOf(p(-1.5f,1f),p(-.5f,-1f),p(1.5f,1f))
-                points.forEachIndexed { i, a -> line(a,points[(i+1)%3]); drawCircle(ink,pen*2,a) }
-            }
-            RenderComponent.MATTER -> {
-                drawCircle(ink,u*.48f,p(0f,-.5f)); line(p(-1.6f,1f),p(1.6f,1f))
-            }
-            RenderComponent.TIKZ -> drawRect(ink,p(-1.5f,-.75f),androidx.compose.ui.geometry.Size(3*u,1.5f*u),style=Stroke(pen))
-            RenderComponent.MERMAID -> {
-                listOf(-1.5f,1.5f).forEach { drawCircle(ink,.6f*u,p(it,0f),style=Stroke(pen)) }
-                line(p(-.9f,0f),p(.9f,0f)); line(p(.9f,0f),p(.55f,.3f)); line(p(.9f,0f),p(.55f,-.3f))
-            }
-            else -> Unit
-        }
-    }
-}
-
 @Composable
 private fun BundleSettings(installed: Boolean) {
     val context = LocalContext.current
@@ -167,10 +115,13 @@ private fun BundleSettings(installed: Boolean) {
         cacheBytes = withContext(Dispatchers.IO) { RenderBundle.cacheSizeBytes() }
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    SettingsPreview(label = L.settings.alpha.storage) {
-        Text(RenderBundle.BUNDLE_TAG + " · " + if (installed) L.common.installed else L.common.notInstalled)
-        Text(L.settings.stemRendering.downloadBundle + " · " + mb(RenderBundle.BUNDLE_SIZE))
-        Text(L.settings.alpha.cache + " · " + mb(cacheBytes))
+    SettingsCardRow {
+        SettingsGroupLabel(L.settings.alpha.storage)
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SettingsDetailRow(RenderBundle.BUNDLE_TAG, if (installed) L.common.installed else L.common.notInstalled, monospace = false)
+            SettingsDetailRow(L.settings.stemRendering.downloadBundle, mb(RenderBundle.BUNDLE_SIZE))
+            SettingsDetailRow(L.settings.alpha.cache, mb(cacheBytes))
+        }
     }
     SearchableSetting(SettingsSection.STEM_BUNDLE, L.settings.stemRendering.offlineBundle, keywords = "download remove tikz cache libraries") {
         SettingsCardRow {
@@ -199,9 +150,8 @@ private fun BundleSettings(installed: Boolean) {
                             Spacer(Modifier.height(6.dp))
                         }
                         if (installed) {
-                            Column {
+                            SettingsActions {
                                 TextButton(modifier = Modifier.searchableSetting(SettingsSection.STEM_BUNDLE, L.common.remove), onClick = { confirmRemove = true }) { Text(L.common.remove) }
-                                Spacer(Modifier.width(8.dp))
                                 TextButton(
                                     modifier = Modifier.searchableSetting(SettingsSection.STEM_BUNDLE, L.settings.alpha.clearCache),
                                     onClick = { RenderBundle.clearCache(); cacheTick++ },
@@ -267,7 +217,9 @@ private fun AgentInstructions() {
                 Text(L.settings.stemRendering.aShortListOfTheBlocks(if (canRead) L.settings.stemRendering.andWhereTheFullGuideIs else ""),
                     style = MaterialTheme.typography.bodySmall)
                 SearchableSetting(SettingsSection.STEM_INSTRUCTIONS, L.settings.stemRendering.showExactlyWhatIsSent) {
-                    TextButton({ expanded = !expanded }) {
+                    TextButton({ expanded = !expanded }, Modifier.semantics {
+                        stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed
+                    }) {
                         Text(if (expanded) L.settings.stemRendering.hideTheText else L.settings.stemRendering.showExactlyWhatIsSent)
                     }
                 }
@@ -294,8 +246,11 @@ private fun StemGuideDialog(initial: RenderComponent, active: Set<RenderComponen
     }
     val chapter = chapters.getOrNull(format.ordinal + 1).orEmpty()
     val enabled = format in active
-    val blocks = remember(chapter, enabled) {
-        if (enabled) parseMarkdownBlocks("## " + chapter, emptyList()) else emptyList()
+    val blocks by produceState<List<ai.antigem.ui.components.MarkdownBlock>>(emptyList(), chapter, enabled) {
+        value = emptyList()
+        if (enabled && chapter.isNotBlank()) {
+            value = withContext(Dispatchers.Default) { parseMarkdownBlocks("## " + chapter, emptyList()) }
+        }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -304,7 +259,7 @@ private fun StemGuideDialog(initial: RenderComponent, active: Set<RenderComponen
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(36.dp)) { Icon(Icons.Default.Close, L.common.close) }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, L.common.close) }
                     Spacer(Modifier.width(6.dp))
                     Text(L.settings.stemRendering.stemDiagramsGuide, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
