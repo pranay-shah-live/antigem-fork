@@ -8,7 +8,7 @@ import org.json.JSONObject
  * [restAfterS] / [sleepAfterS] 0 = never; [moveFps] 0 = every screen frame; [activity] 0 off … 3 often.
  * [outside]: also over the home screen and other apps (PetFloating), [outsideWhen] [OUTSIDE_ALWAYS] or [OUTSIDE_WORKING].
  * [outsideDoubleTap]: what a double-tap on it does there: [TAP_NOTHING] (it spins), [TAP_FLOAT] / [TAP_APP] (the chat
- * that needs the user, in the floating window / in AntiGem).
+ * that needs the user, in the floating window / in AntiGem), or [TAP_JARVIS] (talk to Jarvis).
  */
 data class PetSettings(
     val kind: PetKind = PetKind.GEMMY,
@@ -115,10 +115,11 @@ data class PetSettings(
         /** Outside AntiGem: always, or only while an agent works. */
         const val OUTSIDE_ALWAYS = 0
         const val OUTSIDE_WORKING = 1
-        /** Double-tap over other apps: nothing new (it spins), the chat in the floating window, or in AntiGem. */
+        /** Double-tap over other apps: nothing new (it spins), the chat in the floating window, in AntiGem, or talk to Jarvis. */
         const val TAP_NOTHING = 0
         const val TAP_FLOAT = 1
         const val TAP_APP = 2
+        const val TAP_JARVIS = 3
 
         fun fromJson(json: String?): PetSettings {
             if (json.isNullOrBlank()) return PetSettings()
@@ -180,7 +181,7 @@ data class PetSettings(
                     moveFps = o.optInt("moveFps", 0).coerceIn(0, 120),
                     outside = o.optBoolean("outside", false),
                     outsideWhen = o.optInt("outsideWhen", OUTSIDE_ALWAYS).coerceIn(OUTSIDE_ALWAYS, OUTSIDE_WORKING),
-                    outsideDoubleTap = o.optInt("outsideTap", TAP_NOTHING).coerceIn(TAP_NOTHING, TAP_APP),
+                    outsideDoubleTap = o.optInt("outsideTap", TAP_NOTHING).coerceIn(TAP_NOTHING, TAP_JARVIS),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

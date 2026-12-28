@@ -208,12 +208,18 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
                     }
                 }
                 SettingsRule()
-                SearchableSetting(SettingsSection.PET_OUTSIDE, L.pets.settings.outsideDoubleTap, keywords = "pet outside action gesture") {
+                SearchableSetting(SettingsSection.PET_OUTSIDE, L.pets.settings.outsideDoubleTap, keywords = "pet outside action gesture jarvis voice talk") {
                     SettingsChoice(L.pets.settings.outsideDoubleTap, s.outsideDoubleTap,
                         listOf(PetSettings.TAP_NOTHING to L.pets.settings.tapNothing, PetSettings.TAP_FLOAT to L.pets.settings.tapFloat,
-                            PetSettings.TAP_APP to L.pets.settings.tapApp)) { v -> update { it.copy(outsideDoubleTap = v) } }
+                            PetSettings.TAP_APP to L.pets.settings.tapApp, PetSettings.TAP_JARVIS to L.pets.settings.tapJarvis)) { v ->
+                        update { it.copy(outsideDoubleTap = v) }
+                    }
                 }
-                Text(if (s.outsideDoubleTap == PetSettings.TAP_NOTHING) L.pets.settings.tapNothingSub else L.pets.settings.tapChatSub,
+                Text(when (s.outsideDoubleTap) {
+                    PetSettings.TAP_NOTHING -> L.pets.settings.tapNothingSub
+                    PetSettings.TAP_JARVIS -> L.pets.settings.tapJarvisSub
+                    else -> L.pets.settings.tapChatSub
+                },
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
             }
         }

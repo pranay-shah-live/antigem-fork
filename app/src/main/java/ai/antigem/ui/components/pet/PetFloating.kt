@@ -531,6 +531,35 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         }
     }
 
+    /** Talk to Jarvis directly from the floating pet (double-tap when set to [PetSettings.TAP_JARVIS], or the menu's Talk chip). */
+    private fun hopThenTalkToJarvis(sim: PetSim) {
+        val a = app ?: return
+        if (openJob?.isActive == true) return
+        sim.onOpenChat()
+        openJob = scope.launch {
+            delay(OPEN_AFTER_HOP_MS)
+            val ctrl = ai.antigem.data.jarvis.JarvisController
+            val launcher = ai.antigem.data.jarvis.JarvisLauncher
+            val prefs = ai.antigem.data.jarvis.JarvisPreferences
+            val extraTalk = Intent().putExtra(ai.antigem.data.jarvis.JarvisTileService.EXTRA_TALK, true)
+            when {
+                !ctrl.isAttached -> launcher.openApp(a, extraTalk)
+                !prefs.enabled.value || !prefs.voiceAssistant.value -> {
+                    ctrl.requestSettings("JARVIS")
+                    launcher.openApp(a)
+                }
+                !ctrl.hasMic() -> {
+                    ctrl.showProblem(L.jarvis.floating.jarvisNeedsTheMicrophoneAllowIt)
+                    launcher.openApp(a, extraTalk)
+                }
+                else -> {
+                    launcher.attach(a)
+                    launcher.talkOutside()
+                }
+            }
+        }
+    }
+
     private fun openChat(best: Pair<String, AgentKind>?, float: Boolean) {
         val a = app ?: return
         val vm = chat.value
@@ -757,7 +786,11 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     onHide = s::hide,
                     // with a chat shown above, its own Open chat / Float are there
                     onOpenChat = if (noChat) ({ hopThenOpen(s, float = false) }) else null,
-                    onFloat = if (noChat) ({ hopThenOpen(s, float = true) }) else null
+                    onFloat = if (noChat) ({ hopThenOpen(s, float = true) }) else null,
+                    onTalk = {
+                        s.menuOpen = false
+                        hopThenTalkToJarvis(s)
+                    }
                 )
             }
         }
@@ -859,7 +892,8 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                                 if (sim.tuning.haptics) {
                                     performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
                                 }
-                                hopThenOpen(sim, float = doubleTap == PetSettings.TAP_FLOAT)
+                                if (doubleTap == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
+                                else hopThenOpen(sim, float = doubleTap == PetSettings.TAP_FLOAT)
                             }
                         }
                         else -> {

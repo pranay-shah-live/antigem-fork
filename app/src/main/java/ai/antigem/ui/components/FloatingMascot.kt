@@ -484,9 +484,10 @@ internal fun PetMenu(
     onNap: () -> Unit,
     onSettings: () -> Unit,
     onHide: () -> Unit,
-    /** Over other apps: the chat that needs the user, in AntiGem / in the floating window (null: not shown). */
+    /** Over other apps: the chat that needs the user, in AntiGem / in the floating window, or talk to Jarvis (null: not shown). */
     onOpenChat: (() -> Unit)? = null,
-    onFloat: (() -> Unit)? = null
+    onFloat: (() -> Unit)? = null,
+    onTalk: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -497,10 +498,11 @@ internal fun PetMenu(
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        if (onOpenChat != null || onFloat != null) {
+        if (onOpenChat != null || onFloat != null || onTalk != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 onOpenChat?.let { MascotMenuChip("💬", L.attention.pet.openChat, it) }
                 onFloat?.let { MascotMenuChip("🪟", L.attention.pet.float, it) }
+                onTalk?.let { MascotMenuChip("🎙️", L.attention.pet.talk, it) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
