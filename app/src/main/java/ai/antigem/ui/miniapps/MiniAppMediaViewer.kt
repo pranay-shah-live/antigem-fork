@@ -5,29 +5,18 @@ import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,20 +27,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import ai.antigem.ui.components.MediaViewerFrame
+import ai.antigem.ui.components.ViewerAction
+import ai.antigem.ui.components.forViewer
 import ai.antigem.data.miniapps.MiniAppNet
 import java.io.File
 import ai.antigem.i18n.L
@@ -72,26 +62,25 @@ fun MediaViewerDialog(d: NativeDialog.MediaViewer) {
     val close = { d.result.complete(pager.currentPage) }
     Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler { close() }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(state = pager, beyondViewportPageCount = 1, key = { it }) { page ->
+        val current = d.items.getOrNull(pager.currentPage)
+        val count = if (d.items.size > 1) "   ${pager.currentPage + 1} / ${d.items.size}" else ""
+        MediaViewerFrame(
+            title = current?.title.orEmpty() + count,
+            background = Color.Black,
+            controlsVisible = chrome,
+            onClose = { close() },
+            video = current?.video == true,
+            actions = { band ->
+                if (current != null) {
+                    ViewerAction(Icons.Outlined.Share, L.common.share, band) { share(context, current) }
+                }
+            }
+        ) {
+            // Let the pager prefetch in the swipe direction instead of keeping two full-size neighbors.
+            HorizontalPager(state = pager, key = { it }) { page ->
                 val item = d.items[page]
                 if (item.video) VideoPage(item, active = pager.currentPage == page && !pager.isScrollInProgress) { chrome = !chrome }
                 else ZoomableImage(item) { chrome = !chrome }
-            }
-            AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) {
-                Row(
-                    Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent)))
-                        .statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = { close() }) { Icon(Icons.Filled.Close, L.common.close, tint = Color.White) }
-                    val item = d.items.getOrNull(pager.currentPage)
-                    Text(
-                        (item?.title ?: "") + if (d.items.size > 1) "   ${pager.currentPage + 1} / ${d.items.size}" else "",
-                        color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    )
-                    if (item != null) IconButton(onClick = { share(context, item) }) { Icon(Icons.Filled.Share, L.common.share, tint = Color.White) }
-                }
             }
         }
     }
@@ -140,11 +129,20 @@ private fun ZoomableImage(item: MediaItem, onTap: () -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) {
+        val context = LocalContext.current
+        val request = remember(context, item) {
+            ImageRequest.Builder(context).data(item.file ?: item.url).forViewer().build()
+        }
         AsyncImage(
-            model = item.file ?: item.url,
+            model = request,
             contentDescription = item.title,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
         )
     }
 }

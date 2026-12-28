@@ -50,6 +50,10 @@ Use the stacked cards and grid icons above a wide table to switch between **Card
 
 In Cards, tap the chevron beside the number of extra fields to open one row. Tap the double arrow above the cards to **Expand all rows and fields** or **Collapse all cards**. Tables show up to five rows at first. For a seven-row table, tap **Show all 7 rows** to see the rest or **Show fewer rows** to fold them again.
 
+## Zoom in on a chat image
+
+Open the image and pinch or double-tap to zoom. Drag to inspect details. Tap once to hide the controls and again to bring them back. With TalkBack on, the controls stay visible. Use **Reset Zoom** beside **Download** to fit the image back on screen.
+
 ## Chat wallpaper
 Chat starts with no wallpaper. Open Settings → Appearance → Chat wallpaper and scroll below Fade. Tap a scene to apply it immediately. The selected scene has a checkmark. Choose None for a plain chat or Follow light and dark mode for Mountain Mist in light mode and Nebula in dark mode.
 Use Choose picture to pick a photo. AntiGem keeps a local copy that you can select again with My picture. Adjust Fade below the preview to make text easier to read. Photos and built-in scenes have separate fade settings. Soften the picture blurs the whole photo. For blur behind the chat controls, use Settings → Appearance → Glass & motion → Glass effects on a supported device.
