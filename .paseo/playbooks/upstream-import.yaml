@@ -1,0 +1,207 @@
+title: Upstream import
+description: Import upstream commits into merge-test on a throwaway branch, keep the fork features, and open a pull request. The human only approves the commit list, any conflict with a fork feature, and the push.
+manager:
+  prompt: Never merge the pull request and never promote to standalone. Before accepting open_pr, check the pull request targets merge-test and the branch was pushed without force.
+
+groups:
+  - { id: prepare_phase, title: Prepare, steps: [preflight, approve_commits, backup_tag, dry_run] }
+  - { id: merge_phase, title: Merge and check, steps: [import_branch, merge, fork_conflict_decision, locks, symbols, prepare_commit] }
+  - { id: ship_phase, title: Review and open PR, steps: [approve_push, open_pr] }
+
+inputs:
+  upstream_ref:
+    type: string
+    default: upstream/main
+    description: Upstream ref to import
+  date_tag:
+    type: string
+    default: ""
+    description: Optional date tag for the branch name import/upstream-<tag> (default today, YYYYMMDD)
+
+outputs:
+  pr_url: { type: string }
+
+steps:
+  - id: preflight
+    description: Checks the clone is clean and upstream is right, fetches, and lists the commits to review.
+    role:
+      name: import_engineer
+      prompt: |
+        Preflight for importing {{ inputs.upstream_ref }}.
+        1. `git status --porcelain` must be empty; otherwise stop and report.
+        2. `git remote get-url upstream` must be exactly https://github.com/SantoshKurmi/antigem.git (accept the same with a trailing .git). Otherwise stop and report; do not rewrite remotes.
+        3. `git fetch upstream --prune` and `git fetch origin merge-test`.
+        4. List `git log --oneline --no-merges origin/merge-test..{{ inputs.upstream_ref }}` and the merge commits separately (`--merges`), with the files each touches (`--stat` summary).
+        5. Propose take/skip per commit using the default skips in your instructions (telemetry, release metadata, release-metadata merges, WorkPowerPolicy automaticMinutes). Give a reason for each skip.
+    inputs: [upstream_ref]
+    outputs:
+      commit_review: { type: string, description: "Commits with proposed take/skip and reasons" }
+      commit_count: { type: number }
+    timeout: 20m
+
+  - id: approve_commits
+    description: Human gate (a). Approve which upstream commits to take and which to skip.
+    needs: [preflight]
+    gate:
+      question: |
+        Approve the commits to take and skip (telemetry, release metadata and WorkPowerPolicy automaticMinutes are skipped by default):
+
+        {{ steps.preflight.outputs.commit_review }}
+      choices:
+        approved: { label: Approve the proposed list }
+        adjusted: { label: Change the list (describe the changes), comment: required }
+        rejected: { label: Stop the import, comment: optional, color: danger }
+    on:
+      approved: complete
+      adjusted: { goto: preflight, max_loops: 3 }
+      rejected: fail
+
+  - id: backup_tag
+    description: Creates the rollback tag on merge-test.
+    role:
+      name: import_engineer
+      prompt: |
+        Create the rollback tag locally: `git tag backup/pre-import-$(date +%Y%m%d-%H%M) origin/merge-test`. Do not push the tag. Report the tag name.
+    needs: [approve_commits]
+    outputs:
+      tag: { type: string }
+
+  - id: dry_run
+    description: Predicts conflicts without touching the tree.
+    role:
+      name: import_engineer
+      prompt: |
+        Run `git merge-tree --write-tree --name-only origin/merge-test {{ inputs.upstream_ref }}`. List every conflicting file.
+        Mark which conflicts touch a CLAUDE.md 4.4 fork feature (ChatViewModel.kt, chat backends, JarvisMcp.kt, AndroidAutomation.kt, WebSync, TurnCoordinator, WorkPower.kt, package-ID files, updater files, etc.) and which touch the upstream message-queue package.
+        Nothing is changed in the tree.
+    needs: [backup_tag]
+    inputs: [upstream_ref]
+    outputs:
+      conflicts: { type: string, description: "Conflicting files, fork-feature ones marked" }
+      touches_fork_feature: { type: boolean }
+
+  - id: import_branch
+    description: Creates the import branch off merge-test.
+    role:
+      name: import_engineer
+      prompt: |
+        Create `import/upstream-<tag>` off `origin/merge-test`, where <tag> is "{{ inputs.date_tag }}" or, if empty, today's date as YYYYMMDD: `git checkout -b import/upstream-<tag> origin/merge-test`. If the branch exists, stop and report. Report the branch name.
+    needs: [dry_run]
+    inputs: [date_tag]
+    outputs:
+      branch: { type: string }
+
+  - id: merge
+    description: Merges upstream without committing, keeping the fork features.
+    role:
+      name: import_engineer
+      prompt: |
+        On the import branch {{ inputs.branch }}: run `git merge --no-commit --no-ff {{ inputs.upstream_ref }}`.
+        Apply the approved take/skip list: {{ inputs.decision }}. For skipped commits, take the merge-test side of their changes by path (selective cherry-pick is preferred over a full merge when skips are many: if so, abort with `git merge --abort` and use `git cherry-pick --no-commit` for the approved commits only).
+        Resolve conflicts by combining upstream's change with the fork hook (CLAUDE.md 4.4, 4.9). Keep the [FORK-UNSHACKLE] markers.
+        Restore any version.json, published.json, CHANGELOG.md, app-guide/beta/* changes from merge-test by path.
+        Dry-run prediction: {{ inputs.conflicts }} (touches fork feature: {{ inputs.touches_fork_feature }}).
+        If any conflict would overwrite a 4.4 fork feature and you cannot combine both without a design choice, set needs_decision=true, leave that conflict unresolved in the tree (do not commit) and describe each one with the options. The next step is a human gate; the human decides.
+    needs: [import_branch]
+    inputs:
+      upstream_ref: ~
+      branch: ~
+      decision: "{{ steps.preflight.outputs.commit_review }}"
+      conflicts: ~
+      touches_fork_feature: ~
+    outputs:
+      needs_decision: { type: boolean }
+      resolution_notes: { type: string, description: "Conflicts resolved and how, or the open fork-feature conflicts with options" }
+    timeout: 1h
+
+  - id: fork_conflict_decision
+    description: Human gate (c). A conflict that would overwrite a fork feature is never decided automatically.
+    needs: [merge]
+    gate:
+      question: |
+        Resolution notes. If there are open conflicts with a fork feature, choose how to proceed:
+
+        {{ steps.merge.outputs.resolution_notes }}
+      choices:
+        proceed: { label: Nothing open, or proceed as described }
+        resolve_as: { label: Redo the resolution as I describe, comment: required }
+        stop: { label: Stop the import, comment: optional, color: danger }
+    on:
+      proceed: complete
+      resolve_as: { goto: merge, max_loops: 3 }
+      stop: fail
+
+  - id: locks
+    description: Runs the fork lock checker until it passes.
+    role:
+      name: import_engineer
+      prompt: |
+        Run `python3 scripts/check_fork_locks.py` on the import branch with the merge still uncommitted. If it fails, fix by combining (never blanket ours/theirs) and rerun until it passes.
+        Then inspect `git diff --cached` (stage by path first if needed) for the package-ID files and updater files.
+    needs: [fork_conflict_decision]
+    outputs:
+      lock_result: { type: string }
+      passed: { type: boolean }
+    retries: 1
+    timeout: 30m
+
+  - id: symbols
+    description: Checks every referenced symbol is defined (there is no local compile).
+    role:
+      name: import_engineer
+      prompt: |
+        There is no local compile. For every file the merge touched under app/src/main, grep that the symbols the upstream hunks reference are defined: for example `startPersistentStream` appears once per signature, no `override fun` has default parameter values, `store.sending`/`onSendCancelled`/`onSendQueued`, `ComposerStart`, `securityManager`, `val text = content.trim()`, `MessageQueueManager`/`QueueTarget`/`QueueDecision`/`ComposerSend`, `QueueKey` arity, `ChatSessionStore.stop(queue, backend)`, `_queueTurn`. Also check no conflict markers (`<<<<<<<`, `>>>>>>>`) remain. Fix gaps by combining; do not run a build.
+    needs: [locks]
+    outputs:
+      symbol_report: { type: string }
+      problems_left: { type: boolean }
+    timeout: 30m
+
+  - id: prepare_commit
+    description: Stages by path and writes the commit, locally only.
+    role:
+      name: import_engineer
+      prompt: |
+        Confirm `scripts/check_fork_locks.py` still passes. Stage the changed files by path (`git add -- <path> ...`; never -A). Confirm none of version.json, published.json, CHANGELOG.md, app-guide/beta/* is staged. Commit (completes the merge) with a message like "chore(import): upstream <short ref> into merge-test" listing taken and skipped commits, ending with the line:
+        Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+        Do not push. Report the commit hash and `git diff --stat` summary.
+        Earlier results: locks passed={{ inputs.passed }}, open symbol problems={{ inputs.problems_left }}.
+    needs: [symbols]
+    inputs:
+      passed: "{{ steps.locks.outputs.passed }}"
+      problems_left: ~
+    outputs:
+      commit: { type: string }
+      summary: { type: string }
+
+  - id: approve_push
+    description: Human gate (b). Before pushing the import branch and opening the pull request.
+    needs: [prepare_commit]
+    gate:
+      question: |
+        Push the import branch (no force) and open a pull request into merge-test? Commit {{ steps.prepare_commit.outputs.commit }}.
+
+        {{ steps.prepare_commit.outputs.summary }}
+
+        Symbol check: {{ steps.symbols.outputs.symbol_report }}
+      choices:
+        approved: { label: Push and open the PR }
+        rejected: { label: Do not push, comment: optional, color: danger }
+    on:
+      approved: complete
+      rejected: fail
+
+  - id: open_pr
+    description: Pushes the branch and opens the pull request. The run never merges it.
+    role:
+      name: import_engineer
+      prompt: |
+        Push with `git push origin <import branch>` (plain, no force). Open a pull request with base merge-test (`gh pr create --base merge-test`) titled "Import upstream <short ref>". The description lists taken/skipped commits, conflict resolutions, and says CI (debug.yml) is the build check; end it with the line:
+        🤖 Generated with [Claude Code](https://claude.com/claude-code)
+        Do not merge it, do not enable auto-merge, do not promote to standalone. Report the URL.
+        Branch: {{ inputs.branch }}
+    needs: [approve_push]
+    inputs:
+      branch: "{{ steps.import_branch.outputs.branch }}"
+    outputs:
+      pr_url: { type: string }
