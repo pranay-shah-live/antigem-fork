@@ -1,0 +1,319 @@
+title: Upstream import
+description: Follows the upstream-import skill. Takes upstream commits onto merge-test (fast-forward push), loops on CI, promotes to standalone, and propagates to antigem-lite. The human approves the take/skip list and conflict table, the push to merge-test, and the promotion.
+manager:
+  prompt: Never merge a pull request and never edit version files. Push only through the named steps, fast-forward only, and only after the matching human gate. Before accepting a push step, check no force was used.
+
+groups:
+  - { id: prepare_phase, title: Survey, steps: [preflight, dry_run, approve_plan, backup_tag] }
+  - { id: import_phase, title: Import and check, steps: [import_branch, import, fork_conflict_decision, locks, symbols, verify_diff, prepare_commit] }
+  - { id: ship_phase, title: Push and build, steps: [approve_push, push_merge_test, ci_loop] }
+  - { id: promote_phase, title: "Lite, promote, version", steps: [lite_prepare, approve_promote, promote, lite_push, version_check] }
+
+inputs:
+  upstream_ref:
+    type: string
+    default: upstream/main
+    description: Upstream ref to import
+  date_tag:
+    type: string
+    default: ""
+    description: Optional date tag for the work branch import/upstream-<tag> (default today, YYYYMMDD)
+
+outputs:
+  merge_test_commit: { type: string }
+
+steps:
+  - id: preflight
+    description: Fetches, checks remotes, lists new upstream commits and proposes take/skip.
+    role:
+      name: import_engineer
+      prompt: |
+        Survey for importing {{ inputs.upstream_ref }}. Change nothing.
+        1. `git remote get-url upstream` must be https://github.com/SantoshKurmi/antigem.git (trailing .git allowed); otherwise stop. Do not rewrite remotes.
+        2. `git fetch upstream --prune && git fetch origin --prune`.
+        3. If the main checkout is dirty or not on merge-test, note that the import must run in a worktree off merge-test.
+        4. List `git log --oneline $(git merge-base origin/merge-test {{ inputs.upstream_ref }})..{{ inputs.upstream_ref }}` (non-merge and merge commits separately) with the files each touches.
+        5. Propose take or skip per commit with a reason. Skip: analytics/telemetry, release metadata (version.json, published.json, CHANGELOG.md, app-guide/beta/*), merge commits whose second parent is release metadata, back-button fixes that only serve skipped analytics, WorkPowerPolicy defaults that weaken the battery lock (WorkPower.kt forkDefaults). Take: feature/fix commits for retained features.
+        6. State the method: cherry-pick in upstream order if any commit is skipped; a full merge only if nothing is skipped.
+    inputs: [upstream_ref]
+    outputs:
+      commit_review: { type: string, description: "Commits with proposed take/skip, reasons, and method" }
+      skipped_any: { type: boolean }
+      commit_count: { type: number }
+    timeout: 20m
+
+  - id: dry_run
+    description: Predicts conflicts and the queue question without touching the tree.
+    role:
+      name: import_engineer
+      prompt: |
+        Run `git merge-tree --write-tree --name-only origin/merge-test {{ inputs.upstream_ref }}`. Produce a conflict table: file, whether it touches a section 4.4 fork feature (ChatViewModel.kt, chat backends, JarvisMcp.kt, AndroidAutomation.kt, WebSync, TurnCoordinator, WorkPower.kt, package-ID and updater files), and your proposed combine approach.
+        Also say whether any taken commit references MessageQueueManager / QueueTarget / QueueDecision / ComposerSend, and recommend one of: restore queue/*.kt and adapt (QueueKey 3-arg, queueKey() helper, ChatSessionStore.stop(queue, backend), _queueTurn fields), or keep the fork ChatViewModel. Nothing is changed in the tree.
+    needs: [preflight]
+    inputs: [upstream_ref]
+    outputs:
+      conflict_table: { type: string }
+      touches_fork_feature: { type: boolean }
+      queue_recommendation: { type: string }
+
+  - id: approve_plan
+    description: Human gate (a). Approve the take/skip list and conflict table before any change is made or pushed.
+    needs: [dry_run]
+    gate:
+      question: |
+        Approve the take/skip list and the conflict table:
+
+        {{ steps.preflight.outputs.commit_review }}
+
+        Conflicts:
+        {{ steps.dry_run.outputs.conflict_table }}
+
+        Queue recommendation:
+        {{ steps.dry_run.outputs.queue_recommendation }}
+      choices:
+        approved: { label: Approve the list, the conflict plan and the queue recommendation }
+        adjusted: { label: Change the list or queue choice (describe), comment: required }
+        rejected: { label: Stop the import, comment: optional, color: danger }
+    on:
+      approved: complete
+      adjusted: { goto: preflight, max_loops: 3 }
+      rejected: fail
+
+  - id: backup_tag
+    description: Creates the local rollback tag on merge-test.
+    role:
+      name: import_engineer
+      prompt: |
+        `git tag backup/pre-import-$(date +%Y%m%d-%H%M) origin/merge-test`. Do not push the tag. Report the tag name.
+    needs: [approve_plan]
+    outputs:
+      tag: { type: string }
+
+  - id: import_branch
+    description: Creates the work branch in a worktree off merge-test.
+    role:
+      name: import_engineer
+      prompt: |
+        Work off merge-test in a worktree, never in a dirty checkout: `git worktree add -b import/upstream-<tag> <path> origin/merge-test`, where <tag> is "{{ inputs.date_tag }}" or, if empty, today as YYYYMMDD. If the branch exists, stop and report. Report the branch and worktree path; all later steps run there.
+    needs: [backup_tag]
+    inputs: [date_tag]
+    outputs:
+      branch: { type: string }
+      worktree: { type: string }
+
+  - id: import
+    description: Cherry-picks (or merges) the approved commits, combining with fork hooks, and applies the queue decision.
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }} on {{ inputs.branch }}. Approved plan (apply any human adjustments from the approve_plan gate comment): {{ inputs.decision }}
+        Method: if any commit is skipped, `git cherry-pick` the taken commits in upstream order (resolve each, `git cherry-pick --continue`; use --no-commit only if you must squash). A full `git merge --no-commit --no-ff {{ inputs.upstream_ref }}` only when nothing is skipped.
+        Resolve every conflict by combining upstream's fix with the fork hook. Never wholesale ours/theirs on ChatViewModel.kt or the chat backends. Keep [FORK-UNSHACKLE] markers; CrossHarnessLinks.hydrate, Claude showFetchedRateLimits + claudeAccount.onFreshUsage and the Jarvis intercept must survive.
+        Queue: apply the approved decision. If restoring, restore queue/*.kt whole from the upstream commit and adapt (QueueKey 3-arg, queueKey() helper, ChatSessionStore.stop(queue, backend), _queueTurn fields). If keeping the fork ChatViewModel, take none of the queue hunks. Never half-take.
+        Avoid known CI breakers: no ours+theirs concatenated at a signature line (duplicate startPersistentStream), no default values on `override fun` parameters, no upstream hunks that reference members the fork has not declared (store.sending/onSendCancelled, ComposerStart, securityManager visibility, dropped `val text`).
+        Restore version.json, published.json, CHANGELOG.md, app-guide/beta/* from origin/merge-test by path if touched.
+        Dry-run: {{ inputs.conflicts }} (touches fork feature: {{ inputs.touches_fork_feature }}).
+        If a conflict would overwrite a section 4.4 fork feature and cannot be combined without a design choice, set needs_decision=true, leave it unresolved, and describe the options.
+    needs: [import_branch]
+    inputs:
+      upstream_ref: ~
+      branch: "{{ steps.import_branch.outputs.branch }}"
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+      decision: "{{ steps.preflight.outputs.commit_review }}"
+      conflicts: "{{ steps.dry_run.outputs.conflict_table }}"
+      touches_fork_feature: "{{ steps.dry_run.outputs.touches_fork_feature }}"
+    outputs:
+      needs_decision: { type: boolean }
+      queue_decision: { type: string, description: "restored-and-adapted or kept-fork, with the reason" }
+      resolution_notes: { type: string }
+    timeout: 1h
+
+  - id: fork_conflict_decision
+    description: Human gate. A conflict that would overwrite a fork feature is never decided automatically.
+    needs: [import]
+    gate:
+      question: |
+        Queue decision: {{ steps.import.outputs.queue_decision }}
+
+        Resolution notes. If any fork-feature conflict is open, choose how to proceed:
+
+        {{ steps.import.outputs.resolution_notes }}
+      choices:
+        proceed: { label: Nothing open, or proceed as described }
+        resolve_as: { label: Redo the resolution as I describe, comment: required }
+        stop: { label: Stop the import, comment: optional, color: danger }
+    on:
+      proceed: complete
+      resolve_as: { goto: import, max_loops: 3 }
+      stop: fail
+
+  - id: locks
+    description: Runs the fork lock checker until it passes.
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }}: run `python3 scripts/check_fork_locks.py`. If it fails, fix by combining (never blanket ours/theirs) and rerun until it passes. Confirm CrossHarnessLinks.hydrate, showFetchedRateLimits + onFreshUsage and the Jarvis intercept are still present.
+    needs: [fork_conflict_decision]
+    inputs:
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+    outputs:
+      lock_result: { type: string }
+      passed: { type: boolean }
+    retries: 1
+    timeout: 30m
+
+  - id: symbols
+    description: Checks every referenced symbol is defined (no local compile).
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }}. No local compile. For every file under app/src/main the import touched, grep that referenced symbols are defined: startPersistentStream once per signature, no `override fun` default parameters, store.sending / onSendCancelled / onSendQueued, ComposerStart, securityManager, `val text`, MessageQueueManager / QueueTarget / QueueDecision / ComposerSend, QueueKey arity and queueKey(), ChatSessionStore.stop(queue, backend), _queueTurn. No conflict markers may remain. Fix gaps by combining. Do not build.
+    needs: [locks]
+    inputs:
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+    outputs:
+      symbol_report: { type: string }
+      problems_left: { type: boolean }
+    timeout: 30m
+
+  - id: verify_diff
+    description: Zero telemetry references; no lite-removed or locked files in the diff.
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }}. 1) Grep the whole tree for analytics/telemetry references (e.g. analytics, telemetry, firebase, posthog, sentry, mixpanel); there must be zero. 2) `git diff --name-only origin/merge-test..HEAD`: report any file that is lite-removed (see scripts/lite/*) or fork-locked (scripts/check_fork_locks.py) unless the approved plan intends it, and any of version.json, published.json, CHANGELOG.md, app-guide/beta/*. Fix or report; do not push.
+    needs: [symbols]
+    inputs:
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+    outputs:
+      verify_report: { type: string }
+      clean: { type: boolean }
+
+  - id: prepare_commit
+    description: Makes sure everything is committed, locally only.
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }}. Re-run `python3 scripts/check_fork_locks.py`. Stage leftover changes by path (never -A) and commit; a merge or squash commit message lists taken and skipped commits and ends with:
+        Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+        Confirm `git merge-base --is-ancestor origin/merge-test HEAD` (so the push is a fast-forward; if merge-test moved, rebase is not allowed: cherry-pick the import commits onto a fresh branch off the new origin/merge-test). Do not push. Report HEAD and `git diff --stat origin/merge-test..HEAD`.
+        Earlier: locks passed={{ inputs.passed }}, symbol problems left={{ inputs.problems_left }}, diff clean={{ inputs.clean }}.
+    needs: [verify_diff]
+    inputs:
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+      passed: "{{ steps.locks.outputs.passed }}"
+      problems_left: "{{ steps.symbols.outputs.problems_left }}"
+      clean: "{{ steps.verify_diff.outputs.clean }}"
+    outputs:
+      commit: { type: string }
+      summary: { type: string }
+
+  - id: approve_push
+    description: Human gate (b). Approve the direct push to merge-test.
+    needs: [prepare_commit]
+    gate:
+      question: |
+        Push HEAD to merge-test, fast-forward only (no force)? Commit {{ steps.prepare_commit.outputs.commit }}. The push starts a debug.yml build.
+
+        {{ steps.prepare_commit.outputs.summary }}
+
+        Symbols: {{ steps.symbols.outputs.symbol_report }}
+        Diff check: {{ steps.verify_diff.outputs.verify_report }}
+      choices:
+        approved: { label: Push to merge-test }
+        rejected: { label: Do not push, comment: optional, color: danger }
+    on:
+      approved: complete
+      rejected: fail
+
+  - id: push_merge_test
+    description: Fast-forward push of the import to merge-test.
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }}: `git fetch origin merge-test`, then `git push origin HEAD:merge-test` (plain, no force). If refused, report and stop; do not force. Report the pushed commit.
+    needs: [approve_push]
+    inputs:
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+    outputs:
+      pushed_commit: { type: string }
+
+  - id: ci_loop
+    description: Watches debug.yml, fixes failures, retries. 2 to 3 rounds.
+    role:
+      name: import_engineer
+      prompt: |
+        In {{ inputs.worktree }}. Find the debug.yml run for {{ inputs.pushed }} (`gh run list --workflow debug.yml --branch merge-test`), watch it, and on failure read `gh run view <run-id> --log-failed`. Fix the cause by combining (no blanket ours/theirs), keep check_fork_locks.py passing, commit by path, and push `HEAD:merge-test` fast-forward only. Budget: at most 3 rounds. Report green=true only when the Debug APK job is green; otherwise green=false with the last failing log summary. Do not run gradle locally.
+    needs: [push_merge_test]
+    inputs:
+      worktree: "{{ steps.import_branch.outputs.worktree }}"
+      pushed: "{{ steps.push_merge_test.outputs.pushed_commit }}"
+    outputs:
+      green: { type: boolean }
+      ci_report: { type: string }
+      merge_test_commit: { type: string }
+    timeout: 2h
+
+  - id: lite_prepare
+    description: Prepares the lite cherry-picks locally (no push). Skipped when CI is not green.
+    role:
+      name: import_engineer
+      prompt: |
+        Only if green={{ inputs.green }}. In a separate worktree off origin/antigem-lite: if the delta from lite's base is under about 10 commits, cherry-pick the taken commits (skip fork changelog and version-bump commits; lite has its own L versioning). Lite deletions stay deleted: adapt upstream files that reference removed packages (chroot, X11, WebSync, mini-apps, pets, REA) to drop the reference, never re-add them. Keep lite's stripped ChatViewModel, minimal queue types (no ComposerSend, no queue UI) and its own AgyMcpManager. `python3 scripts/lite/check_lite.py` must pass; the only expected check_fork_locks.py failures on lite are the intentional divergences (antigem.lt package ID, WebSync absent). If the delta is large, do not distill: report and stop. Do not push. Never edit version files.
+    needs: [ci_loop]
+    inputs:
+      green: "{{ steps.ci_loop.outputs.green }}"
+    outputs:
+      lite_summary: { type: string }
+      lite_ready: { type: boolean }
+
+  - id: approve_promote
+    description: Human gate (c). Approve promoting to standalone and pushing lite.
+    needs: [lite_prepare]
+    gate:
+      question: |
+        CI green: {{ steps.ci_loop.outputs.green }}. {{ steps.ci_loop.outputs.ci_report }}
+
+        Promote with `git push origin merge-test:standalone` (fast-forward only) and push antigem-lite (fast-forward) with a manual lite debug.yml run?
+
+        Lite: {{ steps.lite_prepare.outputs.lite_summary }}
+      choices:
+        approved: { label: Promote and push lite }
+        rejected: { label: Do not promote, comment: optional, color: danger }
+    on:
+      approved: complete
+      rejected: fail
+
+  - id: promote
+    description: Fast-forward standalone to merge-test, only after a green build.
+    role:
+      name: import_engineer
+      prompt: |
+        Only if green={{ inputs.green }}; otherwise stop and report. `git fetch origin`, then `git push origin merge-test:standalone` (plain, fast-forward only). If refused, a stray commit is on standalone: report it; never resolve on standalone, never force. Do not tag.
+    needs: [approve_promote]
+    inputs:
+      green: "{{ steps.ci_loop.outputs.green }}"
+    outputs:
+      promoted: { type: boolean }
+
+  - id: lite_push
+    description: Pushes antigem-lite and runs its manual debug build.
+    role:
+      name: import_engineer
+      prompt: |
+        If lite_ready={{ inputs.lite_ready }}: `git push origin antigem-lite` (fast-forward only), then `gh workflow run debug.yml --ref antigem-lite` and watch it to green with `gh run view <run-id> --log-failed` on failure (2 to 3 rounds, fast-forward pushes only). Report the result.
+    needs: [promote]
+    inputs:
+      lite_ready: "{{ steps.lite_prepare.outputs.lite_ready }}"
+    outputs:
+      lite_green: { type: boolean }
+
+  - id: version_check
+    description: Confirms versioning rules were respected. Reports; never edits.
+    role:
+      name: import_engineer
+      prompt: |
+        Check that no version.json, published.json, CHANGELOG.md or app-guide/beta/* changed on merge-test, standalone or antigem-lite by this import (`git diff` against the pre-import tag). Remind in the report: versions are F* on merge-test/standalone and L* on lite, bumped on merge-test before promoting; releases are manual `vF*` tags from the Standalone clone only. Do not edit versions and do not tag.
+    needs: [lite_push]
+    outputs:
+      version_report: { type: string }
