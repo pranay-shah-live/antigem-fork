@@ -13,7 +13,7 @@ This records the goals, tradeoffs and proposals from the discussion. The detaile
 - Support ordinary tool calls and multi-step workflows. The model should be able to combine tools, branch on results and process data locally without writing JavaScript.
 - Support both eager and lazy loading for Model Context Protocol (MCP) servers and tools.
 - Keep a primary agent responsible for the task. Give specialists focused assignments and bring their reports back to the parent. Treat switching the whole conversation as an explicit choice, especially after a usage limit.
-- Reuse AntiGem's existing agent integrations directly. The separate [Agent Client Protocol (ACP) proposal](../acp_docs/README.md) would extend delegation to additional agents.
+- Reuse AntiGem's existing agent integrations directly. The separate [Agent Client Protocol (ACP) app plan](../acp_docs/README.md) covers additional agents and the [shared delegation contract](../acp_docs/EXPERIENCE.md#delegation).
 
 ## Phone footprint and portability
 
@@ -116,7 +116,7 @@ Start conservatively with two simultaneous children as a candidate default. Limi
 
 ## How ACP fits
 
-The [universal ACP discussion](../acp_docs/README.md) covers user-added agents, registry discovery, custom launch profiles and capability negotiation. Keep three roles clear.
+The [universal ACP plan](../acp_docs/README.md) covers user-added agents, registry discovery, custom launch profiles and capability negotiation. Its [execution design](../acp_docs/ARCHITECTURE.md) updates the earlier ownership options discussed below. Keep three roles clear.
 
 | Role | Purpose |
 | --- | --- |

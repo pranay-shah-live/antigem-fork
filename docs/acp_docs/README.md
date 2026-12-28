@@ -1,72 +1,39 @@
-# Universal ACP support in AntiGem
+# Universal ACP in AntiGem
 
-Discussion draft · 25 December 2026
+**App implementation plan · 28 December 2026 · 0 of 24 phases accepted**
 
-Users should be able to add a coding agent to AntiGem themselves, select it in the usual agent picker and work in the current project. When a new agent uses features AntiGem already understands, users should be able to use it without waiting for an app release.
+[Start with ACP00](ROADMAP.md#acp00) · [Progress and handoff](PROGRESS.md) · [Original discussion](DISCUSSION.md) · [App rules](../../AGENTS.md)
 
-## What 100% compatibility would mean
+A user on a phone should be able to find an agent, see whether it runs on their laptop, connect an existing account, review exactly what it can access and start a chat. If the phone disconnects during a tool request, the user should come back to the right question in the right project. An advanced user should be able to bring an unlisted adapter, two different account environments and a new model selector without waiting for an AntiGem release.
 
-The proposed target is **every required and optional client feature in a named stable version of the Agent Client Protocol (ACP)**. That includes requests AntiGem sends, requests it answers, notifications, errors and the controls users need to operate each feature. This is a goal. We have not implemented or verified it.
+The initial release target is a **full ACP v1 client and a separately selectable v2 Preview client**. Both must work with the Rust model loop unloaded and no AntiGem model API key. An external agent can require its own login, billing and runtime. Keep built-in AGY, Codex, Claude Code, OpenCode, DeepSeek Harness and offline Local available independently. Preserve native features when the same product also appears in the ACP catalog.
 
-There are three separate questions for any feature.
+## Where to look
 
-1. Does the negotiated ACP version define it?
-2. Does this agent or its adapter expose it for this session?
-3. Can AntiGem provide it on the selected host with the permissions granted?
-
-For example, AntiGem can keep a readable transcript even if an agent cannot reload a session. In that case, opening the transcript should not imply that the agent can continue with its original context. A compatibility view should explain whether the limitation comes from the agent, AntiGem, the host or a permission decision.
-
-ACP connects AntiGem to the agent. The Model Context Protocol (MCP) connects agents to tools and services. AntiGem could pass selected MCP servers to an ACP session where supported. Adding an agent should never implicitly share every configured server or credential with it.
-
-## How adding an agent could work
-
-1. Choose an entry from the [ACP Registry](https://github.com/agentclientprotocol/registry) or create a custom profile for an installed agent or adapter.
-2. Choose where the agent runs. Review the executable, arguments, working directory, environment and any required sign-in before launching it. A connection check runs code on that host.
-3. Connect, negotiate the protocol version and show the capabilities the agent reports. Explain missing dependencies or unsupported features.
-4. Save the profile and select it in the agent picker. Multiple profiles could use the same executable with different accounts or launch settings.
-
-Keep existing built-in integrations for their deeper workflows. A generic ACP profile should have a persistent identity so renaming it or changing the default agent cannot silently route existing conversations to another profile.
-
-## What the shared client should cover
-
-This is a summary for discussion. The versioned schema and protocol rules would determine the complete checklist.
-
-| Area | Expected behavior |
+| Question | Working document |
 | --- | --- |
-| Connection and authentication | Negotiate versions and capabilities, handle supported sign-in and sign-out flows, explain failures and recover from disconnection. |
-| Sessions | Create, list, load or resume, replay history, rename, close and delete sessions where supported. Preserve the link between the AntiGem conversation, host, profile and agent session. |
-| Chat | Send supported text, images, audio and resource references. Stream responses and any reasoning the agent shares. Handle cancellation, completion, errors and usage updates. |
-| Agent activity | Show plans, tool progress, results, diffs, terminal output and subagent activity when reported. |
-| User interaction | Present permission choices and structured questions, return the user's decision and handle cancelled or expired requests. |
-| Host services | Support the file and terminal operations defined by the negotiated version, subject to workspace access and host permissions. |
-| Session controls | Render advertised models, modes, reasoning levels, other configuration options and slash commands. Refresh them as the session changes. |
-| MCP | Pass approved server configurations using the transports supported by the agent and accessible from its host. |
+| What do we build next, where and how do we know it works? | [24 ordered phases with dependencies, tests and rollback](ROADMAP.md) |
+| Which service owns a chat, its permissions and a disconnected turn? | [Architecture, code map and host contracts](ARCHITECTURE.md) |
+| Which exact methods, updates and capabilities change between versions? | [Wire coverage and lifecycle rules](PROTOCOL.md) |
+| How do users find, install, configure and update any agent? | [Catalog, profiles, variables, presets and import](PROFILES.md) |
+| What happens from first launch through daily work and delegation? | [Product flows, Settings and app integration](EXPERIENCE.md) |
+| How does someone recover without losing work or repeating a write? | [Troubleshooting and repair actions](RECOVERY.md) |
+| How do we prove compatibility and the 99% goal? | [Acceptance matrix and release gates](ACCEPTANCE.md) |
+| What did we actually inspect? | [Pinned references, live registry inventory and gaps](INVENTORY.md) |
 
-## Avoiding one-off integrations
+## How to use the plan
 
-**Build controls from what the agent advertises.** For example, an agent might add a “Thinking style” selector with Creative, Balanced and Precise options. If it uses a supported ACP selector type, AntiGem can show its label, current value and choices, send the selected ID back and apply the updated options. No agent-specific code is needed. The same principle applies when an agent adds a slash command.
+1. Open [progress](PROGRESS.md) and the first unaccepted phase. Check current code, app instructions and the named source owners. Do only the requested scope. Append evidence and leave incomplete checks open. This is a separate ACP track. The [multiplatform](../multiplatform_guide/README.md) and [Device Link](../device_link_guide/README.md) phase numbers and current next actions stay intact.
+2. Build one vertical slice early. A scripted agent should appear in a test picker, request approval, stream a reply, stop and reopen before catalog automation or commercial accounts are required. The same scenario must run with both dialects.
+3. Use the existing Go bridge on the execution host, shared Kotlin for app behavior, platform adapters for local services. Make the app ACP client available to direct chats first. Use the same host operations later from Teams, Jarvis and the [AntiGem Agent integration](../antigem_agent/README.md). See [ownership](ARCHITECTURE.md). No change to standalone Rust P20 is required.
+4. For every feature distinguish implemented in this build, permitted on this host, offered by this agent, enabled for this profile, and usable **right now**. Make the first unmet condition actionable. A saved conversation remains readable if an executable disappears.
+5. Treat every supported feature as a user journey with a failure case. A happy handshake, a listed agent and a verified coding workflow are different levels of evidence.
 
-| Where a feature is exposed | How AntiGem should handle it |
-| --- | --- |
-| Standard ACP method or event | Implement it once for all compatible agents. Treat missing client support as an AntiGem gap. |
-| New option or command using a known format | Discover it from the session and update the UI automatically. |
-| Launch flag, environment variable or config file | Let the user configure it in a profile. For example, [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) documents launch settings for tool filtering and reasoning effort. |
-| Custom method or metadata | Handle unknown extensions according to ACP. A future extension mechanism could add explicit mappings and permission checks. A method name alone cannot tell us how to use it safely. |
-| Feature available only in the vendor's app | Explain the limitation. The vendor or an adapter would need to expose it before a generic client could use it. |
+## What success means
 
-See [session configuration](https://agentclientprotocol.com/protocol/v1/session-config-options), [slash commands](https://agentclientprotocol.com/protocol/v1/slash-commands) and [extensions](https://agentclientprotocol.com/protocol/v1/extensibility).
+- **Coverage** means accounting for every operation, callback, capability, update and failure rule in the pinned client specifications. A disabled optional surface needs an explicit reason and matching negative test. Missing functionality stays visible in the ledger.
+- **Reach** means showing the entire selected registry, supporting custom profiles and adapting to new advertised options. A registry cannot enumerate private agents or force a vendor to expose proprietary features.
+- **Usability** means measuring whether representative users can complete supported tasks unaided. [The 99% target](ACCEPTANCE.md#usability) is a release goal with a denominator and a confidence check. No success percentage has been measured.
+- **Continuity** means preserving identity, unsent work, approval scope and the distinction between accepted, finished and uncertain activity through disconnects, upgrades and rollback.
 
-## Agent coverage
-
-The [registry snapshot](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json) reviewed on 25 December 2026 contained 46 entries, including a legacy OpenCode ID and a legacy Kimi CLI entry. The count changes over time. The [manual agent directory](https://agentclientprotocol.com/get-started/agents) also lists agents outside the registry.
-
-Examples worth evaluating include Cursor, GitHub Copilot CLI, Gemini CLI, Kiro, Kilo Code, Qwen Code, Kimi Code, Grok Build, Mistral Vibe and Factory Droid. Pi, Codex and Claude Agent SDK illustrate the adapter route. An adapter can expose a different feature set from the original CLI. These are candidates for evaluation, not tested AntiGem integrations.
-
-## Decisions for the next discussion
-
-- **Versions.** [ACP v1](https://agentclientprotocol.com/protocol/v1/overview) is the stable baseline at the time of writing. [v2 is in preview](https://agentclientprotocol.com/protocol/v2/migration) and changes authentication, session handling and prompt completion. Decide when to support it and how to preserve v1 behavior.
-- **Platforms and execution.** Which combinations of Android, Termux, Linux chroot, standalone desktop, linked PC and headless server should work? A Linux binary may not run directly in Termux. The host needs access to the project, runtime and credentials.
-- **Architecture.** One option is to run the [stdio ACP client](https://agentclientprotocol.com/protocol/v1/transports) in the existing Go bridge beside the agent and share session state and UI in Kotlin. Compare this with a Kotlin client and consider how each would serve a headless host. Follow the [multiplatform roadmap](../multiplatform_guide/README.md) and [Device Link architecture](../device_link_guide/ARCHITECTURE.md).
-- **Distribution and trust.** Decide whether the registry provides discovery only or also installation and updates. Define how users review commands, protect secrets and grant host access. ACP permission prompts alone cannot sandbox a launched process.
-- **Extensions.** Decide whether proprietary features belong in profile settings, community extensions or dedicated integrations.
-- **Evidence.** Before claiming full coverage, pin a specification revision and map every client obligation to conformance tests, including optional capabilities, absent capabilities, failures and cancellation. Track real agent, adapter and host compatibility separately from protocol coverage.
+This plan adds no runtime, dependencies, installation permission or access to live accounts. The documents describe proposed app behavior. Resolve outstanding choices in [the decision log](PROGRESS.md#decisions) before enabling the affected feature.
