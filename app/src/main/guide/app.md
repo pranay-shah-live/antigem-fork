@@ -45,6 +45,11 @@ Tap the tool count in chat to show the steps. Tap a command to inspect its outpu
 
 Check **Failed** for tool errors and commands left unresolved at the end of a reply. For long results, tap **Open full output** to read the complete result.
 
+## Read a wide table in chat
+Use the stacked cards and grid icons above a wide table to switch between **Cards** and **Grid**. In Grid, swipe sideways to compare values. The first column stays in view when there’s room. Two-column tables stay in Grid.
+
+In Cards, tap the chevron beside the number of extra fields to open one row. Tap the double arrow above the cards to **Expand all rows and fields** or **Collapse all cards**. Tables show up to five rows at first. For a seven-row table, tap **Show all 7 rows** to see the rest or **Show fewer rows** to fold them again.
+
 ## Chat wallpaper
 Chat starts with no wallpaper. Open Settings → Appearance → Chat wallpaper and scroll below Fade. Tap a scene to apply it immediately. The selected scene has a checkmark. Choose None for a plain chat or Follow light and dark mode for Mountain Mist in light mode and Nebula in dark mode.
 Use Choose picture to pick a photo. AntiGem keeps a local copy that you can select again with My picture. Adjust Fade below the preview to make text easier to read. Photos and built-in scenes have separate fade settings. Soften the picture blurs the whole photo. For blur behind the chat controls, use Settings → Appearance → Glass & motion → Glass effects on a supported device.

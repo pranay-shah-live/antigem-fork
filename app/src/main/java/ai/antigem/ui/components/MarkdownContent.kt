@@ -116,8 +116,6 @@ import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.theme.LocalChatType
 import ai.antigem.theme.ChatMono
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -129,8 +127,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Info as AlertInfo
 import top.yukonga.miuix.kmp.icon.symbol.QuickNotes
 import top.yukonga.miuix.kmp.icon.symbol.Report as AlertReport
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.squircle.squircleBorder
 import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.GeminiBlue
 import ai.antigem.theme.QuotaGreen
@@ -1881,51 +1877,38 @@ fun YouTubeVideoView(
     }
 }
 
-/**
- * Native Jetpack Compose Table renderer with horizontal scrolling and styled borders.
- */
+/** Chat can adapt to the available width. Other Markdown surfaces keep the plain grid. */
 @Composable
 fun MarkdownTableView(
     table: MarkdownBlock.Table,
     modifier: Modifier = Modifier
 ) {
-    val t0 = System.nanoTime()
-    val isDark = isAppInDarkTheme()
-    val density = LocalDensity.current
-    // table semantics (row / column for each cell) only while TalkBack is on: no extra nodes per cell otherwise
-    val talkBackOn = rememberTalkBackOn()
-
-    val numCols = maxOf(
-        table.headers.size,
-        table.rows.maxOfOrNull { it.size } ?: 0,
-        table.alignments.size
-    )
+    val ink = messageInk()
+    val numCols = remember(table) {
+        maxOf(table.headers.size, table.rows.maxOfOrNull { it.size } ?: 0, table.alignments.size)
+    }
     if (numCols == 0) return
 
     val normalizedHeaders = remember(table.headers, numCols) {
-        if (table.headers.size < numCols) {
-            table.headers + List(numCols - table.headers.size) { "" }
-        } else {
-            table.headers.take(numCols)
-        }
+        if (table.headers.size == numCols) table.headers
+        else table.headers + List(numCols - table.headers.size) { "" }
     }
     val normalizedRows = remember(table.rows, numCols) {
-        table.rows.map { row ->
-            if (row.size < numCols) {
-                row + List(numCols - row.size) { "" }
-            } else {
-                row.take(numCols)
-            }
+        // The Markdown parser already pads normal tables. Keep the original rows while streaming.
+        if (table.rows.all { it.size == numCols }) table.rows else table.rows.map { row ->
+            if (row.size == numCols) row else row + List(numCols - row.size) { "" }
         }
     }
 
-    val ink = messageInk()
     if (ink != null) {
-        ChatTable(normalizedHeaders, normalizedRows, table.alignments, ink, talkBackOn, modifier)
+        ChatTable(normalizedHeaders, normalizedRows, table.alignments, ink, LocalTalkBackOn.current, modifier)
         return
     }
 
-    // Memoize cell AnnotatedStrings so table layout & scrolling takes 0.00ms
+    val t0 = System.nanoTime()
+    val isDark = isAppInDarkTheme()
+    val density = LocalDensity.current
+    val talkBackOn = rememberTalkBackOn()
     val cachedHeaders = remember(normalizedHeaders, isDark, density, ThemeManager.colors) {
         normalizedHeaders.map { header ->
             buildRichAnnotatedString(header, false, isDark, density)
@@ -2121,112 +2104,6 @@ fun MarkdownTableView(
 
                     if (rowIdx < cachedRows.size - 1) {
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Intrinsic measurement keeps placeholders, link spans, font fallback and accessibility
-// scaling in sync with Text. All cells share a scroll position and their original feed parts.
-@Composable
-private fun ChatTable(
-    headers: List<String>, rows: List<List<String>>, alignments: List<TableAlignment>,
-    ink: MessageInk, talkBack: Boolean, modifier: Modifier
-) {
-    val columns = headers.size
-    val style = LocalChatType.current!!.table
-    val cells = remember(headers, rows) { listOf(headers) + rows }
-    val density = LocalDensity.current
-    val handler = LocalFileLinkHandler.current
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val available = constraints.maxWidth
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            Layout(
-                modifier = Modifier.squircleBorder(width = .5.dp, color = ink.border, cornerRadius = 12.dp)
-                    .squircleClip(cornerRadius = 12.dp)
-                    .then(if (talkBack) Modifier.semantics {
-                        collectionInfo = CollectionInfo(cells.size, columns)
-                    } else Modifier),
-                content = {
-                    cells.forEachIndexed { r, row ->
-                        row.forEachIndexed { c, cell ->
-                            val formatted = remember(cell, density, handler, ink, ThemeManager.colors) {
-                                MarkdownTextCache.styled(cell, false, ink.dark, density, handler, ink)
-                            }
-                            val part = r.toLong() * (columns + 1L) + c
-                            val feed = rememberFeedText(part, join = if (c == 0) "\n" else "\t")
-                            val reveal = rememberAnswerReveal(formatted.annotatedString, part)
-                            Text(
-                                text = formatted.annotatedString, inlineContent = formatted.inlineContent,
-                                style = style.copy(
-                                    color = if (r == 0) ink.strong else ink.body,
-                                    fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
-                                    textAlign = when (alignments.getOrNull(c)) {
-                                        TableAlignment.CENTER -> TextAlign.Center
-                                        TableAlignment.RIGHT -> TextAlign.End
-                                        else -> TextAlign.Start
-                                    }
-                                ),
-                                onTextLayout = {
-                                    feed?.onTextLayout?.invoke(it)
-                                    reveal?.layout(it)
-                                },
-                                modifier = Modifier
-                                    .drawBehind {
-                                        val stroke = .5.dp.toPx()
-                                        if (r == 0) drawRect(ink.tableHeader)
-                                        if (r != 0) drawRect(ink.border, size = Size(size.width, stroke))
-                                        if (c != 0) {
-                                            val x = if (layoutDirection == LayoutDirection.Rtl) size.width - stroke else 0f
-                                            drawRect(ink.border, Offset(x, 0f), Size(stroke, size.height))
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                                    .then(if (talkBack) Modifier.semantics {
-                                        if (r == 0) heading()
-                                        collectionItemInfo = CollectionItemInfo(r, 1, c, 1)
-                                    } else Modifier)
-                                    .then(reveal?.modifier ?: Modifier)
-                                    .then(feed?.modifier ?: Modifier)
-                            )
-                        }
-                    }
-                }
-            ) { children, _ ->
-                val min = 72.dp.roundToPx()
-                val max = 260.dp.roundToPx()
-                val widths = IntArray(columns) { c ->
-                    cells.indices.maxOf { r -> children[r * columns + c].maxIntrinsicWidth(Constraints.Infinity) }
-                        .coerceIn(min, max)
-                }
-                val natural = widths.sum()
-                if (natural in 1 until available && available != Constraints.Infinity) {
-                    var extra = available - natural
-                    for (c in widths.indices) {
-                        val share = if (c == columns - 1) extra else
-                            ((available - natural).toLong() * widths[c] / natural).toInt()
-                        val add = share.coerceAtMost(max - widths[c])
-                        widths[c] += add
-                        extra -= add
-                    }
-                }
-                val heights = IntArray(cells.size) { r ->
-                    widths.indices.maxOf { c -> children[r * columns + c].minIntrinsicHeight(widths[c]) }
-                }
-                val measured = children.mapIndexed { index, child ->
-                    child.measure(Constraints.fixed(widths[index % columns], heights[index / columns]))
-                }
-                layout(widths.sum(), heights.sum()) {
-                    var y = 0
-                    for (r in heights.indices) {
-                        var x = 0
-                        for (c in widths.indices) {
-                            measured[r * columns + c].placeRelative(x, y)
-                            x += widths[c]
-                        }
-                        y += heights[r]
                     }
                 }
             }

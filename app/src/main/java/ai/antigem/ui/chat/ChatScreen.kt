@@ -3179,7 +3179,11 @@ fun ChatScreen(
                             }
                         }
                     },
-                    replyOf = { key -> feedReplyBounds(feedItems, feedIndex.indexOf(feedItems, key), key) }
+                    replyOf = { key -> feedReplyBounds(feedItems, feedIndex.indexOf(feedItems, key), key) },
+                    preferWholeItemText = { key ->
+                        val item = feedItems.getOrNull(feedIndex.indexOf(feedItems, key))
+                        item is ChatFeedItem.AssistantBlock && item.block is MarkdownBlock.Table
+                    }
                 )
                 // a selection whose first or last item left the chat ends (does nothing while none exists)
                 SideEffect { feedSelection.validate() }

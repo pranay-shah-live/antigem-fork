@@ -3614,6 +3614,30 @@
     "components.markdown.playVideo": "Play Video",
     "components.markdown.thinking": "Thinking...",
     "components.markdown.columnValue": "Column {value}",
+    "components.markdown.tableCards": "Cards",
+    "components.markdown.tableGrid": "Grid",
+    "components.markdown.tableRows": {
+      "one": "{count} row",
+      "other": "{count} rows"
+    },
+    "components.markdown.tableColumns": {
+      "one": "{count} column",
+      "other": "{count} columns"
+    },
+    "components.markdown.tableRow": "Row {number}",
+    "components.markdown.tableEmpty": "Empty cell",
+    "components.markdown.tableExpandAll": "Expand all rows and fields",
+    "components.markdown.tableCollapseAll": "Collapse all cards",
+    "components.markdown.tableMoreFields": {
+      "one": "{count} more field",
+      "other": "{count} more fields"
+    },
+    "components.markdown.tableHideFields": "Show less",
+    "components.markdown.tableShowAllRows": {
+      "one": "Show {count} row",
+      "other": "Show all {count} rows"
+    },
+    "components.markdown.tableFewerRows": "Show fewer rows",
     "components.markdown.error": "Error",
     "components.markdown.executionNotice": "Execution Notice",
     "components.markdown.moreCharsHidden": {
