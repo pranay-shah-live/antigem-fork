@@ -509,8 +509,14 @@ Why? Honestly, you showed up too fast. So many of you installed AntiGem that the
 
 AntiGem is free, open-source, has no ads and no tracking. It runs on tea, late nights, help from kind [contributors](https://github.com/antigem/antigem/graphs/contributors), and an alarming amount of electricity. Agents don't run on air — they run on electricity, and electricity (and momos) run on money.
 
-If AntiGem has saved you some time, rescued you from a laptop-less emergency, or just made coding on your phone feel unfairly cool, you can help restore the maintainer's momo budget:
+If AntiGem has saved you some time, rescued you from a laptop-less emergency, or just made coding on your phone feel unfairly cool, you can help restore the maintainer's momo budget.
 
+For **Nepal and international donations**, use Buy Me a Momo.
+
+
+In **India**, scan this QR code with any UPI app.
+
+<img src="app/src/main/res/drawable-nodpi/upi_donation.jpg" alt="UPI QR code for donations to AntiGem from India" width="300">
 
 **Broke too?** Totally fair. Starring the repo, telling a friend about AntiGem, or reporting a bug helps just as much — no momos were harmed in this decision.
 

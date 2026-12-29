@@ -166,6 +166,13 @@ Changing, deleting or making the original variable private leaves saved MCP copi
 Running processes keep their old values. Open a new terminal, start a new run or restart the affected agent. For an MCP server, first update the copied value in its configuration and save. Restart the MCP server if it still uses the old value.
 If old values persist, finish active work first. In the chat sidebar, tap Options → Exit App. If shown, select Also stop the Ubuntu chroot so its agents stop too. Confirm Exit App and reopen AntiGem. Switching apps leaves background processes running.
 
+## Support AntiGem
+Open Settings → About & help → Support AntiGem. The same donation options appear after you tap **Love it** in the feedback prompt.
+
+For Nepal and international donations, tap **Buy Me a Momo**. In India, tap **UPI (India)** to show the QR code. Tap **Open UPI app** to pay on this phone. Check the recipient and enter the amount in your UPI app before confirming.
+
+If the app won’t open the link, scan the code from another device or tap **Save QR code** and choose where to save it. If your UPI app can scan saved images, select the saved picture there. In the prompt, **Back** returns to the choices and **Done** closes the prompt. AntiGem cannot confirm payment status.
+
 ## Check for app updates
 Open Settings → About & help → Updates and tap **Check for Updates**. AntiGem reads the release information in its GitHub repository. Tap **Update** to download the APK for your installed build and open the Android installer.
 
