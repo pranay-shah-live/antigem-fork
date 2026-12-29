@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import ai.antigem.data.agent.queue.QueueKey
+import ai.antigem.data.agent.queue.canSteerMessage
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ModelFamily
@@ -205,6 +207,13 @@ fun ChatInputBar(
      */
     voiceNotesEnabled: Boolean = true,
     focusRequester: FocusRequester = remember { FocusRequester() },
+    /** Messages sent while the agent was working, waiting to be delivered (card above the box). */
+    messageQueue: ai.antigem.data.agent.queue.MessageQueueManager? = null,
+    queueQuestion: Boolean = false,
+    queueAgentStatus: String? = null,
+    onRetryQueueRead: (QueueKey) -> Unit = {},
+    onReviewQueueRequest: () -> Unit = {},
+    onQueueAgentStatus: () -> Unit = {},
     queuedMessages: List<ai.antigem.domain.model.QueuedMessage> = emptyList(),
     onSendQueuedNow: (String) -> Unit = {},
     onDeleteQueued: (String) -> Unit = {},

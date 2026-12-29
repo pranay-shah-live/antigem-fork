@@ -2554,7 +2554,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val backend = backendOf(c.agent)
         val turn = backend.queueTurn.value?.takeIf { it.chat == c.id }
         val available = when (c.agent) {
-            AgentKind.AGY -> systemConnectionState.value.canSend && !agyBackend.isReconnecting.value && !agyBackend.readFailed.value
+            AgentKind.AGY -> systemConnectionState.value.canSend
             AgentKind.CLAUDE -> claudeAccount.state.value.withCustomModels(
                 ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(claudeBackend.selectedModelId.value).isNotBlank()
             ) == ai.antigem.data.agent.claude.ClaudeStatus.READY
@@ -2563,38 +2563,81 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             ) == ai.antigem.data.agent.codex.CodexState.READY
             AgentKind.OPENCODE -> openCodeBackend.state.value == ai.antigem.data.agent.opencode.OpenCodeState.READY
             AgentKind.DSH -> dshBackend.state.value == ai.antigem.data.agent.dsh.DshState.READY
-            AgentKind.LOCAL -> localBackend.state.value == ai.antigem.data.agent.local.LocalState.READY &&
-                (!localBackend.engineBusy.value || turn != null)
+            AgentKind.LOCAL -> localBackend.state.value == ai.antigem.data.agent.local.LocalState.READY
         }
-        val waiting = when (c.agent) {
-            AgentKind.AGY -> agyBackend.hasPendingSend(c.id) || agyBackend.isCurrentChatActivelyRunning.value || agyBackend.isCurrentChatBackgroundActive.value ||
-                trajectoryEngine.isWaitingInteraction || pendingApprovals.value.isNotEmpty() || agyBackend.queuedMessages.value.isNotEmpty()
-            AgentKind.CLAUDE -> claudeBackend.isCurrentChatActivelyRunning.value || claudeBackend.pendingPermissions.value.isNotEmpty() ||
-                claudeBackend.queuedMessages.value.isNotEmpty() || claudeBackend.isCompacting.value
-            AgentKind.CODEX -> codexBackend.pendingApprovals.value.isNotEmpty() || codexBackend.queuedMessages.value.isNotEmpty()
-            AgentKind.OPENCODE -> openCodeBackend.pendingPermissions.value.isNotEmpty()
-            AgentKind.DSH -> dshBackend.pendingApprovals.value.isNotEmpty() || dshBackend.queuedMessages.value.isNotEmpty()
-            AgentKind.LOCAL -> false
+        // A running reply can be interrupted only once the agent identifies the turn.
+        // Keep the reason alongside the gate that blocked it so the arrow explains the same snapshot.
+        val decision = when (c.agent) {
+            AgentKind.AGY -> when {
+                pendingApprovals.value.isNotEmpty() -> QueueBlock.APPROVAL
+                trajectoryEngine.isWaitingInteraction -> QueueBlock.QUESTION
+                agyBackend.hasPendingSend(c.id) -> QueueBlock.PROMPT_PENDING
+                agyBackend.queuedMessages.value.isNotEmpty() -> QueueBlock.AGENT_QUEUE
+                else -> null
+            }
+            AgentKind.CLAUDE -> when {
+                claudeBackend.pendingPermissions.value.isNotEmpty() -> QueueBlock.APPROVAL
+                claudeBackend.isCompacting.value -> QueueBlock.COMPACTING
+                claudeBackend.queuedMessages.value.isNotEmpty() -> QueueBlock.AGENT_QUEUE
+                else -> null
+            }
+            AgentKind.CODEX -> when {
+                codexBackend.pendingApprovals.value.isNotEmpty() -> QueueBlock.APPROVAL
+                codexBackend.queuedMessages.value.isNotEmpty() -> QueueBlock.AGENT_QUEUE
+                else -> null
+            }
+            AgentKind.OPENCODE -> QueueBlock.APPROVAL.takeIf { openCodeBackend.pendingPermissions.value.isNotEmpty() }
+            AgentKind.DSH -> when {
+                dshBackend.pendingApprovals.value.isNotEmpty() -> QueueBlock.APPROVAL
+                dshBackend.queuedMessages.value.isNotEmpty() -> QueueBlock.AGENT_QUEUE
+                else -> null
+            }
+            AgentKind.LOCAL -> null
+        }
+        val running = when (c.agent) {
+            AgentKind.AGY -> agyBackend.isCurrentChatActivelyRunning.value || agyBackend.isCurrentChatBackgroundActive.value
+            AgentKind.CLAUDE -> claudeBackend.isCurrentChatActivelyRunning.value
+            else -> false
         }
         val preparing = _contextSend.value?.key == queueKey(c.agent, c.id)
-        val busy = waiting || backend.isStreaming.value || memoryWait != null || preparing || turn != null
-        val ready = available && (!forQueue || (!backend.isLoadingConversation.value &&
-            (c.agent != AgentKind.AGY || !agyBackend.refreshingRead.value)))
-        val canInterrupt = ready && turn != null && memoryWait == null && !preparing && when (c.agent) {
-            AgentKind.AGY -> !agyBackend.hasPendingSend(c.id) && !trajectoryEngine.isWaitingInteraction &&
-                pendingApprovals.value.isEmpty() && agyBackend.queuedMessages.value.isEmpty()
-            AgentKind.CLAUDE -> !claudeBackend.isCompacting.value && claudeBackend.pendingPermissions.value.isEmpty() &&
-                claudeBackend.queuedMessages.value.isEmpty()
-            else -> !waiting
+        val busy = decision != null || running || backend.isStreaming.value || memoryWait != null || preparing || turn != null
+        val unavailable = when {
+            c.agent == AgentKind.AGY && agyBackend.readFailed.value -> QueueBlock.READ_FAILED
+            c.agent == AgentKind.AGY && agyBackend.isReconnecting.value -> QueueBlock.RECONNECTING
+            c.agent == AgentKind.LOCAL && localBackend.engineBusy.value && turn == null -> QueueBlock.ENGINE_BUSY
+            !available -> QueueBlock.AGENT_UNAVAILABLE
+            forQueue && backend.isLoadingConversation.value -> QueueBlock.LOADING
+            forQueue && c.agent == AgentKind.AGY && agyBackend.refreshingRead.value -> QueueBlock.REFRESHING
+            else -> null
         }
+        val ready = unavailable == null
+        val block = unavailable ?: decision ?: when {
+            memoryWait != null -> QueueBlock.MEMORY
+            preparing -> QueueBlock.CONTEXT
+            busy && turn == null && c.agent == AgentKind.OPENCODE && openCodeBackend.compactingChat.value == c.id ->
+                QueueBlock.COMPACTING
+            busy && turn == null -> QueueBlock.NO_TURN
+            else -> null
+        }
+        val canInterrupt = turn != null && block == null
         val last = backend.messages.value.lastOrNull()
         val finished = !busy && last?.conversationId == c.id && last.role == MessageRole.ASSISTANT && !last.isStreaming
         return QueueTarget(
             queueKey(c.agent, c.id), busy, ready,
             failed = backend.conversationError.value != null || (finished && last.content.contains("<!-- error")),
             completedHistory = finished, canSendNow = canInterrupt, turn = turn,
-            canSteer = c.agent == AgentKind.CODEX && canInterrupt
+            canSteer = (c.agent == AgentKind.CODEX || c.agent == AgentKind.AGY) && canInterrupt, blockedBy = block
         )
+    }
+
+    /** The retry belongs to the original chat and connection. It never resends a prompt. */
+    fun retryQueueRead(key: QueueKey) {
+        val target = queueTarget() ?: return
+        if (target.key != key) return
+        if (target.blockedBy == QueueBlock.READ_FAILED || target.blockedBy == QueueBlock.NO_TURN) {
+            backendOf(key.agent).retryConnections()
+            messageQueue.refresh()
+        }
     }
 
     val messageQueue = MessageQueueManager(
@@ -2638,7 +2681,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 isStreaming, agentLoading, conversationError, queuedMessages, selectedModelId, enabledAgents,
                 systemConnectionState, agyBackend.isReconnecting, agyBackend.refreshingRead, agyBackend.readFailed, agyBackend.pendingSendChat, pendingApprovals,
                 claudeAccount.state, claudeBackend.pendingPermissions, claudeBackend.isCompacting,
-                openCodeBackend.state, openCodeBackend.pendingPermissions, codexBackend.state,
+                openCodeBackend.state, openCodeBackend.pendingPermissions, openCodeBackend.compactingChat, codexBackend.state,
                 codexBackend.pendingApprovals, dshBackend.state, dshBackend.pendingApprovals,
                 localBackend.state, localBackend.engineBusy,
                 agyBackend.queueTurn, claudeBackend.queueTurn, codexBackend.queueTurn,

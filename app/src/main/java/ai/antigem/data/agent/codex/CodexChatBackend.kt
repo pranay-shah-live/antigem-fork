@@ -272,6 +272,7 @@ class CodexChatBackend(
     private val _pendingApprovals = MutableStateFlow<List<CodexPending>>(emptyList())
     /** Approvals the chat on screen waits on (questions are shown in the chat instead). */
     val pendingApprovals: StateFlow<List<CodexPending>> = _pendingApprovals.asStateFlow()
+    private val queueActions = CodexQueueActions()
     private val _queuedMessages = MutableStateFlow<List<QueuedMessage>>(emptyList())
     /** Messages queued in Codex for the chat on screen (they run after the current turn). */
     val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
@@ -2312,35 +2313,57 @@ class CodexChatBackend(
             clientId?.let { put("clientUserMessageId", it) }
         })
 
-    /** "Send now": the queued message joins the running turn (Codex reads it at its next step) instead of waiting. */
+    /** Reserve before launching. A single worker still interleaves taps at each suspended RPC. */
+    private fun changeQueued(id: String, action: suspend (String) -> Unit) {
+        val tid = store.currentConversation.value?.takeIf { it.agent == kind }?.id ?: return
+        if (_queuedMessages.value.none { it.id == id }) return
+        queueActions.launchOnce(backendScope, worker, tid, id) {
+            if (attachedId != tid || !isSelected(tid) || _queuedMessages.value.none { it.id == id }) return@launchOnce
+            action(tid)
+            if (attachedId == tid && isSelected(tid)) refreshQueue(tid)
+        }
+    }
+
+    /** Steer only the selected native row into the same running turn. */
     fun sendQueuedNow(id: String) {
-        backendScope.launch(worker) {
-            val tid = attachedId ?: return@launch
-            val turnId = transcript.activeTurnId
-            if (turnId == null) {
-                client.rpc("thread/queue/start", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
-                return@launch
+        val turn = _queueTurn.value
+        changeQueued(id) { tid ->
+            fun unchanged() = isSelected(tid) && attachedId == tid && transcript.activeTurnId == turn?.id &&
+                (turn == null || turn.chat == tid) && pendingAll.values.none { it.threadId == tid }
+            if (!unchanged()) {
+                _toasts.tryEmit(L.queue.replyChanged)
+                return@changeQueued
             }
-            val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) }).getOrNull()
-                .obj().a("data").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.str("id") == id } ?: return@launch
-            client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
-            steerTurn(QueueTurn(tid, turnId), item.a("input") ?: JsonArray(emptyList()), item.str("clientUserMessageId")).onFailure {
-                // the turn ended meanwhile: queue it again so it runs next
+            val row = buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) }
+            if (turn == null) {
+                client.rpc("thread/queue/start", row).onFailure { _toasts.tryEmit(L.queue.unconfirmed) }
+                return@changeQueued
+            }
+            val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) })
+                .onFailure { _toasts.tryEmit(L.queue.offline) }.getOrNull()
+                .obj().a("data").orEmpty().mapNotNull { it.obj() }.singleOrNull { it.str("id") == id }
+                ?: return@changeQueued
+            val input = item.a("input")?.takeIf { it.isNotEmpty() } ?: return@changeQueued
+            if (!unchanged()) return@changeQueued
+            if (client.rpc("thread/queue/delete", row).isFailure) {
+                // The original may still be queued or already running. Do not also inject it.
+                _toasts.tryEmit(L.queue.unconfirmed)
+                return@changeQueued
+            }
+            val clientId = item.str("clientUserMessageId") ?: ("agm_" + UUID.randomUUID())
+            if (!unchanged() || steerTurn(turn, input, clientId).isFailure) {
+                // Restore the removed input to its original thread, never a replacement turn.
                 client.rpc("thread/queue/add", buildJsonObject {
-                    put("threadId", tid); put("input", item.a("input") ?: JsonArray(emptyList()))
-                    put("clientUserMessageId", item.str("clientUserMessageId") ?: ("agm_" + UUID.randomUUID()))
-                })
+                    put("threadId", tid); put("input", input); put("clientUserMessageId", clientId)
+                }).onFailure { _toasts.tryEmit(L.queue.unconfirmed) }
             }
-            refreshQueue(tid)
         }
     }
 
     fun deleteQueued(id: String) {
-        backendScope.launch(worker) {
-            val tid = attachedId ?: return@launch
+        changeQueued(id) { tid ->
             client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
                 .onFailure { _toasts.tryEmit("Could not remove the message: ${it.message}") }
-            refreshQueue(tid)
         }
     }
 
@@ -2770,5 +2793,17 @@ class CodexChatBackend(
             ai.antigem.data.remote.SlashCommandItem("mcp", "/mcp", L.agent.codexChatBackend.mcpServersCodexCanUse, "app"),
             ai.antigem.data.remote.SlashCommandItem("new", "/new", L.agent.codexChatBackend.startANewCodexChat, "app")
         )
+    }
+}
+
+/** Native send and delete share a reservation for the entire list/delete/steer
+ * sequence. A cancelled job releases its claim even if it never started. */
+internal class CodexQueueActions {
+    private val pending = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+
+    fun launchOnce(scope: CoroutineScope, worker: CoroutineDispatcher, thread: String, row: String, action: suspend () -> Unit) {
+        val key = thread to row
+        if (!pending.add(key)) return
+        scope.launch(worker) { action() }.invokeOnCompletion { pending.remove(key) }
     }
 }

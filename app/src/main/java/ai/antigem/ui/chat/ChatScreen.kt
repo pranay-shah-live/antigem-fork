@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -2193,6 +2195,15 @@ fun ChatScreen(
         }
     }
 
+    val queueRequest = remember(convKey) { BringIntoViewRequester() }
+    val asyncQuestion = if (isCodexChat && !isReadOnlyChat) {
+        viewModel.codexBackend.asyncQuestion.collectAsState().value?.takeIf { it.threadId == currentConv?.id }
+    } else null
+    val pendingQuestion = remember(messages, currentConv?.agent, asyncQuestion) {
+        ai.antigem.ui.agents.findPendingQuestion(currentConv?.agent ?: AgentKind.AGY, messages)
+            ?: asyncQuestion?.let { ai.antigem.ui.agents.PendingQuestion(AgentKind.CODEX, it.call, it.turnId) }
+    }
+
     val chatAccessories: @Composable ColumnScope.() -> Unit = {
         // Active Read Aloud Mini-Bar (Pause / Stop / Speed for both full replies and selected text)
         ai.antigem.ui.components.ChatReadAloudBar(visible = !inputExpanded)
@@ -2360,6 +2371,7 @@ fun ChatScreen(
             exit = shrinkVertically() + fadeOut()
         ) {
             ai.antigem.ui.agents.AgentApprovalPanel(
+                modifier = if (approvalItems.isNotEmpty()) Modifier.bringIntoViewRequester(queueRequest) else Modifier,
                 items = approvalItems.ifEmpty { lastApprovalItems[0] },
                 active = approvalItems.isNotEmpty(),
                 onAllowAll = if (dshOnScreen) {
@@ -2387,13 +2399,6 @@ fun ChatScreen(
             )
         }
 
-        val asyncQuestion = if (isCodexChat && !isReadOnlyChat) {
-            viewModel.codexBackend.asyncQuestion.collectAsState().value?.takeIf { it.threadId == currentConv?.id }
-        } else null
-        val pendingQuestion = remember(messages, currentConv?.agent, asyncQuestion) {
-            ai.antigem.ui.agents.findPendingQuestion(currentConv?.agent ?: AgentKind.AGY, messages)
-                ?: asyncQuestion?.let { ai.antigem.ui.agents.PendingQuestion(AgentKind.CODEX, it.call, it.turnId) }
-        }
         if (talkBackOn) {
             ChatTalkBackAnnouncer(
                 chatKey = currentConv?.id,
@@ -2411,6 +2416,7 @@ fun ChatScreen(
         ) {
             pendingQuestion?.let { q ->
                 ai.antigem.ui.agents.AgentQuestionPanel(
+                    modifier = if (approvalItems.isEmpty()) Modifier.bringIntoViewRequester(queueRequest) else Modifier,
                     question = q,
                     active = approvalItems.isEmpty(),
                     onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
@@ -2659,6 +2665,15 @@ fun ChatScreen(
             voiceNotesEnabled = isAgyChat,
             cascadeId = activeConversationKey,
             focusRequester = chatInputFocusRequester,
+            messageQueue = viewModel.messageQueue,
+            queueQuestion = pendingQuestion != null,
+            queueAgentStatus = if (isLocalChat) ai.antigem.ui.local.localStateOnScreen().label
+                else agentEntries.firstOrNull { it.agent == currentConv?.agent && !it.isReady }?.label,
+            onRetryQueueRead = viewModel::retryQueueRead,
+            onReviewQueueRequest = { scope.launch { queueRequest.bringIntoView() } },
+            onQueueAgentStatus = {
+                if (isLocalChat) navigation.settings(SettingsSection.LOCAL) else showAccountsDialog = true
+            },
             queuedMessages = queuedMessages,
             onSendQueuedNow = { viewModel.sendQueuedNow(it) },
             onDeleteQueued = { viewModel.deleteQueued(it) },

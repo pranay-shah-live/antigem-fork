@@ -105,6 +105,8 @@ class OpenCodeChatBackend(
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
     private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    private val _compactingChat = MutableStateFlow<String?>(null)
+    internal val compactingChat = _compactingChat.asStateFlow()
     override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     override val runningCommands = bridgeCommands(backendScope, client::commands)
     private val _isLoadingConversation = MutableStateFlow(false)
@@ -440,6 +442,7 @@ class OpenCodeChatBackend(
         emitJob?.cancel()
         emitJob = null
         _queueTurn.value = null
+        _compactingChat.value = null
         watchdogJob?.cancel()
         watchdogJob = null
         attachedId = id
@@ -1880,6 +1883,7 @@ class OpenCodeChatBackend(
         _messages.value = messages
         _pendingPermissions.value = transcript.pendingPermissions.values.toList()
         _isStreaming.value = transcript.isTurnActive
+        _compactingChat.value = id.takeIf { transcript.compacting }
         _queueTurn.value = activeTurns[id]?.takeIf {
             transcript.isTurnActive && !transcript.compacting && transcript.pendingForms.isEmpty() &&
                 synchronized(created) { id in created }

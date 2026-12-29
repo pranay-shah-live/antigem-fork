@@ -370,13 +370,16 @@ abstract class TrajectoryProcessor(
         if (m.id.isBlank() || m.hide_from_user) return@mapNotNull null
         val step = runCatching { Step.ADAPTER.decode(m.step_payload) }.getOrNull()
         val input = step?.user_input ?: return@mapNotNull null
-        val text = input.items.mapNotNull { it.text.takeIf { t -> t.isNotBlank() } }.joinToString("\n").ifBlank { input.query }
+        val text = input.items.mapNotNull { it.text.takeIf { t -> t.isNotBlank() } }.joinToString("\n").ifBlank { input.query.ifBlank { input.user_response } }
         val commands = input.items.filter { it.item?.slash_command != null }
         // a queued voice-call request: what was said, not the call's prompt
         val shown = VoiceTurn.displayText(text, input.tags)
+        // Some hub versions echo only client_message_id on a pending item.
+        val clientTag = CLIENT_MSG_TAG_PREFIX + input.client_message_id
+        val tags = if (input.client_message_id.isBlank() || clientTag in input.tags) input.tags else input.tags + clientTag
         QueuedEntry(
             m.id, if (commands.isEmpty()) shown else itemsText(input.items),
-            if (shown != text) input.media.filterNot { it.mime_type.startsWith("audio/") } else input.media, m.delivery_strategy, input.tags,
+            if (shown != text) input.media.filterNot { it.mime_type.startsWith("audio/") } else input.media, m.delivery_strategy, tags,
             commandItems = commands, plainText = text
         )
     }

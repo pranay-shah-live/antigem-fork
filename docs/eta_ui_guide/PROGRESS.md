@@ -510,6 +510,14 @@ Like Read Aloud, Copy prepares the reply on a background dispatcher. Copy counts
 
 Source changes await a build and phone retest. Copy a reply with thinking, tool calls and fenced code, then paste it into an editor and compare the text and indentation.
 
+### 2026-12-29 · Phase 5 follow-up · Queue actions
+
+Compared [AgentChatQueueStrip.kt](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/AgentChatQueueStrip.kt#L265-L300), AgentChatBody.kt and AgentChatInputBar.kt from Mangi-11’s pinned Eta source (GPLv3). AntiGem retains its per-row arrow, separate Stop button and taller editor. A blocked arrow explains the wait and offers a relevant action. The app queue holds automatic delivery during the explanation. Antigravity can take a selected follow-up at its next invocation, including one already waiting on the hub. The Codex composer preference remains specific to Codex.
+
+The Android debug build passed 124 targeted JVM tests and both QueueArrowTest cases on a CPH2487. Live phone checks covered manual and automatic sends, agent-owned queues, early taps, Codex composer steering, AGY Cloud and switching between running AGY and Codex chats. The mixed-queue test opened **Show agent queue**, promoted one native message and sent the remaining app row after the reply.
+
+Rapid calls to Codex's native send handler previously inserted the same message twice. Send and delete now reserve the row through the RPCs. AGY briefly showed two rows and a cleanup warning when the replacement arrived before removal completed. The feed now matches the replacement tag and transfers the pending row on Main. Both cases passed on retest. AGY still uses separate requests for early delivery and removal. Live removal failures and interrupted attachment uploads remain unverified.
+
 ### 2026-12-20 · Phase 5 follow-up · Codex queue steering
 
 The queued-row arrow sends one selected message to the active Codex turn. The optional Codex choice in Message queue settings also steers new composer sends. Queue is the default and existing rows continue to wait for normal delivery. The other agent backends offer Stop and send when they expose an interruptible reply. Codex binds each steering attempt to the current thread and turn, keeps a message queued if the target changes before delivery, and retains unconfirmed messages for review.

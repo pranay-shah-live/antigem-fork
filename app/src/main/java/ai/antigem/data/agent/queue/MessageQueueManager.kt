@@ -53,6 +53,13 @@ data class ChatQueue(
 /** Identity of a running reply. Never persisted. */
 data class QueueTurn(val chat: String, val id: String)
 
+/** Transient explanation for the current chat. It grants no permission to send or stop a turn. */
+enum class QueueBlock {
+    RESTORING, UNCONFIRMED, SENDING,
+    AGENT_UNAVAILABLE, RECONNECTING, READ_FAILED, LOADING, REFRESHING,
+    MEMORY, CONTEXT, PROMPT_PENDING, APPROVAL, QUESTION, AGENT_QUEUE, COMPACTING, ENGINE_BUSY, NO_TURN
+}
+
 data class QueueTarget(
     val key: QueueKey,
     val busy: Boolean,
@@ -61,9 +68,14 @@ data class QueueTarget(
     val completedHistory: Boolean = false,
     val canSendNow: Boolean = false,
     val turn: QueueTurn? = null,
-    val canSteer: Boolean = false
+    val canSteer: Boolean = false,
+    val blockedBy: QueueBlock? = null
 ) {
-    val steerTurn get() = turn.takeIf { key.agent == AgentKind.CODEX && available && busy && canSteer }
+    val steerTurn get() = turn.takeIf {
+        (key.agent == AgentKind.CODEX || key.agent == AgentKind.AGY) && available && busy && canSteer
+    }
+    // AGY steering is an explicit per-row action. Only Codex has a composer preference.
+    val composerSteerTurn get() = steerTurn.takeIf { key.agent == AgentKind.CODEX }
 
     fun accepts(steerTurn: QueueTurn?) = available && if (steerTurn == null) !busy else this.steerTurn == steerTurn
 }
@@ -75,7 +87,9 @@ data class QueueView(
     val available: Boolean,
     val canSendNow: Boolean = canSend,
     val turn: QueueTurn? = null,
-    val steerTurn: QueueTurn? = null
+    val steerTurn: QueueTurn? = null,
+    /** Excludes the UI's own edit/dialog hold so an open explanation can follow recovery. */
+    val blockedBy: QueueBlock? = null
 ) {
     val autoReady get() = automatic && canSend && queue.paused == null && !queue.awaitingTurn
 }
@@ -227,7 +241,7 @@ class MessageQueueManager(
         val q = queues[t.key]
         if (q == null && !t.busy) return QueueDecision.SEND
         if (!loaded || attachments.size > 32) return QueueDecision.FULL
-        val steer = t.steerTurn.takeIf { prefs.value.steerCodex && q?.paused == null && canSteerMessage(text) }
+        val steer = t.composerSteerTurn.takeIf { prefs.value.steerCodex && q?.paused == null && canSteerMessage(text) }
         val item = PendingMessage(text, attachments.toList(), steerTurn = steer)
         if (!append(t.key, item)) return QueueDecision.FULL
         changed()
@@ -277,7 +291,7 @@ class MessageQueueManager(
     fun refresh() {
         val t = if (queues.isNotEmpty() || prefs.value.steerCodex) target() else null
         composerCanSteer.value = loaded && prefs.value.enabled && prefs.value.steerCodex &&
-            t != null && t.steerTurn != null && queues[t.key]?.paused == null
+            t != null && t.composerSteerTurn != null && queues[t.key]?.paused == null
         if (queues.isEmpty()) {
             currentTarget.value = null
             visible.value = null
@@ -316,8 +330,16 @@ class MessageQueueManager(
                 return
             }
         }
+        val blockedBy = when {
+            !loaded -> QueueBlock.RESTORING
+            held -> QueueBlock.UNCONFIRMED
+            q.sending != null -> QueueBlock.SENDING
+            !t.available -> t.blockedBy ?: QueueBlock.AGENT_UNAVAILABLE
+            t.busy && !t.canSendNow -> t.blockedBy ?: QueueBlock.NO_TURN
+            else -> null
+        }
         val v = QueueView(q, prefs.value.enabled && (q.automatic ?: prefs.value.automatic),
-            ready && !t.busy, t.available, ready && (!t.busy || t.canSendNow), t.turn, steer)
+            ready && !t.busy, t.available, ready && (!t.busy || t.canSendNow), t.turn, steer, blockedBy)
         val previous = visible.value
         visible.value = v
         if (!v.autoReady) {
@@ -388,6 +410,7 @@ class MessageQueueManager(
     }
 
     fun editing(id: String?) {
+        if (editing == id) return
         editing = id
         refresh()
     }

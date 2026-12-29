@@ -13,7 +13,9 @@ data class QueuedMessage(
     /** "Delete" is offered (the message is removed from the queue). */
     val canDelete: Boolean = true,
     /** Not confirmed by the agent yet (just sent from this app). */
-    val isPending: Boolean = false
+    val isPending: Boolean = false,
+    /** The earlier delivery was accepted, but the original queue entry still needs removal. */
+    val needsRemoval: Boolean = false
 )
 
 enum class ModelFamily {
