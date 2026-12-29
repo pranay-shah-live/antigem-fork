@@ -1380,6 +1380,9 @@ class OpenCodeChatBackend(
         }
     }
 
+    internal suspend fun exportPages(id: String, emit: (List<ChatMessage>) -> Unit) =
+        exportOpenCodePages(id, emit, client::messagePage)
+
     /** Newest page first. Discard each transcript once memory has extracted its text. */
     internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) {
         var limit = if (tailOnly) 32 else 100
@@ -1418,7 +1421,7 @@ class OpenCodeChatBackend(
     }
 
     /**
-     * Messages of a chat that is not open (export / share from the sidebar). Paged like [reload]: OpenCode rejects a
+     * Messages for sharing and other list readers. File exports use [exportPages]. OpenCode rejects a
      * `limit` above 200. Throws when OpenCode can not be reached or refuses, so callers show the real error.
      */
     suspend fun loadMessages(id: String): List<ChatMessage> {

@@ -1142,12 +1142,21 @@ class ClaudeChatBackend(
         return transcript.toChatMessages() to next?.toString()
     }
 
-    /** Newest page first. Discard each transcript once memory has extracted its text. */
-    internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) {
+    /** Exports need full tool results. Only memory sync may request previews or skip tool events. */
+    internal suspend fun exportPages(id: String, emit: (List<ChatMessage>) -> Unit) {
+        readPages(id, tailOnly = false, forMemory = false) { emit(it); false }
+    }
+
+    internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) =
+        readPages(id, tailOnly, forMemory = true, consume = consume)
+
+    private suspend fun readPages(
+        id: String, tailOnly: Boolean, forMemory: Boolean, consume: (List<ChatMessage>) -> Boolean
+    ) {
         var before = -1L
         while (true) {
             val h = client.history(id, full = true, tailBytes = if (tailOnly) PAGE_BYTES else 4_000_000L,
-                previews = true, beforeOff = before).getOrThrow()
+                previews = forMemory, beforeOff = before).getOrThrow()
             check(h.success) { h.error ?: "History unavailable" }
             val t = ClaudeTranscript().apply { reset(id) }
             h.entries.forEach { t.applyHistory(it) }
@@ -1160,7 +1169,7 @@ class ClaudeChatBackend(
     }
 
     /**
-     * Loads a Claude conversation's messages without opening it (sidebar export / share, Jarvis reading a chat). Asks
+     * Loads a Claude conversation's messages without opening it (sidebar share, Jarvis reading a chat). Asks
      * for the whole transcript: a chat whose process is still running (it stays up after a reply) otherwise came back
      * without the part written since that process started — for a chat started in it, empty.
      */

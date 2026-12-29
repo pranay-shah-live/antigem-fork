@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.memory.memoryPage
+import ai.antigem.data.memory.MAX_CHAT_PAGE_BYTES
 import ai.antigem.data.memory.readChatPage
 import ai.antigem.ui.chat.ChatPerf
 import ai.antigem.data.preferences.AuthPreferences
@@ -168,13 +169,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         client.memoryPage(Request.Builder().url(url("/x$path")).get().build(), OpenCodeJson, onRead)
 
     /** Decode one bounded message page and report its decompressed size. */
-    internal suspend fun messagePage(path: String): Result<Pair<JsonObject, Int>> = withContext(Dispatchers.IO) {
+    internal suspend fun messagePage(path: String, maxBytes: Long = MAX_CHAT_PAGE_BYTES): Result<Pair<JsonObject, Int>> = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder().url(url("/x$path")).get().build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) failRequest(response.code, response.peekBody(4096).string())
                 var bytes = 0
-                val page = checkNotNull(response.body).readChatPage<JsonObject>(OpenCodeJson) { bytes = it.toInt() }
+                val page = checkNotNull(response.body).readChatPage<JsonObject>(OpenCodeJson, maxBytes) { bytes = it.toInt() }
                 page to bytes
             }
         }

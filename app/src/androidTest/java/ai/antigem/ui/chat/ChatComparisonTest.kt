@@ -110,7 +110,10 @@ class ChatComparisonTest {
                                             floating = false, telemetry = false, drawerOpen = false, showMenuTip = false,
                                             onBack = null, onHistory = {}, onProject = {}, onLogs = {},
                                             onNewChat = { newChats++ }, onShortcut = {},
-                                            drawerActions = ClaudeDrawerActions({ emptyList() }, { _, _ -> }, { _, _ -> }),
+                                            drawerActions = ClaudeDrawerActions(
+                                                loadMessages = { emptyList() }, exportPages = { _, _ -> },
+                                                rename = { _, _ -> }, restart = { _, _ -> }
+                                            ),
                                             onFork = {}, onDelete = {}, backdrop = backdrop
                                         )
                                     }

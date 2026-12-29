@@ -3331,6 +3331,7 @@
     "components.conversationExportHelper.standaloneHtmlHtml": "Standalone HTML (.html)",
     "components.conversationExportHelper.failedToLoadConversationValue": "Failed to load conversation: {value}",
     "components.conversationExportHelper.noMessagesToExport": "No messages to export",
+    "components.conversationExportHelper.historyTooLarge": "Part of this chat is too large to export safely. No file was saved.",
     "components.conversationExportHelper.savedfilenameSavedToDownloadsAntigem": "{savedFileName} saved to Downloads/AntiGem/Exports",
     "components.conversationExportHelper.failedToSaveExportToDownloads": "Failed to save export to Downloads",
     "components.conversationExportHelper.exportErrorMessage": "Export error: {message}",

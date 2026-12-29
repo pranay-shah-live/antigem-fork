@@ -1380,6 +1380,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         else claudeBackend.editMessage(targetMsg.id, restoreCode, restored)
     }
 
+    /** Export the selected chat, even if another agent is open or the drawer refreshes during the read. */
+    internal suspend fun exportPages(chat: Conversation, emit: (List<ChatMessage>) -> Unit) {
+        when (chat.agent) {
+            AgentKind.OPENCODE -> openCodeBackend.exportPages(chat.id, emit)
+            AgentKind.CLAUDE -> claudeBackend.exportPages(chat.id, emit)
+            AgentKind.CODEX -> codexBackend.exportPages(chat.id, emit)
+            AgentKind.DSH -> dshBackend.exportPages(chat.id, emit)
+            AgentKind.LOCAL, AgentKind.AGY -> emit(loadHistoryMessages(chat))
+        }
+    }
+
     internal suspend fun memoryPages(c: Conversation, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) {
         when (c.agent) {
             AgentKind.CLAUDE -> claudeBackend.memoryPages(c.id, tailOnly, consume)

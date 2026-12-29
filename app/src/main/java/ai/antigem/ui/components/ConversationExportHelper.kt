@@ -13,77 +13,74 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.core.content.FileProvider
+import ai.antigem.data.files.storage.StorageEndpoint
+import ai.antigem.data.memory.MemoryPageTooLarge
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.chat.TrajectoryEngine
+import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.Conversation
+import ai.antigem.i18n.L
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import ai.antigem.i18n.L
+import java.io.OutputStream
 
 object ConversationExportHelper {
     private const val TAG = "ConversationExport"
 
-    enum class ExportFormat(val extension: String, val mimeType: String, private val displayNameText: () -> String) {
-        MARKDOWN("md", "text/markdown", { L.components.conversationExportHelper.markdownMd }),
-        HTML("html", "text/html", { L.components.conversationExportHelper.standaloneHtmlHtml })
-    ;
-    val displayName: String get() = displayNameText()
-}
+    private val exportLock = Mutex()
 
-    /**
-     * Exports a conversation by ID, saving it to Downloads/AntiGem/Exports and opening it.
-     * [loadAgentMessages]: set for a Claude / OpenCode / Codex chat, which loads its messages from that agent (its
-     * errors are shown as they are); null for an Antigravity chat, which loads from the hub.
-     */
+    enum class ExportFormat(val extension: String, val mimeType: String) {
+        MARKDOWN("md", "text/markdown"),
+        HTML("html", "text/html")
+    }
+
+    /** [loadPages] emits full results in newest-page-first order. An AGY-only caller can omit the agent reader. */
     suspend fun exportConversation(
         context: Context,
-        conversationId: String,
-        title: String,
+        conversation: Conversation,
         format: ExportFormat,
-        loadAgentMessages: (suspend () -> List<ChatMessage>)? = null,
-        agyHubClient: AgyHubClient = AgyHubClient(),
+        loadPages: (suspend (Conversation, (List<ChatMessage>) -> Unit) -> Unit)?,
         snackbarHostState: SnackbarHostState? = null
     ) = withContext(Dispatchers.IO) {
         try {
-            val messages: List<ChatMessage> = if (loadAgentMessages != null) {
-                loadAgentMessages()
-            } else {
-                // Fetch trajectory steps from hub and parse
-                val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
-                if (stepsRes.isSuccess) {
-                    val engine = TrajectoryEngine()
-                    engine.ingestStepsDirect(stepsRes.getOrThrow(), conversationId)
-                } else {
-                    withContext(Dispatchers.Main) {
-                        AppToastHelper.showToast(L.components.conversationExportHelper.failedToLoadConversationValue(stepsRes.exceptionOrNull()?.message), ChatToastType.ERROR)
+            val title = conversation.title
+            val conversationId = conversation.id
+            val bridge = StorageEndpoint(context)
+            val hub = AuthPreferences.currentHubUrl
+            fun checkConnection() {
+                check(bridge.current() && hub == AuthPreferences.currentHubUrl) {
+                    L.settings.targets.hostChanged
+                }
+            }
+            val mimeType = format.mimeType
+            val savedFileName = ConversationExportCore.sanitizeExportFileName(title, format.extension)
+            // Multiple taps must not load multiple histories at the same time. Release the
+            // lock before waiting for the snackbar, which can outlive the menu.
+            val savedUri = exportLock.withLock {
+                writeConversationExport(
+                    context.cacheDir, title, conversationId, html = format == ExportFormat.HTML,
+                    loadPages = { emit ->
+                        checkConnection()
+                        if (loadPages != null) {
+                            loadPages(conversation) { messages ->
+                                checkConnection()
+                                emit(messages)
+                            }
+                        } else {
+                            check(conversation.agent == AgentKind.AGY)
+                            val steps = AgyHubClient().getCascadeTrajectorySteps(conversationId).getOrThrow()
+                            emit(TrajectoryEngine().ingestStepsDirect(steps, conversationId))
+                        }
+                        checkConnection()
                     }
-                    return@withContext
-                }
+                ) { write -> saveToAntiGemExports(context, savedFileName, mimeType, write) }
             }
-
-            if (messages.isEmpty()) {
-                withContext(Dispatchers.Main) {
-                    AppToastHelper.showToast(L.components.conversationExportHelper.noMessagesToExport, ChatToastType.INFO)
-                }
-                return@withContext
-            }
-
-            val fileName = ConversationExportCore.sanitizeExportFileName(title, format.extension)
-
-            val content = when (format) {
-                ExportFormat.MARKDOWN -> ConversationExportCore.generateMarkdown(title, conversationId, messages)
-                ExportFormat.HTML -> ConversationExportCore.generateHtml(title, conversationId, messages)
-            }
-
-            // Save to Downloads/AntiGem/Exports
-            val (savedUri, mimeType, savedFileName) = saveToAntiGemExports(context, fileName, content, format.mimeType)
 
             withContext(Dispatchers.Main) {
                 if (savedUri != null) {
@@ -101,8 +98,14 @@ object ConversationExportHelper {
                         openFile(context, savedUri, mimeType)
                     }
                 } else {
-                    AppToastHelper.showToast(L.components.conversationExportHelper.failedToSaveExportToDownloads, ChatToastType.ERROR)
+                    AppToastHelper.showToast(L.components.conversationExportHelper.noMessagesToExport, ChatToastType.INFO)
                 }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: MemoryPageTooLarge) {
+            withContext(Dispatchers.Main) {
+                AppToastHelper.showToast(L.components.conversationExportHelper.historyTooLarge, ChatToastType.ERROR)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Export failed: ${e.message}", e)
@@ -134,49 +137,57 @@ object ConversationExportHelper {
     private fun saveToAntiGemExports(
         context: Context,
         fileName: String,
-        content: String,
-        mimeType: String
-    ): Triple<Uri?, String, String> {
-        val bytes = content.toByteArray(Charsets.UTF_8)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-
-                val resolver = context.contentResolver
-                val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val itemUri = resolver.insert(collection, contentValues) ?: return Triple(null, mimeType, fileName)
-
-                resolver.openOutputStream(itemUri)?.use { out ->
-                    out.write(bytes)
-                    out.flush()
-                }
-
-                contentValues.clear()
-                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(itemUri, contentValues, null, null)
-
-                return Triple(itemUri, mimeType, fileName)
-            } else {
-                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem/Exports")
-                if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                val targetFile = File(downloadsDir, fileName)
-                targetFile.writeBytes(bytes)
-
-                val fileUri = try {
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
-                } catch (_: Exception) {
-                    Uri.fromFile(targetFile)
-                }
-                return Triple(fileUri, mimeType, fileName)
+        mimeType: String,
+        write: (OutputStream) -> Unit
+    ): Uri {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed saving to AntiGem/Exports: ${e.message}", e)
-            return Triple(null, mimeType, fileName)
+            val uri = resolver.insert(collection, values)
+                ?: error(L.components.conversationExportHelper.failedToSaveExportToDownloads)
+            var published = false
+            try {
+                val stream = resolver.openOutputStream(uri)
+                    ?: error(L.components.conversationExportHelper.failedToSaveExportToDownloads)
+                stream.use(write)
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                check(resolver.update(uri, values, null, null) > 0) {
+                    L.components.conversationExportHelper.failedToSaveExportToDownloads
+                }
+                published = true
+                return uri
+            } finally {
+                if (!published) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (cleanup: Exception) {
+                        Log.w(TAG, "Could not remove pending export", cleanup)
+                    }
+                }
+            }
+        }
+
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem/Exports")
+        dir.mkdirs()
+        val target = File(dir, fileName)
+        val temp = File.createTempFile(".export-", ".tmp", dir)
+        try {
+            temp.outputStream().use(write)
+            check(temp.renameTo(target)) { L.components.conversationExportHelper.failedToSaveExportToDownloads }
+        } finally {
+            temp.delete()
+        }
+        return try {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+        } catch (_: Exception) {
+            Uri.fromFile(target)
         }
     }
 }

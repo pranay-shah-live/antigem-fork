@@ -15,79 +15,93 @@ import java.util.Locale
 object ConversationExportCore {
 
     fun sanitizeExportFileName(title: String, extension: String, now: Date = Date()): String {
-        val sanitizedTitle = title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40).ifBlank { "conversation" }
+        val sanitizedTitle = title.take(80).replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40).ifBlank { "conversation" }
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now)
         return "${sanitizedTitle}_${timeStamp}.$extension"
     }
 
     fun generateMarkdown(title: String, conversationId: String, messages: List<ChatMessage>, now: Date = Date()): String {
-        val sb = StringBuilder()
+        return buildString {
+            markdownHeader(this, title, conversationId, now)
+            for (msg in messages) markdownMessage(this, msg)
+        }
+    }
+
+    internal fun markdownHeader(sb: Appendable, title: String, conversationId: String, now: Date) {
         val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(now)
 
         sb.append("# ").append(title.ifBlank { L.components.conversationExportHelper.antigravityChat }).append("\n\n")
         sb.append("> **Exported on:** ").append(dateStr).append("\n")
         sb.append("> **Conversation ID:** `").append(escapeMdInline(conversationId)).append("`\n\n")
         sb.append("---\n\n")
+    }
 
-        for (msg in messages) {
-            when (msg.role) {
-                MessageRole.USER -> {
-                    sb.append("### 👤 User\n\n")
-                    if (msg.attachments.isNotEmpty()) {
-                        sb.append("**Attachments:**\n")
-                        for (att in msg.attachments) {
-                            sb.append("- 📎 ").append(att.name).append("\n")
-                        }
-                        sb.append("\n")
+    internal fun markdownMessage(sb: Appendable, msg: ChatMessage) {
+        when (msg.role) {
+            MessageRole.USER -> {
+                sb.append("### 👤 User\n\n")
+                if (msg.attachments.isNotEmpty()) {
+                    sb.append("**Attachments:**\n")
+                    for (att in msg.attachments) {
+                        sb.append("- 📎 ").text(att.name).append("\n")
                     }
-                    sb.append(msg.content.trim()).append("\n\n")
-                    sb.append("---\n\n")
+                    sb.append("\n")
                 }
-                MessageRole.ASSISTANT -> {
-                    sb.append("### 🤖 Assistant\n\n")
+                sb.text(msg.content, trim = true).append("\n\n")
+                sb.append("---\n\n")
+            }
+            MessageRole.ASSISTANT -> {
+                sb.append("### 🤖 Assistant\n\n")
 
-                    val thought = msg.thoughtText
-                    if (!thought.isNullOrBlank()) {
-                        sb.append("<details><summary>💭 <i>Thinking Process</i></summary>\n\n")
-                        sb.append(thought.trim()).append("\n\n")
+                val thought = msg.thoughtText
+                if (!thought.isNullOrBlank()) {
+                    sb.append("<details><summary>💭 <i>Thinking Process</i></summary>\n\n")
+                    sb.text(thought, trim = true).append("\n\n")
+                    sb.append("</details>\n\n")
+                }
+
+                if (msg.toolCalls.isNotEmpty()) {
+                    for (tc in msg.toolCalls) {
+                        val statusBadge = if (tc.exitCode != null) " (exit ${tc.exitCode})" else ""
+                        sb.append("<details><summary>🔧 <b>").text(tc.name, html = true)
+                            .append("</b>: <code>").text(tc.command, html = true, inline = true)
+                            .append("</code>").append(statusBadge).append("</summary>\n\n")
+                        if (tc.output.isNotBlank()) {
+                            sb.append("```\n").text(tc.output, trim = true).append("\n```\n\n")
+                        }
                         sb.append("</details>\n\n")
                     }
-
-                    if (msg.toolCalls.isNotEmpty()) {
-                        for (tc in msg.toolCalls) {
-                            val statusBadge = if (tc.exitCode != null) " (exit ${tc.exitCode})" else ""
-                            sb.append("<details><summary>🔧 <b>${escapeHtml(tc.name)}</b>: <code>${escapeHtml(escapeMdInline(tc.command))}</code>$statusBadge</summary>\n\n")
-                            if (tc.output.isNotBlank()) {
-                                sb.append("```\n").append(tc.output.trim()).append("\n```\n\n")
-                            }
-                            sb.append("</details>\n\n")
-                        }
-                    }
-
-                    if (msg.content.isNotBlank()) {
-                        sb.append(msg.content.trim()).append("\n\n")
-                    }
-                    sb.append("---\n\n")
                 }
-                MessageRole.SYSTEM -> {
-                    sb.append("> ⚙️ **System:** ").append(msg.content.trim()).append("\n\n---\n\n")
+
+                if (msg.content.isNotBlank()) {
+                    sb.text(msg.content, trim = true).append("\n\n")
                 }
-                else -> {
-                    if (msg.content.isNotBlank()) {
-                        sb.append(msg.content.trim()).append("\n\n---\n\n")
-                    }
+                sb.append("---\n\n")
+            }
+            MessageRole.SYSTEM -> {
+                sb.append("> ⚙️ **System:** ").text(msg.content, trim = true).append("\n\n---\n\n")
+            }
+            else -> {
+                if (msg.content.isNotBlank()) {
+                    sb.text(msg.content, trim = true).append("\n\n---\n\n")
                 }
             }
         }
-        return sb.toString()
     }
 
     fun generateHtml(title: String, conversationId: String, messages: List<ChatMessage>, now: Date = Date()): String {
+        return buildString {
+            htmlHeader(this, title, conversationId, now)
+            for (msg in messages) htmlMessage(this, msg)
+            htmlFooter(this)
+        }
+    }
+
+    internal fun htmlHeader(sb: Appendable, title: String, conversationId: String, now: Date) {
         val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(now)
         val htmlTitle = escapeHtml(title.ifBlank { L.components.conversationExportHelper.antigravityChat })
         val safeConvId = escapeHtml(conversationId)
 
-        val sb = StringBuilder()
         sb.append("<!DOCTYPE html>\n")
         sb.append("<html lang=\"en\">\n<head>\n")
         sb.append("  <meta charset=\"UTF-8\">\n")
@@ -348,76 +362,83 @@ object ConversationExportCore {
 
     <div class="chat-flow">
 """)
+    }
 
-        for (msg in messages) {
-            when (msg.role) {
-                MessageRole.USER -> {
-                    sb.append("      <div class=\"turn turn-user\">\n")
-                    sb.append("        <div class=\"role-badge user-badge\">👤 User</div>\n")
-                    sb.append("        <div class=\"bubble-user\">\n")
-                    if (msg.attachments.isNotEmpty()) {
-                        for (att in msg.attachments) {
-                            sb.append("          <div class=\"attachment-pill\">📎 ").append(escapeHtml(att.name)).append("</div>\n")
-                        }
+    internal fun htmlMessage(sb: Appendable, msg: ChatMessage) {
+        when (msg.role) {
+            MessageRole.USER -> {
+                sb.append("      <div class=\"turn turn-user\">\n")
+                sb.append("        <div class=\"role-badge user-badge\">👤 User</div>\n")
+                sb.append("        <div class=\"bubble-user\">\n")
+                if (msg.attachments.isNotEmpty()) {
+                    for (att in msg.attachments) {
+                        sb.append("          <div class=\"attachment-pill\">📎 ").text(att.name, html = true).append("</div>\n")
                     }
-                    sb.append("          ").append(escapeHtml(msg.content.trim())).append("\n")
-                    sb.append("        </div>\n")
-                    sb.append("      </div>\n")
                 }
-                MessageRole.ASSISTANT -> {
-                    sb.append("      <div class=\"turn turn-assistant\">\n")
-                    sb.append("        <div class=\"role-badge assistant-badge\">🤖 Assistant</div>\n")
-                    sb.append("        <div class=\"bubble-assistant\">\n")
+                sb.append("          ").text(msg.content, html = true, trim = true).append("\n")
+                sb.append("        </div>\n")
+                sb.append("      </div>\n")
+            }
+            MessageRole.ASSISTANT -> {
+                sb.append("      <div class=\"turn turn-assistant\">\n")
+                sb.append("        <div class=\"role-badge assistant-badge\">🤖 Assistant</div>\n")
+                sb.append("        <div class=\"bubble-assistant\">\n")
 
-                    val thought = msg.thoughtText
-                    if (!thought.isNullOrBlank()) {
-                        sb.append("          <details class=\"thinking-box\">\n")
-                        sb.append("            <summary>💭 Model Thinking</summary>\n")
-                        sb.append("            <div class=\"thinking-content\">").append(escapeHtml(thought.trim())).append("</div>\n")
-                        sb.append("          </details>\n")
+                val thought = msg.thoughtText
+                if (!thought.isNullOrBlank()) {
+                    sb.append("          <details class=\"thinking-box\">\n")
+                    sb.append("            <summary>💭 Model Thinking</summary>\n")
+                    sb.append("            <div class=\"thinking-content\">").text(thought, html = true, trim = true).append("</div>\n")
+                    sb.append("          </details>\n")
+                }
+
+                if (msg.toolCalls.isNotEmpty()) {
+                    for (tc in msg.toolCalls) {
+                        renderHtmlToolCall(sb, tc)
                     }
+                }
 
-                    if (msg.toolCalls.isNotEmpty()) {
-                        for (tc in msg.toolCalls) {
-                            renderHtmlToolCall(sb, tc)
-                        }
-                    }
-
-                    if (msg.content.isNotBlank()) {
+                if (msg.content.isNotBlank()) {
+                    // The small Markdown renderer performs several whole-string regex replacements.
+                    // Keep large pasted logs verbatim, including line breaks, without those copies.
+                    if (msg.content.length > 128 * 1024) {
+                        sb.append("          <pre>").text(msg.content, html = true, trim = true).append("</pre>\n")
+                    } else {
                         sb.append("          <div class=\"rendered-content\">").append(simpleMarkdownToHtml(msg.content.trim())).append("</div>\n")
                     }
+                }
 
-                    sb.append("        </div>\n")
-                    sb.append("      </div>\n")
-                }
-                MessageRole.SYSTEM -> {
+                sb.append("        </div>\n")
+                sb.append("      </div>\n")
+            }
+            MessageRole.SYSTEM -> {
+                sb.append("      <div class=\"turn\">\n")
+                sb.append("        <div class=\"role-badge\">⚙️ System</div>\n")
+                sb.append("        <div class=\"bubble-assistant\" style=\"border-left: 3px solid #F59E0B;\">\n")
+                sb.append("          <div class=\"rendered-content\">").text(msg.content, html = true, trim = true).append("</div>\n")
+                sb.append("        </div>\n")
+                sb.append("      </div>\n")
+            }
+            else -> {
+                if (msg.content.isNotBlank()) {
                     sb.append("      <div class=\"turn\">\n")
-                    sb.append("        <div class=\"role-badge\">⚙️ System</div>\n")
-                    sb.append("        <div class=\"bubble-assistant\" style=\"border-left: 3px solid #F59E0B;\">\n")
-                    sb.append("          <div class=\"rendered-content\">").append(escapeHtml(msg.content.trim())).append("</div>\n")
+                    sb.append("        <div class=\"bubble-assistant\">\n")
+                    sb.append("          <div class=\"rendered-content\">").text(msg.content, html = true, trim = true).append("</div>\n")
                     sb.append("        </div>\n")
                     sb.append("      </div>\n")
-                }
-                else -> {
-                    if (msg.content.isNotBlank()) {
-                        sb.append("      <div class=\"turn\">\n")
-                        sb.append("        <div class=\"bubble-assistant\">\n")
-                        sb.append("          <div class=\"rendered-content\">").append(escapeHtml(msg.content.trim())).append("</div>\n")
-                        sb.append("        </div>\n")
-                        sb.append("      </div>\n")
-                    }
                 }
             }
         }
+    }
 
+    internal fun htmlFooter(sb: Appendable) {
         sb.append("    </div>\n")
         sb.append("  </div>\n")
         sb.append("</body>\n")
         sb.append("</html>\n")
-        return sb.toString()
     }
 
-    private fun renderHtmlToolCall(sb: StringBuilder, tc: ToolCall) {
+    private fun renderHtmlToolCall(sb: Appendable, tc: ToolCall) {
         val isSuccess = tc.exitCode == 0 || (tc.exitCode == null && tc.status == "SUCCESS")
         val badgeClass = if (isSuccess) "badge-success" else "badge-failed"
         val badgeText = escapeHtml(if (tc.exitCode != null) "exit ${tc.exitCode}" else (tc.status.ifBlank { "DONE" }))
@@ -426,15 +447,51 @@ object ConversationExportCore {
         sb.append("            <summary>\n")
         sb.append("              <div class=\"tool-header-left\">\n")
         sb.append("                <span>🔧</span>\n")
-        sb.append("                <span class=\"tool-name\">").append(escapeHtml(tc.name)).append("</span>\n")
-        sb.append("                <span class=\"tool-cmd\">").append(escapeHtml(tc.command)).append("</span>\n")
+        sb.append("                <span class=\"tool-name\">").text(tc.name, html = true).append("</span>\n")
+        sb.append("                <span class=\"tool-cmd\">").text(tc.command, html = true).append("</span>\n")
         sb.append("              </div>\n")
         sb.append("              <span class=\"tool-badge ").append(badgeClass).append("\">").append(badgeText).append("</span>\n")
         sb.append("            </summary>\n")
         if (tc.output.isNotBlank()) {
-            sb.append("            <pre class=\"tool-output\">").append(escapeHtml(tc.output.trim())).append("</pre>\n")
+            sb.append("            <pre class=\"tool-output\">").text(tc.output, html = true, trim = true).append("</pre>\n")
         }
         sb.append("          </details>\n")
+    }
+
+    // Writer.append(CharSequence, start, end) can copy the selected range. Keep both that
+    // allocation and the UTF-8 encoder's input bounded, even for a single huge tool result.
+    private fun Appendable.text(
+        value: String, html: Boolean = false, trim: Boolean = false, inline: Boolean = false
+    ): Appendable {
+        var start = 0
+        var end = value.length
+        if (trim) {
+            while (start < end && value[start].isWhitespace()) start++
+            while (end > start && value[end - 1].isWhitespace()) end--
+        }
+        while (start < end) {
+            var limit = minOf(end, start + 8192)
+            if (limit < end && value[limit - 1].isHighSurrogate()) limit--
+            var from = start
+            if (html) for (i in start until limit) {
+                val entity = when (value[i]) {
+                    '&' -> "&amp;"
+                    '<' -> "&lt;"
+                    '>' -> "&gt;"
+                    '"' -> "&quot;"
+                    '\'' -> "&#39;"
+                    '`' -> if (inline) "\\`" else continue
+                    '\n' -> if (inline) " " else continue
+                    else -> continue
+                }
+                if (i > from) append(value, from, i)
+                append(entity)
+                from = i + 1
+            }
+            if (from < limit) append(value, from, limit)
+            start = limit
+        }
+        return this
     }
 
     fun escapeHtml(text: String): String {

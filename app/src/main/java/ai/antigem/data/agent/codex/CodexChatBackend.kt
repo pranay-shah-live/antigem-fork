@@ -1767,19 +1767,29 @@ class CodexChatBackend(
         }
     }
 
-    /** Newest page first. Discard each transcript once memory has extracted its text. */
-    internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) {
+    /** Exports need full tool results. Only memory sync may request previews or skip tool events. */
+    internal suspend fun exportPages(id: String, emit: (List<ChatMessage>) -> Unit) {
+        val threadId = remoteThreadId(id) ?: return
+        readPages(threadId, tailOnly = false, forMemory = false) { emit(it); false }
+    }
+
+    internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) =
+        readPages(id, tailOnly, forMemory = true, consume = consume)
+
+    private suspend fun readPages(
+        id: String, tailOnly: Boolean, forMemory: Boolean, consume: (List<ChatMessage>) -> Boolean
+    ) {
         var cursor: String? = null
         val seen = mutableSetOf<String>()
-        var limit = if (tailOnly) 6 else 64
+        var limit = if (tailOnly) 6 else if (forMemory) 64 else 4
         while (true) {
             val page = client.rpcSized("thread/turns/list", buildJsonObject {
                 put("threadId", id)
                 put("limit", limit)
-                put("itemsView", "summary")
+                put("itemsView", if (forMemory) "summary" else "full")
                 put("sortDirection", "desc")
                 cursor?.let { put("cursor", it) }
-            }, preview = true, bounded = true)
+            }, preview = forMemory, bounded = true)
             if (page.exceptionOrNull() is MemoryPageTooLarge && limit > 1) {
                 limit /= 2
                 continue
@@ -1794,7 +1804,7 @@ class CodexChatBackend(
         }
     }
 
-    /** Messages of a chat that is not open (export / share from the sidebar). */
+    /** Messages for sharing and other list readers. File exports use [exportPages]. */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val threadId = remoteThreadId(id) ?: return emptyList()
         val res = client.rpc("thread/turns/list", buildJsonObject {
