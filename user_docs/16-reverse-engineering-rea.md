@@ -290,4 +290,5 @@ rea-shell                                              # a shell in the containe
 | The server shows an error in the agent's MCP settings | Run the health check on the REA page; install the parts it reports missing. |
 | "not in this server's tool groups" / "not available on this server" | The tool is hidden: choose more groups with the REA preset (type the server's name to change it) or add the tool to a group, then restart the server. |
 | Agents are slow or forget things | Too many tools offered directly: switch the server to **On demand**, or choose fewer groups. |
+| Installing JADX stops with “overlapped components (possible zip bomb)” | In **REA → Setup files**, tap **Check for update** and update to 1.1.4 or later. Retry **JADX decompiler** under **Install**, then run **Check it works → Run health check**. You can keep your existing Ubuntu environment. |
 | JADX is slow on the first call | Normal in the container: the first call on an APK takes up to a minute. |
