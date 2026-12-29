@@ -380,6 +380,10 @@ For [#415](https://github.com/antigem/antigem/issues/415), compared the work gro
 
 Android debug compilation succeeded on December 21. All three `StepGroupsTest` cases passed with no skips. Phone review remains pending. With Fold after set to 2, check that alternating thoughts and screenshots collapse into one pill and that opening the pill and tool card reveals the screenshot.
 
+### 2026-12-29 · Cloud history and pending prompts
+
+For [#500](https://github.com/antigem/antigem/issues/500), compared [Eta’s AgentChatBody.kt](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/AgentChatBody.kt#L210-L228) (GPLv3) with AntiGem’s [Phase 4](04-messages.md) feed. AntiGem keeps its cached history under the pending cloud prompt until the indexed messages arrive. The composer, row keys and agent controls are unchanged. A phone trace exposed a brief drop from four rows to two when the loading flag arrived ahead of the message list. After the fix, sending during a reopen after ten minutes idle took the visible feed from two to four to twelve rows. The prompt stayed visible once with the original text. Debug checks also covered local AGY, cloud follow-ups through Jarvis and restoring a task after process exit.
+
 ### 2026-12-21 · Live chat recovery
 
 Automated follow-up on December 21. The Android debug unit test run passed 154 cases, including all eight AGY recovery cases. Two OpenCode tests skipped missing recordings. Three self-contained Codex transcript tests passed and nine requiring absent recordings were excluded. Go tests for the hub, Claude, Codex, DeepSeek Harness and OpenCode passed 117 cases with the live Codex voice test skipped. The phone scenarios and memory measurements below remain open.

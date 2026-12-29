@@ -275,6 +275,9 @@ Notes and to-dos are for everyday material. Private Space has separate protectio
 Read aloud plays an answer. Dictation turns speech into a draft. Live calls depend on agent and account support. Jarvis has separate voice, listening, wake and task preferences. When audio is missing check the relevant voice profile, quiet mode, microphone permission and playback route.
 Teams groups AI members with roles, tasks and their own conversations. Member preferences and knowledge can differ from an ordinary chat. Jarvis can coordinate tasks when its tools are configured. Never assume a task finished without a result.
 
+## Reopen an Antigravity cloud chat
+Open the saved chat and let the cloud agent wake up. The last saved messages can appear before the live history arrives. If you already sent a follow-up, wait for the reply or an approval. If the chat shows **Retry**, tap it to reload the conversation without sending the message again.
+
 ## Follow an Antigravity cloud task with Jarvis
 Ask Jarvis to send a follow-up to the existing cloud chat. While the cloud agent wakes up, the task can stay in **starting**. Open the chat to check for an approval before sending the same request again. A **no progress** alert leaves the watcher active. Jarvis can still report the result when the reply arrives.
 

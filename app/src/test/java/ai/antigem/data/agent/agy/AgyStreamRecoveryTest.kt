@@ -184,4 +184,46 @@ class AgyStreamRecoveryTest {
             }
         }
     }
+
+    @Test fun cloudHistoryCanWakeEmptyOrGrowAgainAfterCorrectingTheBounds() {
+        val page = AgyHistoryRequest(500, 120, 0, cloud = true)
+        val empty = runCatching { page.adjust(0, -1, 0, -1) }.exceptionOrNull()
+        assertTrue(empty is IncompleteCloudHistory)
+        assertEquals(1_000L, liveReadRetryDelay(empty as Exception, 0))
+        assertFalse(page.corrected)
+        assertFalse(page.adjust(500, 499, 0, -1))
+        assertTrue(page.adjust(800, 539, 0, -1))
+        assertTrue(page.adjust(900, 839, 0, -1))
+        val growing = runCatching { page.adjust(990, 839, 0, -1) }.exceptionOrNull()
+        assertTrue(growing is IncompleteCloudHistory)
+        assertEquals(8_000L, liveReadRetryDelay(growing as Exception, 3))
+        assertFalse(AgyHistoryRequest(990, 120, 0, cloud = true).adjust(990, 989, 0, -1))
+    }
+
+    @Test fun oneColdProbeCannotTearDownAHealthyReaderOrCauseARefreshLoop() {
+        val dog = AgyStreamWatchdog()
+        fun check(count: Int, running: Boolean?) = dog.confirmCloudMismatch(42, true, count, running)
+        assertFalse(check(0, false))
+        assertFalse(check(42, false))
+        assertFalse(check(42, true))
+        assertFalse(check(43, true))
+        assertFalse(check(0, null))
+        assertFalse(check(43, true))
+        assertTrue(check(44, true))
+        repeat(5) { assertFalse(check(44, true)) }
+        assertFalse(check(42, true))
+        assertFalse(check(42, false))
+        assertTrue(check(42, false))
+    }
+
+    @Test fun newLiveFramesInvalidateEarlierColdProbeEvidence() {
+        val watch = AgyStreamWatchdog()
+        assertTrue(watch.shouldCheckCloud(35_000, 35_000, running = true, pending = false))
+        assertFalse(watch.confirmCloudMismatch(12, true, 12, false))
+        // New live content came at 40 seconds, after the first disagreement.
+        assertTrue(watch.shouldCheckCloud(72_000, 32_000, running = true, pending = false))
+        assertFalse(watch.confirmCloudMismatch(13, true, 13, false))
+        assertTrue(watch.shouldCheckCloud(104_000, 64_000, running = true, pending = false))
+        assertTrue(watch.confirmCloudMismatch(13, true, 13, false))
+    }
 }

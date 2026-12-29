@@ -15,7 +15,6 @@ import ai.antigem.domain.model.ToolType
 import android.app.Application
 import android.content.Context
 import android.util.Log
-import exa.language_server_pb.AgentStateUpdate
 import exa.language_server_pb.CascadeRunStatus
 import exa.language_server_pb.MessageDeliveryStrategy
 import exa.language_server_pb.Slice
@@ -110,6 +109,12 @@ object JarvisTasks {
     private val attachedAt = ConcurrentHashMap<String, Long>()
     private val sendingAgy = ConcurrentHashMap.newKeySet<String>()
     private val checkingAgy = ConcurrentHashMap.newKeySet<String>()
+    private class AgyWatch(val turnAt: Long, val currentTarget: () -> Boolean) {
+        val window = AgyTaskWindow()
+        @Volatile var due = 0L
+        var misses = 0
+    }
+    private val agyWatches = ConcurrentHashMap<String, AgyWatch>()
     private val progressSig = ConcurrentHashMap<String, String>()
     /** Approvals waiting in Antigravity chats that are not on screen (tasks and the Jarvis chat), from the hub. */
     private val agyPending = ConcurrentHashMap<String, List<Pair<ToolCall, String>>>()
@@ -336,7 +341,11 @@ object JarvisTasks {
         val text = message.trim()
         if (text.isEmpty()) return "The message is empty."
         val awaitingAgy = t.agyTurn != null && t.active && t.state != State.STALLED
-        if (awaitingAgy || isRunningNow(t)) {
+        // A cloud summary can lag behind an already verified answer. In that
+        // case require a fresh idle read before accepting a non-interrupting reply.
+        val busy = isRunningNow(t)
+        val verifyIdle = busy && !interrupt && !awaitingAgy && t.agyTurn?.cloud == true
+        if (awaitingAgy || (busy && !verifyIdle)) {
             if (!interrupt) return "The task is still working. Pass interrupt=true to stop it and send this instead, or wait for it to finish."
             stopError(t)?.let { return it }
             var w = 0
@@ -369,7 +378,7 @@ object JarvisTasks {
             }
             AgentKind.AGY -> {
                 val enum = AgyHubClient.resolveModelEnum(vm.agyBackend.modelOfChat(t.id))
-                agyTurn = runCatching { sendAgy(t.id, outgoing, enum, previous = t.agyTurn) }
+                agyTurn = runCatching { sendAgy(t.id, outgoing, enum, previous = t.agyTurn, requireIdle = verifyIdle) }
                     .getOrElse {
                         if (it is CancellationException) throw it
                         return "Could not send: ${it.message}"
@@ -557,6 +566,7 @@ object JarvisTasks {
         codexBackends.remove(id)?.let { runCatching { it.stop() } }
         dshBackends.remove(id)?.let { runCatching { it.stop() } }
         attachedAt.remove(id)
+        agyWatches.remove(id)
         progressSig.remove(id)
         clearAgyPending(id)
     }
@@ -584,7 +594,8 @@ object JarvisTasks {
     }
 
     private suspend fun sendAgy(
-        id: String, prompt: String, model: String, newChat: Boolean = false, previous: AgyTaskTurn? = null
+        id: String, prompt: String, model: String, newChat: Boolean = false, previous: AgyTaskTurn? = null,
+        requireIdle: Boolean = false
     ): AgyTaskTurn {
         val conv = vm.agyBackend.conversations.value.find { it.id == id }
             ?: vm.allConversations.value.find { it.id == id }
@@ -600,6 +611,9 @@ object JarvisTasks {
             null // A sleeping hub may not have a baseline. Require the tagged echo instead.
         }
         check(stillCurrent() && (!cloud || AgyCloud.enabled.value)) { "The Antigravity connection changed." }
+        check(!requireIdle || before?.status == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE && before.fully_idle) {
+            "The chat is still working."
+        }
         check(before == null || before.status == CascadeRunStatus.CASCADE_RUN_STATUS_IDLE ||
             before.status == CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED) { "The chat is still working." }
         val baseline = if (newChat) 0 else before?.main_trajectory_update?.steps_update?.total_length?.takeIf { it > 0 } ?: -1
@@ -609,23 +623,6 @@ object JarvisTasks {
         clearAgyPending(id)
         scope.launch { if (stillCurrent()) vm.agyBackend.syncAgyConversations() }
         return turn
-    }
-
-    // Tasks saved by older builds have no client id. Only the first prompt of
-    // a brand-new chat, or a prompt created since the saved send, can be ours.
-    private fun legacyAgyTurn(t: Task, frame: AgentStateUpdate, cloud: Boolean): AgyTaskTurn {
-        val page = frame.main_trajectory_update?.steps_update
-        val steps = page?.steps.orEmpty()
-        val first = !t.adopted && t.followUps == 0
-        val index = if (first) steps.indexOfFirst { it.user_input != null } else {
-            steps.indices.singleOrNull { i ->
-                val stamp = steps[i].metadata?.created_at ?: return@singleOrNull false
-                steps[i].user_input != null && stamp.seconds * 1000L + stamp.nanos / 1_000_000L >= t.turnAt
-            } ?: -1
-        }
-        val input = steps.getOrNull(index)?.user_input
-        val text = ai.antigem.domain.chat.TrajectoryProcessor.extractUserText(input)
-        return AgyTaskTurn("legacy-${t.id}", if (index >= 0) index else -1, AgyTaskTurn.digest(text), cloud)
     }
 
     private suspend fun loop() {
@@ -638,9 +635,11 @@ object JarvisTasks {
                 for (t in activeTasks()) {
                     if (t.agent == AgentKind.AGY) {
                         // A sleeping VM must not block another task's approvals or completion.
-                        if (tick % 3 == 0 && checkingAgy.add(t.id)) scope.launch {
+                        val due = agyWatches[t.id]?.takeIf { it.turnAt == t.turnAt }?.due ?: 0L
+                        if (tick % 3 == 0 && android.os.SystemClock.elapsedRealtime() >= due && checkingAgy.add(t.id)) scope.launch {
                             try { check(t) }
-                            catch (e: Exception) { Log.w(TAG, "check ${t.id}: ${e.message}") }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { Log.w(TAG, "AGY task check failed: ${e.javaClass.simpleName}") }
                             finally { checkingAgy.remove(t.id) }
                         }
                     } else runCatching { check(t) }.onFailure { Log.w(TAG, "check ${t.id}: ${it.message}") }
@@ -660,7 +659,7 @@ object JarvisTasks {
         var error: String? = null
         var agy: AgyTaskObservation? = null
         var agyTurn = t.agyTurn
-        val sig: String
+        val sig: String?
         when (t.agent) {
             AgentKind.LOCAL -> { running = false; sig = "" }
             AgentKind.DSH -> {
@@ -685,37 +684,60 @@ object JarvisTasks {
                 sig = "${msgs.size}:${last?.content?.length}:${last?.toolCalls?.size}:${last?.toolCalls?.lastOrNull()?.status}"
             }
             AgentKind.AGY -> {
-                val cloud = t.agyTurn?.cloud ?: (vm.agyBackend.conversations.value.find { it.id == t.id }?.isCloud == true)
-                if (!vm.systemConnectionState.value.isHubOnline || (cloud && !AgyCloud.enabled.value)) return
-                // Read only the current turn, including its prompt. EOF, timeout and
-                // an offline hub say nothing about completion.
-                val start = t.agyTurn?.baseline?.coerceAtLeast(0) ?: 0
+                val summary = vm.agyBackend.conversations.value.find { it.id == t.id }
+                val cloud = t.agyTurn?.cloud == true || summary?.isCloud == true
+                if (cloud && !AgyCloud.enabled.value) return
                 val stillCurrent = vm.agyBackend.currentTargetGuard()
-                val frame = withTimeoutOrNull(15_000L) {
-                    hub.readAgentSnapshot(t.id, Slice(start_index = start), disableRehydration = false)
-                } ?: return
+                val watch = agyWatches[t.id]?.takeIf { it.turnAt == t.turnAt && it.currentTarget() }
+                    ?: AgyWatch(t.turnAt, stillCurrent).also { agyWatches[t.id] = it }
+                val baseline = t.agyTurn?.baseline ?: if (!t.adopted && t.followUps == 0) 0 else -1
+                val bounds = watch.window.bounds(baseline, summary?.stepCount ?: 0)
+                val open = vm.agyBackend.currentConversation.value?.id == t.id
+                var reason = "timeout/empty"
+                val frame = try {
+                    if (!vm.systemConnectionState.value.isHubOnline) null else withTimeoutOrNull(15_000L) {
+                        // Let the foreground reader wake the VM. A failed probe can
+                        // still recover on a later check if that reader disconnected.
+                        val recent = System.currentTimeMillis() - t.progressAt < 30_000L
+                        hub.readAgentSnapshot(t.id, bounds, disableRehydration = cloud && open && recent && watch.misses == 0)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    reason = e.javaClass.simpleName
+                    null
+                }
                 if (!stillCurrent() || (cloud && !AgyCloud.enabled.value) || find(t.id) != t0 ||
                     t.id in sendingAgy || !JarvisPreferences.enabled.value || !JarvisController.isAttached) return
-                val turn = t.agyTurn ?: legacyAgyTurn(t, frame, cloud)
-                agyTurn = turn
-                agy = turn.observe(frame)
-                // A reconnect can replay the old page after we saw the new run.
-                // Keep its approvals and timer until we have fresh evidence.
-                if (agy == null && t.seenRunning) return
-                // Once confirmed, never fetch the entire prefix again, even if the VM
-                // could not supply a pre-send count. Retain the bound across restarts.
-                if (agy != null && (t.agyTurn == null || turn.baseline != agy.promptIndex)) {
-                    t = t.copy(agyTurn = turn.copy(baseline = agy.promptIndex))
+                val turn = t.agyTurn ?: frame?.let { legacyAgyTurn(t, it, cloud) }
+                // This placeholder only evaluates the stall timer. Never persist
+                // a made-up client id when a legacy send has not been identified.
+                agyTurn = turn ?: AgyTaskTurn("", -1, "", cloud)
+                if (frame != null) {
+                    if (turn == null) watch.window.seek(frame) else agy = watch.window.observe(turn, frame)
+                    reason = "unmatched"
                 }
-                sig = "${turn.clientId}:${agy?.signature.orEmpty()}"
+                if (agy != null && turn != null) {
+                    t = t.copy(agyTurn = turn.copy(baseline = agy.promptIndex, cloud = cloud))
+                }
+                watch.misses = if (agy == null) watch.misses + 1 else 0
+                val interval = watch.window.pollDelay(cloud, bounds, baseline, watch.misses)
+                watch.due = android.os.SystemClock.elapsedRealtime() + interval
+                if (cloud && (watch.misses <= 1 || watch.misses % 5 == 0)) {
+                    val page = frame?.main_trajectory_update?.steps_update
+                    Log.d(TAG, "AGY cloud page=${bounds.start_index}..${bounds.end_index_exclusive} " +
+                        "received=${page?.steps?.size}/${page?.total_length} status=${frame?.status} " +
+                        "match=${agy?.promptIndex ?: reason} more=${agy?.more} misses=${watch.misses}")
+                }
+                sig = agy?.let { "${turn?.clientId}:${it.signature}" }
                 running = agy?.running == true
                 error = agy?.error
-                if (agy?.waiting == true) {
+                if (agy?.waiting == true && frame != null) {
                     val engine = TrajectoryEngine()
                     engine.ingestAgentStateUpdate(frame, initialPage = true)
                     val messages = engine.toChatMessages(t.id)
                     rememberAgyPending(t.id, messages.drop(messages.indexOfLast { it.role == MessageRole.USER } + 1))
-                } else clearAgyPending(t.id)
+                } else if (agy != null) clearAgyPending(t.id)
                 needsApproval = agyPendingOf(t.id).isNotEmpty() ||
                     (vm.currentConversation.value?.id == t.id && vm.pendingApprovals.value.isNotEmpty())
             }
@@ -743,14 +765,14 @@ object JarvisTasks {
             }
         }
         val now = System.currentTimeMillis()
-        if (progressSig.put(t.id, sig) != sig) t = t.copy(progressAt = now)
+        if (sig != null && progressSig.put(t.id, sig) != sig) t = t.copy(progressAt = now)
         if ((running || agy != null) && !t.seenRunning) t = t.copy(seenRunning = true)
         val graceFrom = maxOf(t.turnAt, attachedAt[t.id] ?: 0L)
         val stallMs = JarvisPreferences.stallMinutes.value * 60_000L
         val next = when {
             needsApproval -> State.NEEDS_APPROVAL
             asking -> State.NEEDS_ANSWER
-            agyTurn != null -> agyTurn.state(agy, now - t.progressAt, stallMs)
+            agyTurn != null -> agyTurn.state(agy, now - t.progressAt, stallMs, t.state)
             running && stallMs > 0 && now - t.progressAt > stallMs -> State.STALLED
             running -> State.RUNNING
             t.seenRunning || now - graceFrom > START_GRACE_MS -> if (error != null) State.FAILED else State.DONE
@@ -776,6 +798,9 @@ object JarvisTasks {
         // A stop, close or follow-up may have superseded this read.
         synchronized(this) {
             if (find(t.id) != t0 || t.id in sendingAgy) return
+            if (t.agent == AgentKind.AGY && next != t0.state) {
+                Log.d(TAG, "AGY task ${t0.state} -> $next cloud=${agyTurn?.cloud} quietMs=${now - t.progressAt}")
+            }
             put(t.copy(reported = true))
         }
         if (!t.reported) {
@@ -815,6 +840,10 @@ object JarvisTasks {
         val changed = list.firstOrNull { it.id == task.id } != task
         _tasks.value = (listOf(task) + list.filter { it.id != task.id }).sortedByDescending { it.createdAt }.take(KEEP)
         _anyActive.value = _tasks.value.any { it.active }
+        if (!task.active) agyWatches.remove(task.id)
+        if (list.size == KEEP && list.none { it.id == task.id }) {
+            agyWatches.keys.removeAll { id -> _tasks.value.none { it.id == id } }
+        }
         if (changed) save()
     }
 

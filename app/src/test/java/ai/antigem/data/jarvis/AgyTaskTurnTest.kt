@@ -99,4 +99,132 @@ class AgyTaskTurnTest {
         assertEquals("[Tool calls: 1]", JarvisText.readable(row.copy(toolCalls = listOf(ToolCall(command = "pwd")))))
         assertEquals("ready", JarvisText.readable(row.copy(content = row.content + "ready")))
     }
+
+    @Test fun completedAnswerSurvivesTrailingToolsAndEmptyPlannerStepsButNotAnError() {
+        val command = Step(type = CortexStepType.CORTEX_STEP_TYPE_RUN_COMMAND, status = done)
+        val finish = watch.observe(frame(echo, reply("final"), command, reply("")))
+        assertEquals("final", finish?.answer)
+        assertEquals(State.DONE, watch.state(finish, 600_001, 600_000))
+        val failed = watch.observe(frame(echo, reply("draft"), command.copy(status = CortexStepStatus.CORTEX_STEP_STATUS_ERROR), reply("")))
+        assertEquals(State.FAILED, watch.state(failed, 0, 60_000))
+        assertNull(watch.observe(frame(echo, reply("draft"), command.copy(status = CortexStepStatus.CORTEX_STEP_STATUS_RUNNING)))?.answer)
+        val notify = Step(status = done, notify_user = CortexStepNotifyUser(notification_content = "sent"))
+        assertEquals("sent", watch.observe(frame(echo, reply("earlier"), notify, command))?.answer)
+    }
+
+    @Test fun staleAndMissingReadsStillReachStallWithoutBorrowingAnOldReply() {
+        assertEquals(State.RUNNING, watch.state(null, 30_000, 60_000, State.RUNNING))
+        assertEquals(State.STALLED, watch.state(null, 60_000, 60_000, State.RUNNING))
+        assertEquals(State.STALLED, watch.state(null, 90_000, 60_000, State.STALLED))
+        assertEquals(State.NEEDS_APPROVAL, watch.state(null, 600_000, 60_000, State.NEEDS_APPROVAL))
+        val idleEcho = watch.observe(frame(echo))
+        assertEquals(State.STARTING, watch.state(idleEcho, 0, 60_000, State.RUNNING))
+        assertEquals(State.STALLED, watch.state(idleEcho, 60_000, 60_000))
+        assertEquals(State.DONE, watch.state(watch.observe(frame(echo, reply("late"))), 80_000, 60_000, State.STALLED))
+    }
+
+    @Test fun hundredsOfStepsAndNoBaselineUseBoundedPagesInBothDirections() {
+        val tool = Step(type = CortexStepType.CORTEX_STEP_TYPE_RUN_COMMAND, status = done)
+        val all = List(250) { tool } + echo + List(317) { tool } + reply("our final") + List(72) { tool }
+        val window = AgyTaskWindow()
+        var turn = watch.copy(baseline = -1)
+        var calls = 0
+        var result: AgyTaskObservation? = null
+        while (result?.answer == null && calls++ < 24) {
+            val bounds = window.bounds(turn.baseline, 0)
+            assertEquals(64, bounds.end_index_exclusive - bounds.start_index)
+            val chunk = all.subList(bounds.start_index, minOf(all.size, bounds.end_index_exclusive))
+            val page = StepsUpdate(indices = chunk.indices.map { bounds.start_index + it },
+                total_length = all.size, steps = chunk, page_bounds = bounds)
+            result = window.observe(turn, AgentStateUpdate(status = idle, main_trajectory_update = TrajectoryUpdate(steps_update = page)))
+            result?.let { turn = turn.copy(baseline = it.promptIndex) }
+            if (result?.more == true) assertNull(result.answer)
+        }
+        assertEquals(250, result?.promptIndex)
+        assertEquals("our final", result?.answer)
+    }
+
+    @Test fun continuationCannotJumpAGapOrTakeTheNextTurnsAnswer() {
+        val window = AgyTaskWindow()
+        val first = frame(echo, reply("ours")).copy(main_trajectory_update = TrajectoryUpdate(
+            steps_update = StepsUpdate(indices = listOf(2, 3), steps = listOf(echo, reply("ours")), total_length = 6)))
+        assertTrue(window.observe(watch, first)!!.more)
+        assertNull(window.observe(watch, frame(reply("theirs"), start = 5)))
+        assertTrue(window.observe(watch, first)!!.more)
+        assertEquals("ours", window.observe(watch, frame(prompt, reply("theirs"), start = 4))?.answer)
+        val malformed = first.copy(main_trajectory_update = TrajectoryUpdate(
+            steps_update = StepsUpdate(indices = listOf(2, 5), steps = listOf(echo, reply("theirs")), total_length = 6)))
+        assertNull(watch.observe(malformed))
+    }
+
+    @Test fun upgradeUsesAbsoluteIndicesAndExistingTagsWithoutAdoptingStaleOrAmbiguousTurns() {
+        val task = JarvisTasks.Task("chat", ai.antigem.domain.model.AgentKind.AGY, "title", "continue",
+            adopted = true, followUps = 0, turnAt = 100_000L)
+        val dated = echo.copy(metadata = CortexStepMetadata(created_at = Timestamp(seconds = 99)))
+        val current = frame(dated, reply("yes"), start = 130)
+        val saved = legacyAgyTurn(task, current, cloud = true)!!
+        assertEquals("mine", saved.clientId)
+        assertEquals(130, saved.baseline)
+        assertEquals("yes", saved.observe(current)?.answer)
+        assertNull(legacyAgyTurn(task, frame(dated, dated, reply("wrong")), true))
+        assertNull(legacyAgyTurn(task.copy(turnAt = 800_000L), current, true))
+        assertNull(legacyAgyTurn(task.copy(goal = "different"), frame(echo, reply("wrong")), true))
+        val follow = task.copy(followUps = 1, goal = "first request", note = "Follow-up: continue")
+        assertEquals(130, legacyAgyTurn(follow, current, true)?.baseline)
+        assertNull(legacyAgyTurn(follow, frame(echo, reply("undated")), true))
+    }
+
+    @Test fun shiftedPagesMayIncludeOldEditsBeforeTheCompleteTurn() {
+        val page = StepsUpdate(indices = listOf(0, 100, 101), total_length = 102, steps = listOf(prompt, echo, reply("fresh")))
+        fun read(p: StepsUpdate) = watch.observe(AgentStateUpdate(status = idle,
+            main_trajectory_update = TrajectoryUpdate(steps_update = p)))
+        assertEquals("fresh", read(page)?.answer)
+        assertNull(read(page.copy(indices = listOf(0, 100, 100))))
+        assertNull(read(page.copy(indices = listOf(0, 98, 101))))
+        assertNull(read(page.copy(indices = listOf(102, 100, 101))))
+        assertEquals("fresh", read(page.copy(indices = emptyList(), steps = listOf(echo, reply("fresh")),
+            page_bounds = Slice(100, 164)))?.answer)
+    }
+
+    @Test fun turnHeadersAreOnlyHintsAndNeverProveOwnership() {
+        val cold = watch.copy(baseline = -1)
+        val window = AgyTaskWindow()
+        val stale = frame(prompt, reply("older"), start = 0).copy(
+            turns_update = TurnsUpdate(turns = listOf(TurnHeader(start_step_index = 350))),
+            main_trajectory_update = TrajectoryUpdate(steps_update = StepsUpdate(
+                indices = listOf(0, 1), total_length = 700, steps = listOf(prompt, reply("older")))))
+        assertNull(window.observe(cold, stale))
+        assertEquals(Slice(350, 414), window.bounds(-1, 0))
+        assertNull(window.observe(cold, frame(prompt, reply("unrelated"), start = 350)))
+        assertEquals("fresh", window.observe(cold, frame(echo, reply("fresh"), start = 350))?.answer)
+    }
+
+    @Test fun aReplacementTrajectoryMustReverifyThePromptBeforeContinuing() {
+        val first = frame(echo, reply("ours")).copy(trajectory_id = "first",
+            main_trajectory_update = TrajectoryUpdate(steps_update = StepsUpdate(
+                indices = listOf(2, 3), total_length = 5, steps = listOf(echo, reply("ours")))))
+        val window = AgyTaskWindow()
+        assertTrue(window.observe(watch, first)!!.more)
+        assertNull(window.observe(watch, frame(reply("unrelated"), start = 4).copy(trajectory_id = "replacement")))
+        assertEquals(2, window.bounds(watch.baseline, 5).start_index)
+    }
+
+    @Test fun oldBackgroundToolDoesNotBlockLaterPagesAndQuietPollsBackOff() {
+        val window = AgyTaskWindow()
+        val bounds = window.bounds(2, 0)
+        assertEquals(0L, window.pollDelay(false, bounds, 2, 5))
+        assertEquals(15_000L, window.pollDelay(true, bounds, 2, 0))
+        assertEquals(30_000L, window.pollDelay(true, bounds, 2, 2))
+        val tool = Step(type = CortexStepType.CORTEX_STEP_TYPE_RUN_COMMAND, status = CortexStepStatus.CORTEX_STEP_STATUS_RUNNING)
+        fun page(tool: Step) = AgentStateUpdate(status = idle, main_trajectory_update = TrajectoryUpdate(
+            steps_update = StepsUpdate(indices = listOf(2, 3), total_length = 5, steps = listOf(echo, tool))))
+        assertTrue(window.observe(watch, page(tool.copy(status = CortexStepStatus.CORTEX_STEP_STATUS_WAITING)))!!.waiting)
+        assertEquals(15_000L, window.pollDelay(true, bounds, 2, 0))
+        assertTrue(window.observe(watch, page(tool))!!.more)
+        assertEquals(0L, window.pollDelay(true, bounds, 2, 0))
+        val following = window.bounds(2, 0)
+        assertEquals(4, following.start_index)
+        assertEquals(15_000L, window.pollDelay(true, following, 2, 0))
+        assertEquals("done", window.observe(watch, frame(reply("done"), start = 4))?.answer)
+    }
 }

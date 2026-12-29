@@ -294,4 +294,40 @@ class TrajectoryIdleTest {
         assertFalse(opened.detailPending)
         assertEquals(text, opened.output)
     }
+
+    @Test fun cloudWakeCannotReplaceAConfirmedPromptWithOlderOrPartialContent() {
+        val engine = TrajectoryEngine()
+        val old = frame(true, 0, prompt, reply("original", 1, 1)).copy(trajectory_id = "old")
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        engine.submitUserPrompt("follow up", convId = "test", clientMessageId = "new", cloud = true)
+        val echo = prompt.copy(user_input = CortexStepUserInput(query = "follow", client_message_id = "new"))
+        engine.ingestAgentStateUpdate(frame(false, 2, echo).copy(trajectory_id = "new"))
+        fun checkPrompt() {
+            val mine = engine.toChatMessages().single { it.clientMessageId == "new" }
+            assertEquals("follow up", mine.content)
+            assertEquals(2, mine.stepIndex)
+            assertTrue(engine.isRunning)
+        }
+        checkPrompt()
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        checkPrompt()
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, reply("old", 1, 1), prompt), initialPage = true)
+        checkPrompt()
+        engine.ingestAgentStateUpdate(frame(false, 2, echo))
+        checkPrompt()
+        engine.ingestAgentStateUpdate(frame(true, 3, reply("finished", 1, 2)))
+        assertEquals("finished", engine.toChatMessages().last().content)
+        engine.allowRewind()
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        assertFalse(engine.toChatMessages().any { it.clientMessageId == "new" })
+    }
+
+    @Test fun truncatedPromptlessTailDoesNotAttachOldStepsToTheNextPrompt() {
+        val engine = TrajectoryEngine()
+        engine.ingestAgentStateUpdate(frame(true, 100, reply("discarded", 1, 1)), initialPage = true)
+        engine.ingestAgentStateUpdate(frame(true, 2, reply("earlier", 1, 2)))
+        engine.ingestAgentStateUpdate(frame(false, 3, prompt))
+        engine.ingestAgentStateUpdate(frame(true, 4, reply("new", 1, 3)))
+        assertEquals("new", engine.toChatMessages().last().content)
+    }
 }
