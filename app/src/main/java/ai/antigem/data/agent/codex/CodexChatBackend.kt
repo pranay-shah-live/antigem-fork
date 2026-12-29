@@ -433,6 +433,20 @@ class CodexChatBackend(
     private val running = HashSet<String>()
     private val localConversations = LinkedHashMap<String, Conversation>()
     private val pendingAll = LinkedHashMap<String, CodexPending>()
+    /** A temporary side conversation uses the existing event stream, never the selected transcript. */
+    internal interface SideThread {
+        val parent: String
+        val id: String
+        fun notification(method: String, params: JsonObject)
+        fun requests(pending: List<CodexPending>)
+        fun disconnected()
+    }
+
+    @Volatile internal var sideThread: SideThread? = null
+
+    private fun publishSideRequests() {
+        sideThread?.let { side -> side.requests(pendingAll.values.filter { it.threadId == side.id }) }
+    }
     private var lastServerList: List<Conversation> = emptyList()
     private val subagents = CodexSubagents()
     private var descendantsJob: Job? = null
@@ -479,6 +493,7 @@ class CodexChatBackend(
                         is CodexSocketEvent.Opened -> backoff = 1_000L
                         is CodexSocketEvent.Frame -> handleFrame(ev.frame)
                         is CodexSocketEvent.Closed -> {
+                            sideThread?.disconnected()
                             commandsConnected = false
                             commands.value = commands.value.map { it.copy(state = CommandState.UNCONFIRMED) }
                             if (ev.disabled) { _state.value = CodexState.DISABLED; off = true }
@@ -2099,9 +2114,14 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ approvals & questions
 
-    private fun matchesRequest(p: CodexPending, expected: CodexPending?) =
-        expected == null || (p == expected && p.threadId == wantedId && p.threadId == attachedId &&
+    private fun matchesRequest(p: CodexPending, expected: CodexPending?): Boolean {
+        val side = sideThread
+        if (side != null && p.threadId == side.id) {
+            return p === expected && isSelected(side.parent) && attachedId == side.parent
+        }
+        return expected == null || (p == expected && p.threadId == wantedId && p.threadId == attachedId &&
             (p.turnId == null || p.turnId == transcript.activeTurnId))
+    }
 
     /** Allows a request once or for the rest of the session. */
     fun approve(key: String, always: Boolean = false, expected: CodexPending? = null) {
@@ -2157,6 +2177,7 @@ class CodexChatBackend(
 
     private suspend fun answer(p: CodexPending, result: JsonElement): Boolean {
         pendingAll.remove(p.key)
+        publishSideRequests()
         emitNow()
         val r = client.reply(p.key, result)
         r.onFailure { _toasts.tryEmit("Could not answer the request: ${it.message}") }
@@ -2379,6 +2400,7 @@ class CodexChatBackend(
                     val key = r.str("key") ?: return@forEach
                     pendingAll[key] = pendingOf(key, r.str("method").orEmpty(), r.o("params") ?: JsonObject(emptyMap()))
                 }
+                publishSideRequests()
                 val next = st.long("next_seq") ?: 0L
                 val bufStart = st.long("buffer_start") ?: 0L
                 when (f.str("event")) {
@@ -2388,6 +2410,7 @@ class CodexChatBackend(
                         if (_state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
                     "exited" -> {
+                        sideThread?.disconnected()
                         commands.value = emptyList()
                         processes.clear()
                         shadows.clear()
@@ -2418,6 +2441,7 @@ class CodexChatBackend(
                         return
                     }
                     pendingAll[key] = p
+                    publishSideRequests()
                     if (p.threadId == attachedId) emitNow()
                 } else {
                     handleNotification(method, params, key)
@@ -2435,6 +2459,16 @@ class CodexChatBackend(
 
     private suspend fun handleNotification(method: String, p: JsonObject, key: String?) {
         val tid = p.str("threadId") ?: p.o("thread").str("id")
+        sideThread?.let { side ->
+            if (tid == side.id) {
+                if (method == "serverRequest/resolved" && key != null) {
+                    pendingAll.remove(key)
+                    publishSideRequests()
+                }
+                side.notification(method, p)
+                return
+            }
+        }
         // a hidden thread that only makes a title: its reply is the title, nothing of it shows anywhere
         if (tid != null && titleRuns.containsKey(tid)) {
             if (method == "item/completed" && p.o("item").str("type") == "agentMessage") p.o("item").str("text")?.let { titleAnswers[tid] = it }
@@ -2445,6 +2479,7 @@ class CodexChatBackend(
         when (method) {
             "serverRequest/resolved" -> if (key != null) {
                 val expired = pendingAll.remove(key)
+                publishSideRequests()
                 if (expired != null && expired.threadId == attachedId) {
                     if (host.durableComposer) _toasts.tryEmit(L.desktopCodex.expired)
                     emitNow()

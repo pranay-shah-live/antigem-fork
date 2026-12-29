@@ -172,6 +172,9 @@ type Manager struct {
 	pendingIDs map[string]string          // gen:rawID → key
 	reqCounter int64
 	threads    map[string]time.Time // subscribed thread id → last activity
+	// Temporary forks have a side panel for requests and completion. They
+	// must not create global alerts pointing to a nonexistent history entry.
+	sideThreads map[string]bool
 	// attnFinal: each working thread's last answer so far, for the attention feed (attention.go)
 	attnFinal map[string]string
 
@@ -534,6 +537,7 @@ func (m *Manager) onExit(p *process) {
 		}
 	}
 	m.threads = make(map[string]time.Time)
+	m.sideThreads = nil
 	m.attnFinal = nil
 	m.evMu.Unlock()
 
@@ -651,6 +655,7 @@ func (m *Manager) Call(ctx context.Context, method string, params json.RawMessag
 		case "thread/unsubscribe", "thread/archive", "thread/delete", "thread/revert":
 			m.evMu.Lock()
 			delete(m.threads, head.ThreadID)
+			delete(m.sideThreads, head.ThreadID)
 			m.evMu.Unlock()
 		}
 	}
@@ -764,7 +769,9 @@ func (m *Manager) onServerRequest(p *process, msg wireMessage, line []byte) {
 		m.threads[tid] = time.Now()
 	}
 	req.Seq = m.appendLocked(line, key)
-	m.attnRequestLocked(req)
+	if !m.sideThreads[tid] {
+		m.attnRequestLocked(req)
+	}
 	m.evMu.Unlock()
 }
 
@@ -791,13 +798,16 @@ func (m *Manager) onNotification(p *process, msg wireMessage, line []byte) {
 		}
 	case "thread/closed", "thread/deleted":
 		delete(m.threads, tid)
+		delete(m.sideThreads, tid)
 	}
 	if tid != "" {
 		if _, ok := m.threads[tid]; ok {
 			m.threads[tid] = time.Now()
 		}
 	}
-	m.attnNotificationLocked(msg.Method, tid, msg.Params, key)
+	if !m.sideThreads[tid] {
+		m.attnNotificationLocked(msg.Method, tid, msg.Params, key)
+	}
 	if strings.HasPrefix(msg.Method, "thread/realtime/") {
 		m.dispatchRealtime(tid, msg.Method, msg.Params)
 		// high-volume / signaling-only frames are consumed directly by voice.go and should not evict chat history
@@ -815,6 +825,17 @@ func (m *Manager) trackResult(method string, result json.RawMessage) {
 		if tid := threadIDOf(result); tid != "" {
 			m.evMu.Lock()
 			m.threads[tid] = time.Now()
+			if method == "thread/fork" {
+				var reply struct {
+					Thread struct{ Ephemeral bool }
+				}
+				if json.Unmarshal(result, &reply) == nil && reply.Thread.Ephemeral {
+					if m.sideThreads == nil {
+						m.sideThreads = make(map[string]bool)
+					}
+					m.sideThreads[tid] = true
+				}
+			}
 			m.evMu.Unlock()
 		}
 	}
@@ -927,6 +948,7 @@ func (m *Manager) reaper() {
 			if _, err := m.call(ctx, p, "thread/unsubscribe", map[string]interface{}{"threadId": tid}); err == nil {
 				m.evMu.Lock()
 				delete(m.threads, tid)
+				delete(m.sideThreads, tid)
 				m.evMu.Unlock()
 			}
 			cancel()

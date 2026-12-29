@@ -65,7 +65,11 @@ class AgyConversationService {
                     val frameList = mutableListOf<Conversation>()
                     val removedIds = response.deletes.toMutableSet()
 
-                    for ((cid, summaryObj) in response.updates) {
+                    val updates = response.updates
+                    val sideType = exa.language_server_pb.CortexTrajectoryType.CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION
+                    val visible = if (updates.values.none { it.trajectory_type == sideType }) updates
+                        else updates.filterValues { it.trajectory_type != sideType }
+                    for ((cid, summaryObj) in visible) {
                         val annotations = summaryObj.annotations
                         if (annotations != null) lastAnnotations[cid] = annotations else lastAnnotations.remove(cid)
                         val annTitle = annotations?.title?.takeIf { it.isNotBlank() }
@@ -144,7 +148,7 @@ class AgyConversationService {
                             )
                         )
                     }
-                    emit(SummariesUpdate(frameList, removedIds, response.updates))
+                    emit(SummariesUpdate(frameList, removedIds, visible))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

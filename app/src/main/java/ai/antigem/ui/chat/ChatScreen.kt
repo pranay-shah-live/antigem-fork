@@ -1984,6 +1984,9 @@ fun ChatScreen(
             val slashIndex = slash?.index ?: -1
             val isSlashActive = slash != null
             val slashQuery = slash?.query ?: ""
+            // A first OpenCode prompt appears before the server creates its session.
+            // Resolve against the live session when the menu is opened, not the optimistic row.
+            val sideCommand = if (slash?.nothingBefore == true) sideQuestionCommand(viewModel) else null
 
             // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
             var lastSlashRefresh by remember(scopeKey) { mutableStateOf(0L) }
@@ -2004,12 +2007,13 @@ fun ChatScreen(
             // `/plu:` browses custom AntiGem plugins and their skills; custom commands join the normal list
             val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
             val installedPlugins = ai.antigem.ui.browser.BrowserExtensionManager.instance.extensions.toList()
-            val slashSuggestions = remember(scopeKey, slashQuery, effectiveSlashCommands, isSlashActive, slash?.nothingBefore, customCommands, installedPlugins) {
+            val slashSuggestions = remember(scopeKey, slashQuery, effectiveSlashCommands, sideCommand, isSlashActive, slash?.nothingBefore, customCommands, installedPlugins) {
                 if (!isSlashActive) return@remember emptyList()
                 val candidates = if (slashQuery.startsWith("plu:", ignoreCase = true)) {
                     ai.antigem.data.remote.PromptExpansion.pluginSuggestions(slashQuery.substring(4))
                 } else {
-                    ai.antigem.data.remote.PromptExpansion.baseSlashItems(slash?.nothingBefore == true) + effectiveSlashCommands
+                    val normal = ai.antigem.data.remote.PromptExpansion.baseSlashItems(slash.nothingBefore) + effectiveSlashCommands
+                    listOfNotNull(sideCommand) + normal.filterNot { it.command.equals("/btw", true) }
                 }
                 slashMatches(candidates, slashQuery)
             }
@@ -2048,6 +2052,12 @@ fun ChatScreen(
                         val codexCmd = if (isCodexChat && item.type == "app") viewModel.codexBackend.appCommand(item.command) else null
                         val agyContext = isAgyChat && item.type == "app" && item.name == ai.antigem.data.remote.SlashCommandsCache.APP_CONTEXT
                         when {
+                            item.type == "app" && item.command == "/btw" -> {
+                                if (!viewModel.openSideQuestion("")) return@pick
+                                viewModel.clearDraft(activeDraftKey)
+                                inputState.clearText()
+                                inputExpanded = false
+                            }
                             appCmd == ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker ||
                                 codexCmd == ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER ||
                                 (item.type == "app" && ai.antigem.ui.dsh.dshChatOnScreenNow() &&
@@ -2597,6 +2607,14 @@ fun ChatScreen(
             isStreaming = isActivelyRunning,
             isBackgroundActive = isBackgroundActive,
             onSendMessage = { text ->
+                sideQuestionText(text)?.let { question ->
+                    if (viewModel.openSideQuestion(question)) {
+                        viewModel.clearDraft(activeDraftKey)
+                        inputState.clearText()
+                        inputExpanded = false
+                    }
+                    return@ChatInputBar
+                }
                 // dsh's "/model", "/settings"…: the app's screens
                 if (attachments.isEmpty() && ai.antigem.ui.dsh.runDshAppCommand(text, openChatModelSelector, navigation::dsh)) {
                     viewModel.clearDraft(activeDraftKey)
@@ -3669,6 +3687,8 @@ fun ChatScreen(
     } else if (isClaudeChat) {
         ai.antigem.ui.claude.ClaudeContextDropdown(showClaudeContext, viewModel.claudeBackend) { showClaudeContext = false }
     }
+
+    SideQuestionSheet(viewModel.sideQuestions, currentConv, windowVisible)
 
     if (windowVisible && showAccountsDialog) {
         ai.antigem.ui.agents.AccountsDialog(

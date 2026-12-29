@@ -234,6 +234,9 @@ class ClaudeChatBackend(
     private var emitJob: Job? = null
     private var lastSeq = -1L
     private var processId: String? = null
+    // Only the attached process can answer a private side question with its live context.
+    private val _sideSession = MutableStateFlow<Pair<String, String>?>(null)
+    internal val sideSession = _sideSession.asStateFlow()
     private var loadGeneration = 0L
     // Page and detail reads suspend this worker. Serialize large decodes and
     // discard obsolete opens even when a chat is selected twice (A → B → A).
@@ -1764,6 +1767,7 @@ class ClaudeChatBackend(
     private fun resumeSequence() = if (processId != null || lastSeq >= 0) lastSeq + 1 else -1L
 
     private fun disconnectSocket() {
+        _sideSession.value = null
         socketJob?.cancel()
         socketJob = null
         socket?.close()
@@ -1830,6 +1834,7 @@ class ClaudeChatBackend(
                             handleFrame(frame)
                         }
                         is ClaudeSocketEvent.Closed -> {
+                            _sideSession.value = null
                             socket = null
                             _queueTurn.value = null
                             if (pendingDelivery?.second?.immediate == true) {
@@ -1841,6 +1846,7 @@ class ClaudeChatBackend(
                     }
                 }
                 if (!isActive || attachedId != id) break
+                _sideSession.value = null
                 socket = null
                 _queueTurn.value = null
                 delay(backoff)
@@ -1975,6 +1981,7 @@ class ClaudeChatBackend(
                 val st = frame.state ?: return
                 processLive = st.live
                 processId = st.process_id
+                _sideSession.value = if (socket != null) st.sideSession(attachedId) else null
                 when (frame.event) {
                     "attached" -> {
                         // no process and nothing sent on this connection: a turn shown as running is over (the
