@@ -102,7 +102,7 @@ data class QueueView(
     /** Excludes the UI's own edit/dialog hold so an open explanation can follow recovery. */
     val blockedBy: QueueBlock? = null
 ) {
-    val autoReady get() = (queue.items.firstOrNull()?.offline?.mode?.let { it == ReconnectMode.AUTO && automatic } ?: automatic) && canSend && queue.paused == null && !queue.awaitingTurn
+    val autoReady get() = automatic && canSend && queue.paused == null && !queue.awaitingTurn
 }
 
 internal enum class QueueDeliveryResult { ACCEPTED, UNCONFIRMED, DEFERRED }
@@ -281,6 +281,27 @@ class MessageQueueManager(
             return false
         }
         refresh()
+        return true
+    }
+
+    /** Explicit recovery when an unsent new-chat ID did not survive restart. Move the existing
+     * media IDs in the same journal snapshot, and always require a fresh manual send. */
+    internal fun recoverOffline(from: QueueKey, id: String, to: QueueKey, destination: OfflineDestination): Boolean {
+        val current = target() ?: return false
+        val source = queues[from] ?: return false
+        if (!loaded || !prefs.value.persist || !prefs.value.enabled || current.key != to ||
+            current.busy || from.agent != to.agent || from == to || to in queues || source.sending != null ||
+            source.paused == QueuePause.UNCONFIRMED || id in staging || editing == id) return false
+        val item = source.items.singleOrNull { it.id == id } ?: return false
+        val old = item.offline ?: return false
+        if (old.owner != destination.owner || old.project != destination.project || old.cloud != destination.cloud) return false
+        val moved = item.copy(offline = destination.copy(mode = ReconnectMode.MANUAL), steerTurn = null)
+        val next = ChatQueue(to, listOf(moved), awaitingTurn = false)
+        val rest = source.copy(items = source.items.filterNot { it.id == id })
+        if (!QueueLimits.valid(queues.values.filter { it.key != from } + rest + next)) return false
+        if (rest.items.isEmpty()) queues.remove(from) else queues[from] = rest
+        queues[to] = next
+        changed()
         return true
     }
 

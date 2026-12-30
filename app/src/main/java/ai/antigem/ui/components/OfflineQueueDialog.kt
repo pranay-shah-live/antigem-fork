@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.data.agent.queue.*
 import ai.antigem.ui.chat.ChatViewModel
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -61,6 +62,9 @@ internal fun OutboxHost(vm: ChatViewModel, open: (QueueKey) -> Unit) {
     val visible by showOutbox.collectAsState()
     if (!visible) return
     val queues by vm.messageQueue.offlineQueues.collectAsState()
+    val current by vm.currentConversation.collectAsState()
+    val scope = rememberCoroutineScope()
+    var recover by remember { mutableStateOf<Triple<QueueKey, PendingMessage, ai.antigem.domain.model.Conversation>?>(null) }
     var remove by remember { mutableStateOf<Pair<QueueKey, String>?>(null) }
     fun close() { showOutbox.value = false }
     Dialog(onDismissRequest = ::close) {
@@ -80,8 +84,13 @@ internal fun OutboxHost(vm: ChatViewModel, open: (QueueKey) -> Unit) {
                                 Text(DateFormat.getDateTimeInstance().format(Date(dest.savedAt)), style = MaterialTheme.typography.bodySmall)
                                 Text(row.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                 if (row.attachments.isNotEmpty()) Text("${row.attachments.size} attachments")
-                                Row {
+                                Row(Modifier.horizontalScroll(rememberScrollState())) {
                                     TextButton({ open(q.key); close() }) { Text("Open chat") }
+                                    current?.takeIf { it.id != q.key.chat && it.agent == q.key.agent && !it.readOnly &&
+                                        it.workspaceUri == dest.project && it.cloudProjectId == dest.cloud }?.let { chat ->
+                                        TextButton({ recover = Triple(q.key, row, chat) },
+                                            enabled = q.sending == null && q.paused != QueuePause.UNCONFIRMED) { Text("Recover here") }
+                                    }
                                     TextButton({ remove = q.key to row.id }, enabled = q.sending != row.id) { Text("Remove") }
                                 }
                             }
@@ -91,6 +100,19 @@ internal fun OutboxHost(vm: ChatViewModel, open: (QueueKey) -> Unit) {
                 item { TextButton(::close) { Text("Done") } }
             }
         }
+    }
+    recover?.let { (key, row, chat) ->
+        AlertDialog(onDismissRequest = { recover = null }, title = { Text("Move to ${chat.title}?") },
+            text = { Text("Use this if the original chat is no longer available. The current chat’s model and permissions will apply. You must send the message manually.") },
+            confirmButton = { TextButton({
+                recover = null
+                scope.launch {
+                    try { vm.recoverOffline(key, row, chat); close() }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { AppToastHelper.showToast(e.message ?: "Cannot recover message", ChatToastType.ERROR) }
+                }
+            }) { Text("Move to queue") } },
+            dismissButton = { TextButton({ recover = null }) { Text("Cancel") } })
     }
     remove?.let { (key, id) ->
         AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove this queued message?") },

@@ -2693,6 +2693,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal suspend fun recoverOffline(from: QueueKey, item: PendingMessage, expected: Conversation) {
+        val original = checkNotNull(item.offline)
+        val host = ai.antigem.data.agent.agy.AgyAccessTarget.capture(authPreferences)
+        val chat = checkNotNull(currentConversation.value)
+        val target = checkNotNull(queueTarget())
+        check(chat == expected && target.key.agent == from.agent && host.ownerKey("") == original.owner &&
+            chat.workspaceUri == original.project && chat.cloudProjectId == original.cloud) {
+            "Open a chat with the original agent, host and project first"
+        }
+        val destination = original.copy(title = chat.title.take(100), model = currentModelFor(chat.agent),
+            permission = modeFor(chat.agent), mode = ReconnectMode.MANUAL)
+        check(messageQueue.recoverOffline(from, item.id, target.key, destination)) {
+            "Choose a different idle chat with an empty queue. Check unconfirmed deliveries first."
+        }
+        store.newChatDraftId.compareAndSet(chat.id, null)
+    }
+
     internal suspend fun queueOffline(text: String, mode: ReconnectMode) {
         val target = checkNotNull(queueTarget()) { "Choose an editable agent chat first" }
         val chat = checkNotNull(currentConversation.value)
