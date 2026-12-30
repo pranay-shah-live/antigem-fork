@@ -264,7 +264,9 @@ internal fun ChatHistoryDrawer(
         ai.antigem.data.search.ChatSearchCache.revision.collectAsState().value
     } else 0
     val options = HistoryOptions(filter, searchQuery, grouped, archived, state.parents, state.groups,
-        teamsEnabled, teamVersion, promptSearchVersion = promptSearchVersion)
+        teamsEnabled, teamVersion, promptSearchVersion = promptSearchVersion,
+        categories = book.index, groupByCategory = custom,
+        collapsed = if (custom) style.collapsed else emptySet())
     val teamLookup = remember(teamsEnabled) {
         if (teamsEnabled) AndroidHistoryTeamLookup else HistoryTeamLookup.None
     }

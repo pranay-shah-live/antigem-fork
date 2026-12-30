@@ -255,7 +255,7 @@ private fun AgentPickerChoice(compact: Boolean) {
 }
 
 @Composable
-internal fun ChatSidebarPage() {
+internal fun ChatSidebarPage(prefs: AuthPreferences) {
     SettingsForm {
         part("sidebarPreview", "preview") {
             SidebarSample()
@@ -307,6 +307,11 @@ internal fun ChatSidebarPage() {
                 }
             }
         }
+        part("customFolders", "choices", "folders.grouping", "folders.filter", "folders.showIcons", "folders.showColors",
+            "folders.showCounts", "folders.showRunning", "folders.showLabels", "folders.showDrag") {
+            FolderDisplaySettings(prefs)
+        }
+        part("folderBackup", "actions", "folders.backup", "folders.restore") { FolderBackupSettings() }
         part("filterMenu", "choice", "settings.modern.filterIcons") {
             SettingsCardRow {
                 SearchableSetting(SettingsSection.CHAT_SIDEBAR, L.settings.modern.filterIcons, keywords = "sidebar agent filters dropdown color monochrome black white grayscale logos") {

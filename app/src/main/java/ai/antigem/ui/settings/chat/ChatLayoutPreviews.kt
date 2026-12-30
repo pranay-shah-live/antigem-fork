@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -138,6 +139,8 @@ private fun sidebarDescription(): String {
 
 @Composable
 internal fun SidebarSample() {
+    val folderStyle by ai.antigem.data.folders.FolderPreferences.get(
+        androidx.compose.ui.platform.LocalContext.current).style.collectAsState()
     SettingsPreview(sidebarDescription()) {
         EtaSurface(LocalChatScheme.current) {
             BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -149,6 +152,8 @@ internal fun SidebarSample() {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         FilterHeading(L.drawer.chatHistoryDrawer.allChats, true, Modifier.weight(1f))
                         if (headingsFit) FilterHeading(L.common.allProjects, false, Modifier.weight(1f))
+                        if (folderStyle.filter) Icon(Icons.Outlined.FolderOpen, L.folders.filter,
+                            Modifier.padding(horizontal = 8.dp).size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (ModernUi.filterRow) {
                         val sources = listOf(HistorySource.All, HistorySource.Agent(AgentKind.AGY),

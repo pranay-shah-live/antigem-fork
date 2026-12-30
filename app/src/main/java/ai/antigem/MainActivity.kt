@@ -1177,9 +1177,6 @@ class MainActivity : ComponentActivity() {
                                 ai.antigem.ui.components.FloatingVideoPlayerOverlay()
                                 ai.antigem.ui.components.AudioOverlay()
                                 ai.antigem.ui.components.VoiceNoteLibrary()
-                                ai.antigem.ui.components.OutboxHost(chatViewModel) { key ->
-                                    nav.selectHistoryChat(key.chat, key.agent)
-                                }
                                 ai.antigem.ui.chat.PresetHost(chatViewModel) {
                                     nav.open(AppViewMode.CHAT)
                                     nav.drawer.closeForChat()

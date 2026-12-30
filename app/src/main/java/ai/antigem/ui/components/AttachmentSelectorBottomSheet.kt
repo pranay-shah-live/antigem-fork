@@ -68,7 +68,6 @@ fun AttachmentSelectorBottomSheet(
                     pick { ChatPresets.request.value = PresetRequest() }
                 }
                 AttachmentDivider()
-                AttachmentRow(L.capture.outbox, Icons.Outlined.CloudOff) { pick { showOutbox.value = true } }
                 AttachmentDivider()
                 AttachmentRow(L.capture.quickActions, Icons.Outlined.Bolt) {
                     pick { context.startActivity(QuickCapture.intent(context)) }

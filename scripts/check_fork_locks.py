@@ -91,6 +91,9 @@ FEATURE_LOCKS = [
     ("battery", "app/src/main/java/ai/antigem/data/power/WorkPower.kt", ("PowerOptions(automatic = false, keepDisplay = false)",)),
     ("ux-sidebar-search", "app/src/main/java/ai/antigem/ui/drawer/ChatHistoryDrawer.kt", ("fun startSearch()",)),
     ("ux-jump-direction", "app/src/main/java/ai/antigem/ui/chat/ChatJumpButton.kt", ("lastScrolledBackward", "jumpToTop", "scrollToItem(0)")),
+    ("sidebar-groups", "app/src/main/java/ai/antigem/ui/drawer/ChatHistoryDrawer.kt", ("groupByCategory",)),
+    ("claude-usage", "app/src/main/java/ai/antigem/data/agent/claude/ClaudeChatBackend.kt", ("showFetchedRateLimits",)),
+    ("claude-usage", "app/src/main/java/ai/antigem/ui/chat/ChatViewModel.kt", ("onFreshUsage",)),
 ]
 
 # Battery-drain fix: things an upstream import must not bring back.
@@ -161,6 +164,12 @@ def main():
         text = read(root, rel)
         if text is not None and needle in text:
             failures.append(f"{rel}: found '{needle}' (battery-drain fix lost)")
+
+    # the app message queue was removed from this fork on purpose
+    for rel in ("data/agent/queue/MessageQueueManager.kt", "ui/components/AppQueueCard.kt",
+                "ui/settings/chat/MessageQueueSettings.kt"):
+        if os.path.exists(os.path.join(root, "app/src/main/java/ai/antigem", rel)):
+            failures.append(f"{rel} is back: this fork has no app message queue")
 
     # upstream's update checker reads upstream's feed; the fork keeps its own version.json updater
     if os.path.exists(os.path.join(root, "app/src/main/java/ai/antigem/data/updater/PublishedUpdates.kt")):

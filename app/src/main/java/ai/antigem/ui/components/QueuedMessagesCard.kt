@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -198,4 +200,22 @@ private fun QueuedRow(msg: QueuedMessage, talkBackOn: Boolean, agy: Boolean, onS
             }
         }
     }
+}
+
+/** Why a message the agent holds can't go yet. */
+@Composable
+private fun QueueWaitDialog(message: String, onDismiss: () -> Unit, action: String? = null, onAction: () -> Unit = {}) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Schedule, null) },
+        title = { Text(L.queue.whyWaiting) },
+        text = { Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) },
+        confirmButton = {
+            if (action != null) TextButton(onClick = onAction) { Text(action) }
+            else TextButton(onClick = onDismiss) { Text(L.queue.backToQueue) }
+        },
+        dismissButton = {
+            if (action != null) TextButton(onClick = onDismiss) { Text(L.common.close) }
+        }
+    )
 }

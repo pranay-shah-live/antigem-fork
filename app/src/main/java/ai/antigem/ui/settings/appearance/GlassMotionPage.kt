@@ -60,6 +60,7 @@ internal fun GlassMotionPage() {
             SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.alpha.preview, keywords = "glass compare") {
                 // A drag updates only this sample. Commit the real surfaces once on release.
                 CompositionLocalProvider(LocalUiSurfaceConfig provides config.copy(
+                    effects = enabled && blurPercent > 0,
                     blurPercent = blurPercent,
                     liquid = if (liquid != null) draft else null
                 )) {

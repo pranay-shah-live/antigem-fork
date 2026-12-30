@@ -201,7 +201,7 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
                 .fillMaxWidth()
                 .fillMaxHeight(if (floating) 1f else 0.8f)
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFA111A2C), Color(0xFC070B14))))
+                .background(Brush.verticalGradient(listOf(AppColors.surface.copy(alpha = 0.98f), AppColors.card.copy(alpha = 0.95f))))
                 .border(1.dp, Brush.verticalGradient(listOf(AppColors.primary.copy(alpha = 0.5f), Color.Transparent)), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 // taps inside the sheet stay inside (not a clickable: that would make the whole sheet one TalkBack item)
                 .pointerInput(Unit) { detectTapGestures { } }
@@ -213,10 +213,10 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 JarvisBotIcon(28.dp, AppColors.primary)
                 Spacer(Modifier.width(10.dp))
-                Text(L.common.quickSettings, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                Text(L.common.quickSettings, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f).semantics { heading() })
                 Box(Modifier.size(48.dp).clip(CircleShape).settingsFocusRing().clickable(role = Role.Button) { onClose() }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Close, L.common.close, tint = Color.White.copy(alpha = 0.7f))
+                    Icon(Icons.Filled.Close, L.common.close, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
                 }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
@@ -257,9 +257,9 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
                             P.quickPins.set(next.joinToString(",") { it.id })
                         }.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                             val shape = RoundedCornerShape(18.dp)
-                            val ink = if (on) Color.White else Color.White.copy(alpha = .7f)
-                            Row(Modifier.background(if (on) Cyan.copy(alpha = .16f) else Color.White.copy(alpha = .04f), shape)
-                                .border(1.dp, if (on) Cyan.copy(alpha = .6f) else Color.White.copy(alpha = .15f), shape)
+                            val ink = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = .7f)
+                            Row(Modifier.background(if (on) AppColors.primary.copy(alpha = .16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = .04f), shape)
+                                .border(1.dp, if (on) AppColors.primary.copy(alpha = .6f) else MaterialTheme.colorScheme.onSurface.copy(alpha = .15f), shape)
                                 .padding(horizontal = 11.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (on) Icons.Filled.Check else Icons.Filled.Add, null, Modifier.size(14.dp), tint = ink)
@@ -301,12 +301,12 @@ private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSe
             Box(Modifier.settingsFocusRing().selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
                 .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                 val shape = RoundedCornerShape(18.dp)
-                Row(Modifier.background(if (on) Cyan.copy(alpha = .18f) else Color.White.copy(alpha = .04f), shape)
-                    .border(1.dp, if (on) Cyan.copy(alpha = .7f) else Color.White.copy(alpha = .14f), shape)
+                Row(Modifier.background(if (on) AppColors.primary.copy(alpha = .18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = .04f), shape)
+                    .border(1.dp, if (on) AppColors.primary.copy(alpha = .7f) else MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), shape)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = if (on) Cyan else Color.Transparent)
-                    Text(label, color = if (on) Color.White else Color.White.copy(alpha = .7f),
+                    Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = if (on) AppColors.primary else Color.Transparent)
+                    Text(label, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = .7f),
                         fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
@@ -319,8 +319,8 @@ private fun QsSlider(label: String, value: Float, range: ClosedFloatingPointRang
     Column(Modifier.padding(top = 4.dp)) {
         // the slider below says both
         SettingsActions(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.SpaceBetween) {
-            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
-            Text(shown, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+            Text(shown, color = AppColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         }
         Slider(
             value = value.coerceIn(range), onValueChange = onChange, valueRange = range,
@@ -333,8 +333,8 @@ private fun QsSlider(label: String, value: Float, range: ClosedFloatingPointRang
 @Composable
 private fun QsLink(label: String, onClick: () -> Unit) {
     Text(
-        label, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(22.dp)).border(1.dp, Cyan.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+        label, color = AppColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(22.dp)).border(1.dp, AppColors.primary.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
             .settingsFocusRing().clickable(role = Role.Button) { onClick() }.heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     )

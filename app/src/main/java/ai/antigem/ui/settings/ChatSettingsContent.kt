@@ -145,7 +145,7 @@ internal fun ChatSettingsContent(
                 CHAT_LINKS -> LinkSettings(vm.authPreferences)
                 AGENT_PICKER -> AgentPickerPage()
                 CHAT_HEADER -> ChatHeaderPage(vm.chatHeaderItems.homeValue(), vm::setChatHeaderItems, floating, vm.isDevModeEnabled.homeValue())
-                CHAT_SIDEBAR -> ChatSidebarPage()
+                CHAT_SIDEBAR -> ChatSidebarPage(vm.authPreferences)
                 BOTTOM_NAVIGATION -> BottomNavigationPage(vm.authPreferences)
                 PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION -> FloatingPillsSubScreen(
                     section = section, open = nav::open, prefs = vm.authPreferences,

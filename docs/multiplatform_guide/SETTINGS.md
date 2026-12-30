@@ -259,7 +259,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `DEV_LOGS` | [38](38.md) | Pending | Pending |
 | `DEV_RUNTIME` | [38](38.md) | Pending | Pending |
 | `TROUBLESHOOT` | [38](38.md) | Pending | Pending |
-| `DONATE` | [38](38.md) | Android, LOCAL in all connection modes when `Donate.enabled`. UPI (India) shows a bundled QR offline. Saving uses the Android document picker. Opening payment requires a local UPI handler. Phone review pending. | Support page pending. Android UPI intents stay on the phone. |
+| `DONATE` | [38](38.md) | Pending | Pending |
 | `CHANGELOG` | [38](38.md) | Pending | Pending |
 | `ABOUT` | [38](38.md) | Pending | Pending |
 

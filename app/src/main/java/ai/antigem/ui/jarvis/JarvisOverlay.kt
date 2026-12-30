@@ -99,14 +99,6 @@ import ai.antigem.ui.components.a11yMinTouchTarget
 
 /** Theme-driven alias of the old hardcoded Cyan, kept for files outside ui/jarvis that import it. */
 internal val Cyan: Color get() = AppColors.primary
-internal val Blue = Color(0xFF3B82F6)
-internal val Violet = Color(0xFF8B5CF6)
-internal val Pink = Color(0xFFEC4899)
-internal val Green = Color(0xFF22C55E)
-internal val Amber = Color(0xFFF59E0B)
-internal val Danger = Color(0xFFEF4444)
-internal val GlassTop = Color(0xF2162033)
-internal val GlassBottom = Color(0xF20A0F1C)
 
 internal fun accentOf(p: Phase) = when (p) {
     Phase.THINKING -> AppColors.accentAlt
@@ -116,10 +108,10 @@ internal fun accentOf(p: Phase) = when (p) {
 
 /** Shared paint only. Settings never mounts the controller-backed overlay or its gestures. */
 internal fun Modifier.jarvisConversationSurface(fullscreen: Boolean, accent: Color): Modifier {
-    if (fullscreen) return background(Brush.verticalGradient(listOf(Color(0xF0070B14), Color(0xF2101828))))
+    if (fullscreen) return background(Brush.verticalGradient(listOf(AppColors.surface, AppColors.card.copy(alpha = 0.9f))))
     val shape = RoundedCornerShape(24.dp)
     return clip(shape)
-        .background(Brush.verticalGradient(listOf(GlassTop, GlassBottom)))
+        .background(Brush.verticalGradient(listOf(AppColors.card.copy(alpha = 0.9f), AppColors.card.copy(alpha = 0.95f))))
         .border(1.dp, Brush.linearGradient(listOf(accent.copy(alpha = 0.7f), Color.White.copy(alpha = 0.05f),
             accent.copy(alpha = 0.25f))), shape)
 }
@@ -426,7 +418,7 @@ internal fun JarvisSendTrack(progress: Float, shown: Float = 1f) {
     val shape = RoundedCornerShape(50)
     Box(Modifier.fillMaxWidth().height(3.dp).clip(shape).background(Color.White.copy(alpha = 0.06f))) {
         Box(Modifier.fillMaxWidth(progress).fillMaxHeight().alpha(shown).clip(shape)
-            .background(Brush.horizontalGradient(listOf(Cyan, Blue))))
+            .background(Brush.horizontalGradient(listOf(AppColors.primary, AppColors.secondary))))
     }
 }
 
@@ -828,7 +820,7 @@ internal fun DrawScope.drawActiveOrb(
         Phase.LISTENING, Phase.SPEAKING -> 1f + smooth * 0.35f
         else -> breathe
     }
-    drawCircle(Color(0xE60A0F1C), radius = r, center = c)
+    drawCircle(AppColors.card.copy(alpha = 0.9f), radius = r, center = c)
     for (i in 1..3) {
         drawCircle(color.copy(alpha = (0.2f - i * 0.05f).coerceAtLeast(0.03f)), radius = (r * (0.62f + i * 0.12f) * grow).coerceAtMost(r), center = c)
     }

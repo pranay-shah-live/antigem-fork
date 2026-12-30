@@ -10,7 +10,6 @@ import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -150,7 +149,7 @@ fun AgyAccountsCard(
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(L.agents.agyAccountsUi.savedAccounts, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f).semantics { heading() })
+                Text(L.agents.agyAccountsUi.savedAccounts, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f).semantics { heading() })
                 if (busy && state != null) CircularProgressIndicator(Modifier.size(16.dp).semantics { contentDescription = L.common.loading }, strokeWidth = 2.dp)
             }
             Spacer(Modifier.height(6.dp))
@@ -173,9 +172,9 @@ fun AgyAccountsCard(
                     // signed in with a login that has no saved copy
                     if (st.current.signedIn && !st.current.saved) {
                         Spacer(Modifier.height(10.dp))
-                        SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                                Text(st.current.email.ifBlank { L.agents.agyAccountsUi.signedInAccount }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                                Text(st.current.email.ifBlank { L.agents.agyAccountsUi.signedInAccount }, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp)
                                 Text(L.agents.agyAccountsUi.signedInNowNotSaved, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.tertiary)
                             }
                             TextButton(enabled = !busy, onClick = {
@@ -186,42 +185,15 @@ fun AgyAccountsCard(
                         }
                         if (st.accounts.isNotEmpty()) HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .20f))
                     }
-                    st.accounts.forEach { acc ->
-                        Spacer(Modifier.height(8.dp))
-                        SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), modifier = Modifier.size(30.dp).clearAndSetSemantics { }) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(acc.name.trim().take(1).uppercase().ifBlank { "?" }, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f, fill = false)) {
-                                    Text(acc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        if (acc.active) L.agents.agyAccountsUi.signedInNow else L.agents.agyAccountsUi.lastUsedFormataccounttime(formatAccountTime(acc.usedAt.takeIf { it > 0 } ?: acc.savedAt)),
-                                        fontSize = 11.5.sp, color = if (acc.active) MaterialTheme.colorScheme.primary else subtle
-                                    )
-                                }
-                            }
-                            SettingsActions {
-                                if (!acc.active) TextButton(enabled = !busy, onClick = { switchTo(acc) },
-                                    modifier = Modifier.semantics { contentDescription = L.agents.agyAccountsUi.switch + " · " + acc.name }) {
-                                    Text(L.agents.agyAccountsUi.switch, Modifier.clearAndSetSemantics {})
-                                }
-                                IconButton(enabled = !busy, onClick = {
-                                    ask = AccountsAsk(
-                                        title = L.agents.agyAccountsUi.deleteTheSavedCopyOfName(acc.name),
-                                        text = if (acc.active) L.agents.agyAccountsUi.itStaysSignedInOnlyThe
-                                            else L.agents.agyAccountsUi.toUseThisAccountAgainYou,
-                                        confirm = L.common.delete, destructive = true,
-                                        onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
-                                    )
-                                }) {
-                                    Icon(Icons.Outlined.Delete, L.agents.agyAccountsUi.deleteSavedCopy + " · " + acc.name,
-                                        tint = subtle, modifier = Modifier.size(18.dp))
-                                }
-                            }
+                    if (st.accounts.isNotEmpty()) {
+                        SavedAccounts(st.accounts, busy, onSwitch = ::switchTo) { acc ->
+                            ask = AccountsAsk(
+                                title = L.agents.agyAccountsUi.deleteTheSavedCopyOfName(acc.name),
+                                text = if (acc.active) L.agents.agyAccountsUi.itStaysSignedInOnlyThe
+                                    else L.agents.agyAccountsUi.toUseThisAccountAgainYou,
+                                confirm = L.common.delete, destructive = true,
+                                onConfirm = { AgyAccounts.delete(acc.email) { err -> if (err != null) failed(err) } }
+                            )
                         }
                     }
                     if (st.accounts.isEmpty() && !(st.current.signedIn && !st.current.saved)) {

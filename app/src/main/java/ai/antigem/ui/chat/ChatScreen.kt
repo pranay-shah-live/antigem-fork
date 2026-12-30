@@ -2617,15 +2617,6 @@ fun ChatScreen(
             onOpenThinkingSelector = { showThinkingSelector = true },
             isStreaming = isActivelyRunning,
             isBackgroundActive = isBackgroundActive,
-            onQueueOffline = { text, mode ->
-                val original = activeConversationKey
-                viewModel.queueOffline(text, mode)
-                if (activeConversationKey == original && inputState.text.toString() == text) {
-                    viewModel.clearDraft(activeDraftKey)
-                    inputState.clearText()
-                    inputExpanded = false
-                }
-            },
             onSendMessage = { text ->
                 sideQuestionText(text)?.let { question ->
                     if (viewModel.openSideQuestion(question)) {
@@ -2703,15 +2694,6 @@ fun ChatScreen(
             voiceNotesEnabled = isAgyChat,
             cascadeId = activeConversationKey,
             focusRequester = chatInputFocusRequester,
-            messageQueue = viewModel.messageQueue,
-            queueQuestion = pendingQuestion != null,
-            queueAgentStatus = if (isLocalChat) ai.antigem.ui.local.localStateOnScreen().label
-                else agentEntries.firstOrNull { it.agent == currentConv?.agent && !it.isReady }?.label,
-            onRetryQueueRead = viewModel::retryQueueRead,
-            onReviewQueueRequest = { scope.launch { queueRequest.bringIntoView() } },
-            onQueueAgentStatus = {
-                if (isLocalChat) navigation.settings(SettingsSection.LOCAL) else showAccountsDialog = true
-            },
             queuedMessages = queuedMessages,
             onSendQueuedNow = { viewModel.sendQueuedNow(it) },
             onDeleteQueued = { viewModel.deleteQueued(it) },

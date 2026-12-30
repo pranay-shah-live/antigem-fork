@@ -471,7 +471,7 @@ object ChatFeedCache {
                 val trimmedStart = msg.content.trimStart()
                 val hasLeadingThought = trimmedStart.startsWith("<!-- thought") || trimmedStart.startsWith("<thought")
                 val contentToParse = if (!msg.thoughtText.isNullOrEmpty() && !hasLeadingThought) {
-                    if (msg.content.isBlank()) {
+                    if (msg.content.isBlank() && !hasActiveRunningTool) {
                         "<!-- thought:streaming$durTag -->\n${msg.thoughtText}"
                     } else {
                         "<!-- thought$durTag -->\n${msg.thoughtText}\n<!-- /thought -->\n${msg.content}"

@@ -246,7 +246,7 @@ fun JarvisPanel(onTalk: () -> Unit, onNoticeAction: (String) -> Unit, floating: 
 
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-                    Text(text.uppercase(), color = AppColors.primary.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = modifier.padding(bottom = 6.dp).semantics { heading() })
+    Text(text.uppercase(), color = AppColors.primary.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp, modifier = modifier.padding(bottom = 6.dp).semantics { heading() })
 }
 
 @Composable

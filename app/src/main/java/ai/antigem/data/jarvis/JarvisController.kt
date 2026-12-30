@@ -1915,7 +1915,7 @@ object JarvisController {
             if (!interrupt) return "That chat is busy working, so nothing was sent. Do not interrupt it: handle the request yourself, or ask the user."
             stopChat(id)
         }
-        return JarvisTasks.adoptAndReply(id, agentOfChat(id), text, owner)
+        return JarvisTasks.adoptAndReply(id, agentOfChat(id), text, owner, interrupt = interrupt)
     }
 
     /** Claude Code's effort levels, for a model whose own list is not known (yet). */

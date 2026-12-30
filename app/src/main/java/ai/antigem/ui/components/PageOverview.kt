@@ -955,5 +955,12 @@ private fun pageStatus(
             }
         )
     }
+    "network" -> {
+        val st by ai.antigem.data.netcap.NetcapManager.state.collectAsState()
+        PageStatus(
+            if (st.capturing) L.netcap.ui.overviewCapturing(st.flows) else L.netcap.screen.notCapturing,
+            live = st.capturing
+        )
+    }
     else -> PageStatus("")
 }

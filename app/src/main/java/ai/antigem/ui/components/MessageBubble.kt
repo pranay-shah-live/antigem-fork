@@ -1320,6 +1320,10 @@ private fun UserMessageDocumentItem(
                         } else {
                             try {
                                 val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                if (pdf) {
+                                    ai.antigem.ui.reader.PdfActivity.open(context, uri, attachment.name)
+                                    return@launch
+                                }
                                 context.startActivity(
                                     ai.antigem.data.files.FileKinds.createFileViewChooser(
                                         uri = uri,
@@ -1357,6 +1361,10 @@ private fun UserMessageDocumentItem(
                             else -> null
                         }
                         if (uri != null) {
+                            if (pdf) {
+                                ai.antigem.ui.reader.PdfActivity.open(context, uri, attachment.name)
+                                return@clickable
+                            }
                             context.startActivity(
                                 ai.antigem.data.files.FileKinds.createFileViewChooser(
                                     uri = uri,

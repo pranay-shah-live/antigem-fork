@@ -311,14 +311,14 @@ object JarvisTasks {
     }
 
     /** Only publish an adopted task once the send succeeds. */
-    suspend fun adoptAndReply(id: String, agent: AgentKind, message: String, owner: String): String {
+    suspend fun adoptAndReply(id: String, agent: AgentKind, message: String, owner: String, interrupt: Boolean = false): String {
         val conv = vm.allConversations.value.find { it.id == id }
         val task = Task(
             id = id, agent = agent, title = conv?.title?.takeIf { it.isNotBlank() && it != "New Chat" }?.take(60) ?: shortTitle(message),
             goal = message.trim().take(600), project = conv?.workspaceUri?.removePrefix("file://").orEmpty(),
             note = "Message sent", adopted = true, owner = JarvisManagers.ownerOrVoice(owner)
         )
-        return reply(task, message, interrupt = false)
+        return reply(task, message, interrupt = interrupt)
     }
 
     /** Sends a follow-up, a correction or a new direction to the task. With [interrupt] a running task is stopped first. */
