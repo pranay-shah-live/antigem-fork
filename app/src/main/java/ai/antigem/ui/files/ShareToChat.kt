@@ -1,5 +1,6 @@
 package ai.antigem.ui.files
 
+import ai.antigem.i18n.L
 import ai.antigem.data.files.IncomingItem
 import ai.antigem.data.homescreen.HomeIcons
 import ai.antigem.domain.model.AgentKind
@@ -38,8 +39,8 @@ internal fun ShareToChat(
             LazyColumn(Modifier.fillMaxWidth().imePadding(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Text("Add to chat", style = MaterialTheme.typography.titleLarge)
-                    Text("Attachments are copied to the selected host when you choose a chat. Review the draft before sending.",
+                    Text(L.capture.addToChat, style = MaterialTheme.typography.titleLarge)
+                    Text(L.capture.chooseHost,
                         style = MaterialTheme.typography.bodySmall)
                 }
                 items(attachments) { file ->
@@ -52,21 +53,21 @@ internal fun ShareToChat(
                     if (file in selected && file.mime.startsWith("image/")) ShareImage(file)
                 }
                 item {
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Message") }, maxLines = 5)
+                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(L.capture.message) }, maxLines = 5)
                 }
                 if (selected.isNotEmpty() || text.isNotBlank()) {
                     current?.takeIf { it.agent in agents && !it.readOnly }?.let { c ->
                         item {
                             Button({ choose(c.agent, c, text, selected) }, Modifier.fillMaxWidth()) {
-                                Text("Current · ${c.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(L.capture.currentChat(c.title), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                     item {
                         TextButton({
                             ai.antigem.ui.chat.ChatPresets.request.value = ai.antigem.ui.chat.PresetRequest(items = selected, text = text, origin = files)
-                        }) { Text("Use a chat preset") }
-                        Text("New chat")
+                        }) { Text(L.capture.usePreset) }
+                        Text(L.capture.newChat)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             agents.forEach { agent ->
                                 OutlinedButton({ choose(agent, null, text, selected) }, enabled = current != null) {
@@ -74,7 +75,7 @@ internal fun ShareToChat(
                                 }
                             }
                         }
-                        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Find a chat or project") })
+                        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(L.capture.findChat) })
                     }
                     items(matches) { chat ->
                         Surface(onClick = { choose(chat.agent, chat, text, selected) }, shape = MaterialTheme.shapes.medium,
@@ -87,7 +88,7 @@ internal fun ShareToChat(
                         }
                     }
                 }
-                item { TextButton(back) { Text("Back") } }
+                item { TextButton(back) { Text(L.common.back) } }
             }
         }
     }
@@ -105,7 +106,7 @@ internal fun ShareImage(file: IncomingItem) {
         coil.compose.SubcomposeAsyncImage(model = request, contentDescription = file.name,
             modifier = Modifier.fillMaxWidth().height(192.dp),
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            error = { Text("Image preview unavailable") })
+            error = { Text(L.capture.imageUnavailable) })
     }
     if (preview) ai.antigem.ui.components.FullScreenImageDialog(file.uri.toString(), file.name) { preview = false }
 }

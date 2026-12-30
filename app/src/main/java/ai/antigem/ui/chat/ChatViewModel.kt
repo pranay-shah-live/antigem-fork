@@ -1149,7 +1149,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             delay(25_000L)
             if (sharedDraft.compareAndSet(draft, null)) {
-                AppToastHelper.showToast("Could not open the selected chat. Choose a destination again.", ChatToastType.ERROR)
+                AppToastHelper.showToast(L.capture.chatOpenFailed, ChatToastType.ERROR)
                 val incoming = ai.antigem.data.files.IncomingShare
                 val restored = if (text.isNotBlank()) items + incoming.textItem(text, null) else items
                 if (restored.isNotEmpty()) incoming.restore(restored)
@@ -2702,21 +2702,21 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val target = checkNotNull(queueTarget())
         check(chat == expected && target.key.agent == from.agent && host.ownerKey("") == original.owner &&
             chat.workspaceUri == original.project && chat.cloudProjectId == original.cloud) {
-            "Open a chat with the original agent, host and project first"
+            L.capture.originalChat
         }
         val destination = original.copy(title = chat.title.take(100), model = currentModelFor(chat.agent),
             permission = modeFor(chat.agent), mode = ReconnectMode.MANUAL)
         check(messageQueue.recoverOffline(from, item.id, target.key, destination)) {
-            "Choose a different idle chat with an empty queue. Check unconfirmed deliveries first."
+            L.capture.differentChat
         }
         store.newChatDraftId.compareAndSet(chat.id, null)
     }
 
     internal suspend fun queueOffline(text: String, mode: ReconnectMode) {
-        val target = checkNotNull(queueTarget()) { "Choose an editable agent chat first" }
+        val target = checkNotNull(queueTarget()) { L.capture.editableChat }
         val chat = checkNotNull(currentConversation.value)
-        check(!isSideQuestion(text) && !text.trimStart().startsWith("/")) { "Run commands when connected" }
-        check(!isUploadingAttachment.value && attachmentProgress.value.isEmpty()) { "Wait for attachments" }
+        check(!isSideQuestion(text) && !text.trimStart().startsWith("/")) { L.capture.onlineCommands }
+        check(!isUploadingAttachment.value && attachmentProgress.value.isEmpty()) { L.capture.waitAttachments }
         val model = currentModelFor(chat.agent)
         val permission = modeFor(chat.agent)
         val draft = activeFiles
@@ -2727,8 +2727,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val item = PendingMessage(text, offlineFiles(getApplication<Application>(), original), offline = dest)
         host.requireCurrent(authPreferences)
         check(activeFiles === draft && draft.items.value == original && currentConversation.value?.id == chat.id &&
-            currentModelFor(chat.agent) == model && modeFor(chat.agent) == permission) { "Draft changed. Try again." }
-        check(messageQueue.saveOffline(target.key, item)) { "Cannot save. Check queue storage, attachment size and queue settings." }
+            currentModelFor(chat.agent) == model && modeFor(chat.agent) == permission) { L.capture.draftChanged }
+        check(messageQueue.saveOffline(target.key, item)) { L.capture.cannotSave }
         store.newChatDraftId.compareAndSet(chat.id, null)
         rememberCopies(chat.id, ai.antigem.data.files.AttachedFiles.refsOf(original), original)
         draft.items.update { current -> current.filterNot { a -> original.any { it.id == a.id } } }

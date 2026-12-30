@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.i18n.L
 import ai.antigem.data.audio.AudioPlayback
 import ai.antigem.data.audio.VoiceNotes
 import ai.antigem.data.files.*
@@ -53,22 +54,22 @@ fun VoiceNoteLibrary() {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
             LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Text("Voice notes", style = MaterialTheme.typography.titleLarge)
-                    Text("Saved on this device. Recording continues when you leave. Each note stops at 8 MB.", style = MaterialTheme.typography.bodySmall)
+                    Text(L.capture.voiceNotes, style = MaterialTheme.typography.titleLarge)
+                    Text(L.capture.recordingHint, style = MaterialTheme.typography.bodySmall)
                     val recording = active
                     if (recording == null) {
                         Button({
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                                 VoiceNotes.start(context, "library")
                             else permission.launch(Manifest.permission.RECORD_AUDIO)
-                        }) { Text("Record") }
+                        }) { Text(L.capture.record) }
                     } else if (recording.finishing) LinearProgressIndicator()
                     else {
                         Text(formatAudioDuration(recording.seconds))
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
-                            TextButton({ VoiceNotes.toggle() }) { Text(if (recording.paused) "Resume" else "Pause") }
-                            TextButton({ VoiceNotes.stop() }) { Text("Save") }
-                            TextButton({ VoiceNotes.stop(true) }) { Text("Discard") }
+                            TextButton({ VoiceNotes.toggle() }) { Text(if (recording.paused) L.components.chatInputBar.resume else L.common.pause) }
+                            TextButton({ VoiceNotes.stop() }) { Text(L.common.save) }
+                            TextButton({ VoiceNotes.stop(true) }) { Text(L.capture.discard) }
                         }
                     }
                 }
@@ -77,32 +78,32 @@ fun VoiceNoteLibrary() {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium) {
                         Column(Modifier.padding(10.dp)) {
                             Text(DateFormat.getDateTimeInstance().format(Date(file.lastModified())))
-                            if (file.extension == "aac") Text("Recovered audio · may be incomplete")
+                            if (file.extension == "aac") Text(L.capture.recoverNote)
                             Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                TextButton({ AudioPlayback.open(context, uri, file.name); close() }) { Text("Play") }
+                                TextButton({ AudioPlayback.open(context, uri, file.name); close() }) { Text(L.common.play) }
                                 TextButton({
                                     val item = IncomingItem(uri, file.name, if (file.extension == "aac") "audio/aac" else "audio/mp4", file.length())
                                     if (IncomingShare.offerIfFree(listOf(item))) close()
-                                    else AppToastHelper.showToast("Finish the pending share first", ChatToastType.INFO)
-                                }) { Text("Attach or save") }
-                                TextButton({ FileOpener.share(context, listOf(uri to file.name))?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) } }) { Text("Share") }
-                                TextButton({ delete = file }) { Text("Delete") }
+                                    else AppToastHelper.showToast(L.capture.pendingShare, ChatToastType.INFO)
+                                }) { Text(L.capture.chooseRecording) }
+                                TextButton({ FileOpener.share(context, listOf(uri to file.name))?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) } }) { Text(L.common.share) }
+                                TextButton({ delete = file }) { Text(L.common.delete) }
                             }
                         }
                     }
                 }
-                item { TextButton(::close) { Text("Done") } }
+                item { TextButton(::close) { Text(L.common.done) } }
             }
         }
     }
     delete?.let { file ->
-        AlertDialog(onDismissRequest = { delete = null }, title = { Text("Delete this voice note?") },
-            text = { Text("Drafts and queued messages may still need this file.") },
+        AlertDialog(onDismissRequest = { delete = null }, title = { Text(L.capture.deleteRecording) },
+            text = { Text(L.capture.deleteWarning) },
             confirmButton = { TextButton({
-                if (!file.delete()) AppToastHelper.showToast("Could not delete recording", ChatToastType.ERROR)
+                if (!file.delete()) AppToastHelper.showToast(L.capture.deleteFailed, ChatToastType.ERROR)
                 VoiceNotes.revision.value++
                 delete = null
-            }) { Text("Delete") } },
-            dismissButton = { TextButton({ delete = null }) { Text("Cancel") } })
+            }) { Text(L.common.delete) } },
+            dismissButton = { TextButton({ delete = null }) { Text(L.common.cancel) } })
     }
 }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.i18n.L
 import ai.antigem.data.agent.queue.*
 import ai.antigem.ui.chat.ChatViewModel
 import androidx.compose.foundation.layout.*
@@ -21,9 +22,9 @@ import java.util.Date
 
 internal val showOutbox = MutableStateFlow(false)
 internal val ReconnectMode.title get() = when (this) {
-    ReconnectMode.MANUAL -> "Manual"
-    ReconnectMode.NOTIFY -> "Notify when ready"
-    ReconnectMode.AUTO -> "Send automatically"
+    ReconnectMode.MANUAL -> L.queue.manual
+    ReconnectMode.NOTIFY -> L.capture.whenReady
+    ReconnectMode.AUTO -> L.capture.autoSend
 }
 
 @Composable
@@ -32,15 +33,15 @@ internal fun OfflineQueueDialog(reason: String, dismiss: () -> Unit, queue: susp
     var error by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AlertDialog(onDismissRequest = { if (!saving) dismiss() }, title = { Text("Queue on this device?") },
+    AlertDialog(onDismissRequest = { if (!saving) dismiss() }, title = { Text(L.capture.queueTitle) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(reason)
-                Text("Delivery needs this chat open on its original host, with the same project, model and permissions. Restarted queues require review.")
+                Text(L.capture.queueHint)
                 ReconnectMode.entries.forEach { option ->
                     FilterChip(mode == option, { mode = option }, label = { Text(option.title) }, enabled = !saving)
                 }
-                if (mode == ReconnectMode.AUTO) Text("This can use credits and run tools when the chat is ready.", color = MaterialTheme.colorScheme.error)
+                if (mode == ReconnectMode.AUTO) Text(L.capture.autoHint, color = MaterialTheme.colorScheme.error)
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                 if (saving) LinearProgressIndicator()
             }
@@ -50,11 +51,11 @@ internal fun OfflineQueueDialog(reason: String, dismiss: () -> Unit, queue: susp
             scope.launch {
                 try { queue(mode); dismiss() }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "Could not save message" }
+                catch (e: Exception) { error = e.message ?: L.capture.queueFailed }
                 finally { saving = false }
             }
-        }, enabled = !saving) { Text("Save to queue") } },
-        dismissButton = { TextButton(dismiss, enabled = !saving) { Text("Cancel") } })
+        }, enabled = !saving) { Text(L.capture.queueSave) } },
+        dismissButton = { TextButton(dismiss, enabled = !saving) { Text(L.common.cancel) } })
 }
 
 @Composable
@@ -71,8 +72,8 @@ internal fun OutboxHost(vm: ChatViewModel, open: (QueueKey) -> Unit) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
             LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    Text("Offline messages", style = MaterialTheme.typography.titleLarge)
-                    Text(if (queues.isEmpty()) "No offline messages" else "Open the original chat to send. Review restored messages before resuming.")
+                    Text(L.capture.outbox, style = MaterialTheme.typography.titleLarge)
+                    Text(if (queues.isEmpty()) L.capture.emptyQueue else L.capture.outboxHint)
                 }
                 queues.forEach { q ->
                     items(q.items.filter { it.offline != null }, key = { it.id }) { row ->
@@ -83,40 +84,40 @@ internal fun OutboxHost(vm: ChatViewModel, open: (QueueKey) -> Unit) {
                                 Text("${q.key.agent} · ${dest.model} · ${dest.mode.title}", style = MaterialTheme.typography.bodySmall)
                                 Text(DateFormat.getDateTimeInstance().format(Date(dest.savedAt)), style = MaterialTheme.typography.bodySmall)
                                 Text(row.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                if (row.attachments.isNotEmpty()) Text("${row.attachments.size} attachments")
+                                if (row.attachments.isNotEmpty()) Text(L.capture.attachmentCount(row.attachments.size))
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                    TextButton({ open(q.key); close() }) { Text("Open chat") }
+                                    TextButton({ open(q.key); close() }) { Text(L.capture.openChat) }
                                     current?.takeIf { it.id != q.key.chat && it.agent == q.key.agent && !it.readOnly &&
                                         it.workspaceUri == dest.project && it.cloudProjectId == dest.cloud }?.let { chat ->
                                         TextButton({ recover = Triple(q.key, row, chat) },
-                                            enabled = q.sending == null && q.paused != QueuePause.UNCONFIRMED) { Text("Recover here") }
+                                            enabled = q.sending == null && q.paused != QueuePause.UNCONFIRMED) { Text(L.capture.recover) }
                                     }
-                                    TextButton({ remove = q.key to row.id }, enabled = q.sending != row.id) { Text("Remove") }
+                                    TextButton({ remove = q.key to row.id }, enabled = q.sending != row.id) { Text(L.common.remove) }
                                 }
                             }
                         }
                     }
                 }
-                item { TextButton(::close) { Text("Done") } }
+                item { TextButton(::close) { Text(L.common.done) } }
             }
         }
     }
     recover?.let { (key, row, chat) ->
-        AlertDialog(onDismissRequest = { recover = null }, title = { Text("Move to ${chat.title}?") },
-            text = { Text("Use this if the original chat is no longer available. The current chat’s model and permissions will apply. You must send the message manually.") },
+        AlertDialog(onDismissRequest = { recover = null }, title = { Text(L.capture.moveTo(chat.title)) },
+            text = { Text(L.capture.moveHint) },
             confirmButton = { TextButton({
                 recover = null
                 scope.launch {
                     try { vm.recoverOffline(key, row, chat); close() }
                     catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { AppToastHelper.showToast(e.message ?: "Cannot recover message", ChatToastType.ERROR) }
+                    catch (e: Exception) { AppToastHelper.showToast(e.message ?: L.capture.recoverFailed, ChatToastType.ERROR) }
                 }
-            }) { Text("Move to queue") } },
-            dismissButton = { TextButton({ recover = null }) { Text("Cancel") } })
+            }) { Text(L.capture.move) } },
+            dismissButton = { TextButton({ recover = null }) { Text(L.common.cancel) } })
     }
     remove?.let { (key, id) ->
-        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Remove this queued message?") },
-            confirmButton = { TextButton({ vm.messageQueue.remove(key, id); remove = null }) { Text("Remove") } },
-            dismissButton = { TextButton({ remove = null }) { Text("Cancel") } })
+        AlertDialog(onDismissRequest = { remove = null }, title = { Text(L.capture.removeQueued) },
+            confirmButton = { TextButton({ vm.messageQueue.remove(key, id); remove = null }) { Text(L.common.remove) } },
+            dismissButton = { TextButton({ remove = null }) { Text(L.common.cancel) } })
     }
 }

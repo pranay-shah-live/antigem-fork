@@ -529,8 +529,8 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
                     }
                 }
                 ensurePage()
-                confirm("Draft from ${origin.name}", listOf(prompt, files.joinToString("\n") { it.name })
-                    .filter { it.isNotBlank() }.joinToString("\n\n"), "Choose chat")
+                confirm(L.capture.draftFrom(origin.name), listOf(prompt, files.joinToString("\n") { it.name })
+                    .filter { it.isNotBlank() }.joinToString("\n\n"), L.capture.chooseChat)
                 val incoming = ai.antigem.data.files.IncomingShare
                 val items = if (prompt.isBlank()) files else files + incoming.textItem(prompt, null)
                 if (!incoming.offerIfFree(items)) throw MiniAppError("InvalidStateError", "Another share is pending")
@@ -543,14 +543,14 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             if (vm == null || target == null)
                 throw MiniAppError("NotSupportedError", "Open an eligible conversation or use chat.draft")
             val title = vm.currentConversation.value?.title.orEmpty()
-            confirm("Ask ${target.agent.name} once?", "${origin.name} · $title\n${target.model}\n\nThis uses the current chat context and may cost tokens. Review the answer before returning it to this Mini App.\n\n$prompt", "Ask once")
-            if (vm.sideTarget() != target || !target.sameHost()) throw MiniAppError("AbortError", "Chat changed")
+            confirm(L.capture.askAgent(target.agent.name), L.capture.confirmRequest(origin.name, title, target.model, prompt), L.capture.askOnce)
+            if (vm.sideTarget() != target || !target.sameHost()) throw MiniAppError("AbortError", L.capture.chatChanged)
             if (!reserveQuestion(origin.id)) throw MiniAppError("QuotaExceededError", "Five requests per ten minutes per Mini App")
             val answer = try {
                 kotlinx.coroutines.withTimeoutOrNull(120000L) {
                     kotlinx.coroutines.coroutineScope {
-                        val waiting = async { host.showDialog(NativeDialog.Alert("Asking ${target.agent.name}",
-                            "Waiting for a reply for ${origin.name}…", "Stop request")) }
+                        val waiting = async { host.showDialog(NativeDialog.Alert(L.capture.waitingAgent(target.agent.name),
+                            L.capture.waitingReply(origin.name), L.capture.stopRequest)) }
                         val request = async {
                             if (target.agent == ai.antigem.domain.model.AgentKind.CODEX) {
                                 val side = ai.antigem.data.agent.side.CodexSideChat(this, vm.codexBackend, readOnly = true)
@@ -584,8 +584,8 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             catch (_: Exception) { throw MiniAppError("OperationError", "Agent request failed") }
             ensurePage()
             if (vm.sideTarget() != target || answer.length > 32000) throw MiniAppError("AbortError", "Chat changed or reply too long")
-            confirm("Share this reply with ${origin.name}?", "The app can store or transmit everything below.\n\n$answer", "Share reply")
-            if (vm.sideTarget() != target) throw MiniAppError("AbortError", "Chat changed")
+            confirm(L.capture.confirmReply(origin.name), L.capture.releaseWarning(answer), L.capture.release)
+            if (vm.sideTarget() != target) throw MiniAppError("AbortError", L.capture.chatChanged)
             return answer
         } finally { chatBusy = false; chatJob = null; away = null }
     }

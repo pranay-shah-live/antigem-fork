@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.i18n.L
 import ai.antigem.data.audio.AudioPlayback
 import ai.antigem.data.files.FileOpener
 import ai.antigem.data.files.IncomingShare
@@ -40,7 +41,7 @@ fun ChatAudioPlayer(attachment: ChatAttachment, modifier: Modifier = Modifier) {
     }, modifier = modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(if (active == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (active == true) "Pause" else "Play")
+            Icon(if (active == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (active == true) L.common.pause else L.common.play)
             Text(attachment.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (attachment.durationSeconds > 0) Text(formatAudioDuration(attachment.durationSeconds))
         }
@@ -70,10 +71,10 @@ fun AudioOverlay() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (audio.loading) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp))
                     else IconButton({ AudioPlayback.command("toggle") }) {
-                        Icon(if (audio.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (audio.playing) "Pause" else "Play")
+                        Icon(if (audio.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (audio.playing) L.common.pause else L.common.play)
                     }
                     Text(audio.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    IconButton({ AudioPlayback.command("close") }) { Icon(Icons.Rounded.Close, "Close player") }
+                    IconButton({ AudioPlayback.command("close") }) { Icon(Icons.Rounded.Close, L.capture.closePlayer) }
                 }
                 if (expanded && !audio.loading) {
                     val time = seeking ?: audio.position.toFloat()
@@ -94,17 +95,17 @@ fun AudioOverlay() {
                                     val item = withContext(Dispatchers.IO) { IncomingShare.describe(context, uri, "audio/*") }
                                     val files = if (prompt.isEmpty()) listOf(item) else listOf(item, IncomingShare.textItem(prompt, null))
                                     if (!IncomingShare.offerIfFree(files)) {
-                                        AppToastHelper.showToast("Finish the pending share first", ChatToastType.INFO)
+                                        AppToastHelper.showToast(L.capture.pendingShare, ChatToastType.INFO)
                                         return@launch
                                     }
                                     context.startActivity(android.content.Intent(context, ai.antigem.MainActivity::class.java))
                                 }
                             }
-                            TextButton({ share("") }) { Text("Ask AI") }
-                            TextButton({ share("Transcribe this audio. Mark unclear passages and include timestamps.") }) { Text("Transcribe") }
+                            TextButton({ share("") }) { Text(L.capture.askAi) }
+                            TextButton({ share("Transcribe this audio. Mark unclear passages and include timestamps.") }) { Text(L.components.chatInputBar.transcribe) }
                             TextButton({ FileOpener.view(context, uri, audio.name, true)?.let {
                                 AppToastHelper.showToast(it, ChatToastType.ERROR)
-                            } }) { Text("Open externally") }
+                            } }) { Text(L.capture.openExternal) }
                         }
                     }
                 }

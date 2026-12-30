@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.i18n.L
 import ai.antigem.data.agent.agy.AgyAccessTarget
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.files.IncomingItem
@@ -77,7 +78,7 @@ internal fun PresetHost(vm: ChatViewModel, onOpen: () -> Unit) {
         var editing by remember { mutableStateOf<ChatPreset?>(null) }
         var remove by remember { mutableStateOf<ChatPreset?>(null) }
         var chosen by remember { mutableStateOf(presets.firstOrNull { it.id == request.id }) }
-        var error by remember { mutableStateOf(if (request.id != null && chosen == null) "Preset no longer available" else "") }
+        var error by remember { mutableStateOf(if (request.id != null && chosen == null) L.capture.presetGone else "") }
         var busy by remember { mutableStateOf(false) }
 
         fun close() {
@@ -96,7 +97,7 @@ internal fun PresetHost(vm: ChatViewModel, onOpen: () -> Unit) {
             scope.launch {
                 try { block() }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { error = e.message ?: "Preset unavailable" }
+                catch (e: Exception) { error = e.message ?: L.capture.presetUnavailable }
                 finally { busy = false }
             }
         }
@@ -108,77 +109,77 @@ internal fun PresetHost(vm: ChatViewModel, onOpen: () -> Unit) {
                 LazyColumn(Modifier.fillMaxWidth().imePadding(), contentPadding = PaddingValues(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
-                        Text(if (edit != null) "Edit preset" else preset?.name ?: "Chat presets", style = MaterialTheme.typography.titleLarge)
+                        Text(if (edit != null) L.capture.editPreset else preset?.name ?: L.capture.presetList, style = MaterialTheme.typography.titleLarge)
                         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                         if (busy) LinearProgressIndicator()
                     }
                     if (edit != null) {
                         item {
                             Text("${HomeIcons.agentLabel(edit.agent)} · ${edit.hostName}")
-                            Text(edit.project ?: "Current project", style = MaterialTheme.typography.bodySmall)
-                            OutlinedTextField(edit.name, { editing = edit.copy(name = it.take(48)) }, label = { Text("Name") }, singleLine = true)
-                            OutlinedTextField(edit.instructions, { editing = edit.copy(instructions = it.take(12000)) }, label = { Text("Instructions") }, minLines = 3, maxLines = 8)
-                            OutlinedTextField(edit.tools, { editing = edit.copy(tools = it.take(1000)) }, label = { Text("Preferred tools") }, maxLines = 3)
-                            Text("Tool preferences are included in the message. Existing access rules still apply.", style = MaterialTheme.typography.bodySmall)
-                            if (edit.model.isNotEmpty()) FilterChip(true, { editing = edit.copy(model = "") }, { Text("Model · ${edit.model} ×") })
-                            if (edit.project != null) FilterChip(true, { editing = edit.copy(project = null) }, { Text("Use saved project ×") })
+                            Text(edit.project ?: L.capture.currentProject, style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(edit.name, { editing = edit.copy(name = it.take(48)) }, label = { Text(L.capture.name) }, singleLine = true)
+                            OutlinedTextField(edit.instructions, { editing = edit.copy(instructions = it.take(12000)) }, label = { Text(L.capture.instructions) }, minLines = 3, maxLines = 8)
+                            OutlinedTextField(edit.tools, { editing = edit.copy(tools = it.take(1000)) }, label = { Text(L.capture.tools) }, maxLines = 3)
+                            Text(L.capture.toolHint, style = MaterialTheme.typography.bodySmall)
+                            if (edit.model.isNotEmpty()) FilterChip(true, { editing = edit.copy(model = "") }, { Text(L.capture.modelChoice(edit.model)) })
+                            if (edit.project != null) FilterChip(true, { editing = edit.copy(project = null) }, { Text(L.capture.savedProject) })
                             if (edit.permissionMode.isNotEmpty()) FilterChip(true, { editing = edit.copy(permissionMode = "") },
-                                { Text("Require matching permissions · ${edit.permissionMode} ×") })
+                                { Text(L.capture.modeChoice(edit.permissionMode)) })
                             Button({
                                 ChatPresets.write(context, edit)
                                 presets = ChatPresets.list(context)
                                 editing = null
-                            }, enabled = edit.valid()) { Text("Save preset") }
+                            }, enabled = edit.valid()) { Text(L.capture.savePreset) }
                         }
                     } else if (preset != null) {
                         item {
-                            Text("${HomeIcons.agentLabel(preset.agent)} · ${preset.model.ifBlank { "Current model" }}")
-                            Text("${preset.hostName} · ${preset.project ?: "Current project"}")
-                            if (preset.permissionMode.isNotBlank()) Text("Required mode · ${preset.permissionMode}", style = MaterialTheme.typography.bodySmall)
+                            Text("${HomeIcons.agentLabel(preset.agent)} · ${preset.model.ifBlank { L.capture.currentModel }}")
+                            Text("${preset.hostName} · ${preset.project ?: L.capture.currentProject}")
+                            if (preset.permissionMode.isNotBlank()) Text(L.capture.requiredMode(preset.permissionMode), style = MaterialTheme.typography.bodySmall)
                             Text(preset.compose(request.text))
                             request.items.filter { it.uri != null }.map { it.name }.forEach { Text(it) }
-                            Text("Opens a new draft and selects the project and model. Files are copied to this host.", style = MaterialTheme.typography.bodySmall)
+                            Text(L.capture.presetHint, style = MaterialTheme.typography.bodySmall)
                             Button({
                                 perform {
                                     val target = AgyAccessTarget.capture(vm.authPreferences)
-                                    check(request.origin == null || ai.antigem.data.files.IncomingShare.pending.value === request.origin) { "Shared files changed. Choose them again." }
-                                    check(target.ownerKey("") == preset.owner) { "Reconnect to ${preset.hostName} first" }
-                                    check(preset.agent in vm.enabledAgents.value) { "Enable this agent first" }
-                                    check(vm.currentConversation.value != null && vm.sharedDraft.value == null) { "Wait for chat startup or a pending share" }
-                                    check(preset.model.isBlank() || vm.modelsFor(preset.agent).any { it.id == preset.model }) { "Model unavailable. Open this agent and check its models." }
-                                    check(preset.permissionMode.isBlank() || vm.modeFor(preset.agent) == preset.permissionMode) { "Permission mode changed. Review it in the agent controls." }
+                                    check(request.origin == null || ai.antigem.data.files.IncomingShare.pending.value === request.origin) { L.capture.sharedFilesChanged }
+                                    check(target.ownerKey("") == preset.owner) { L.capture.reconnect(preset.hostName) }
+                                    check(preset.agent in vm.enabledAgents.value) { L.capture.enableAgent }
+                                    check(vm.currentConversation.value != null && vm.sharedDraft.value == null) { L.capture.waitForChat }
+                                    check(preset.model.isBlank() || vm.modelsFor(preset.agent).any { it.id == preset.model }) { L.capture.modelUnavailable }
+                                    check(preset.permissionMode.isBlank() || vm.modeFor(preset.agent) == preset.permissionMode) { L.capture.modeChanged }
                                     val project = preset.project?.let { path ->
                                         IdeDaemonManager.projects.value.firstOrNull { HostFileUri.sameFolder(it.path, path) }
-                                            ?: throw IllegalStateException("Project unavailable. Open it first.")
+                                            ?: throw IllegalStateException(L.capture.projectUnavailable)
                                     }
                                     if (project != null) IdeDaemonManager.setActiveProject(project)
                                     vm.startNewChat(preset.agent)
                                     val new = checkNotNull(vm.currentConversation.value)
-                                    check(new.agent == preset.agent && !new.isCloud) { "Select a local or connected project first" }
+                                    check(new.agent == preset.agent && !new.isCloud) { L.capture.selectProject }
                                     if (preset.model.isNotBlank()) vm.selectModel(preset.model)
-                                    check(preset.permissionMode.isBlank() || vm.modeFor(preset.agent) == preset.permissionMode) { "New chat uses different permissions. Check the agent controls." }
-                                    if (project != null) check(HostFileUri.sameFolder(new.workspaceUri, project.path)) { "Project changed" }
+                                    check(preset.permissionMode.isBlank() || vm.modeFor(preset.agent) == preset.permissionMode) { L.capture.newChatPermissions }
+                                    if (project != null) check(HostFileUri.sameFolder(new.workspaceUri, project.path)) { L.capture.projectChanged }
                                     onOpen()
                                     vm.stageShare(preset.agent, new.id, request.items, preset.compose(request.text))
                                     request.origin?.let { ai.antigem.data.files.IncomingShare.clearIf(it) }
                                     ChatPresets.request.value = null
                                 }
-                            }, enabled = !busy) { Text("Open draft") }
+                            }, enabled = !busy) { Text(L.capture.openDraft) }
                         }
                     } else {
                         item {
-                            Text("Save the current chat’s agent, model and project with reusable instructions.", style = MaterialTheme.typography.bodyMedium)
+                            Text(L.capture.presetCreateHint, style = MaterialTheme.typography.bodyMedium)
                             Button({
                                 val source = chat ?: return@Button
                                 val selected = model
                                 perform {
                                     val target = AgyAccessTarget.capture(vm.authPreferences)
-                                    check(source.id == vm.currentConversation.value?.id) { "Chat changed" }
+                                    check(source.id == vm.currentConversation.value?.id) { L.capture.chatChanged }
                                     editing = ChatPreset(UUID.randomUUID().toString(), "", source.agent, selected,
                                         target.ownerKey(""), target.label, source.workspaceUri.takeIf { it.isNotBlank() && source.agent != AgentKind.LOCAL }
                                             ?.let { HostFileUri.toPath(it) }, "", permissionMode = vm.modeFor(source.agent))
                                 }
-                            }, enabled = !busy && chat?.isCloud == false && presets.size < 64) { Text("Create from current chat") }
+                            }, enabled = !busy && chat?.isCloud == false && presets.size < 64) { Text(L.capture.fromChat) }
                         }
                         items(presets, key = { it.id }) { p ->
                             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -186,23 +187,23 @@ internal fun PresetHost(vm: ChatViewModel, onOpen: () -> Unit) {
                                     Text(p.name, style = MaterialTheme.typography.titleMedium)
                                     Text("${HomeIcons.agentLabel(p.agent)} · ${p.hostName}", style = MaterialTheme.typography.bodySmall)
                                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                        TextButton({ chosen = p; error = "" }) { Text("Use") }
-                                        TextButton({ editing = p }) { Text("Edit") }
-                                        TextButton({ ChatPresets.pin(context, p) }) { Text("Pin") }
-                                        TextButton({ remove = p }) { Text("Delete") }
+                                        TextButton({ chosen = p; error = "" }) { Text(L.capture.usePresetAction) }
+                                        TextButton({ editing = p }) { Text(L.common.edit) }
+                                        TextButton({ ChatPresets.pin(context, p) }) { Text(L.capture.pin) }
+                                        TextButton({ remove = p }) { Text(L.common.delete) }
                                     }
                                 }
                             }
                         }
                     }
-                    item { TextButton(::close) { Text("Back") } }
+                    item { TextButton(::close) { Text(L.common.back) } }
                 }
             }
         }
         remove?.let { p ->
-            AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete ${p.name}?") },
-                confirmButton = { TextButton({ ChatPresets.write(context, p, true); presets = ChatPresets.list(context); remove = null }) { Text("Delete") } },
-                dismissButton = { TextButton({ remove = null }) { Text("Cancel") } })
+            AlertDialog(onDismissRequest = { remove = null }, title = { Text(L.capture.deletePreset(p.name)) },
+                confirmButton = { TextButton({ ChatPresets.write(context, p, true); presets = ChatPresets.list(context); remove = null }) { Text(L.common.delete) } },
+                dismissButton = { TextButton({ remove = null }) { Text(L.common.cancel) } })
         }
     }
 }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.reader
 
+import ai.antigem.i18n.L
 import ai.antigem.MainActivity
 import ai.antigem.SafeComponentActivity
 import ai.antigem.data.files.*
@@ -140,15 +141,15 @@ class PdfActivity : SafeComponentActivity() {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { finish() }) { Icon(Icons.Outlined.Close, "Close PDF") }
+                    IconButton(onClick = { finish() }) { Icon(Icons.Outlined.Close, L.capture.closePdf) }
                     Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = {
                         FileOpener.view(this@PdfActivity, uri, name, true)?.let { Toast.makeText(this@PdfActivity, it, Toast.LENGTH_LONG).show() }
-                    }) { Icon(Icons.Outlined.Launch, "Open externally") }
+                    }) { Icon(Icons.Outlined.Launch, L.capture.openExternal) }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
-                        failed -> Text("Cannot preview this PDF. Try another reader for protected files or documents over 256 MB.", Modifier.padding(24.dp))
+                        failed -> Text(L.capture.pdfFailed, Modifier.padding(24.dp))
                         bitmap == null -> CircularProgressIndicator()
                         else -> key(page) {
                             PageCanvas(bitmap, highlights, { delta -> go((page + delta).coerceIn(0, checkNotNull(shown).count - 1)) }) { crop ->
@@ -158,13 +159,13 @@ class PdfActivity : SafeComponentActivity() {
                                         val number = page + 1
                                         val item = withContext(Dispatchers.IO) { export(bitmap, crop, number) }
                                         if (!IncomingShare.offerIfFree(listOf(item))) {
-                                            note = "Finish the pending share first"
+                                            note = L.capture.pendingShare
                                             return@launch
                                         }
                                         startActivity(Intent(this@PdfActivity, MainActivity::class.java))
                                         finish()
                                     } catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { note = "Could not save page" }
+                                    catch (_: Exception) { note = L.capture.savePageFailed }
                                     finally { saving = false }
                                 }
                             }
@@ -175,17 +176,17 @@ class PdfActivity : SafeComponentActivity() {
                     if (note.isNotBlank()) Text(note, Modifier.padding(horizontal = 16.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ go(page - 1) }, enabled = page > 0) { Text("Previous") }
+                        TextButton({ go(page - 1) }, enabled = page > 0) { Text(L.capture.previous) }
                         OutlinedTextField(jump, { jump = it.filter(Char::isDigit).take(7) }, Modifier.width(108.dp),
                             placeholder = { Text("${page+1} / ${shown.count}") }, singleLine = true)
                         if (jump.isNotEmpty()) TextButton({
                             go(((jump.toIntOrNull() ?: 1) - 1).coerceIn(0, shown.count - 1))
                             jump = ""
-                        }) { Text("Go") }
-                        TextButton({ go(page + 1) }, enabled = page + 1 < shown.count) { Text("Next") }
+                        }) { Text(L.capture.jump) }
+                        TextButton({ go(page + 1) }, enabled = page + 1 < shown.count) { Text(L.capture.nextPage) }
                         if (Build.VERSION.SDK_INT >= 35) {
                             OutlinedTextField(query, { searching?.cancel(); query = it.take(128); note = ""; highlights = emptyList(); matched = false },
-                                Modifier.width(170.dp), placeholder = { Text("Find text") }, singleLine = true)
+                                Modifier.width(170.dp), placeholder = { Text(L.capture.find) }, singleLine = true)
                             TextButton({
                                 val old = searching
                                 if (old != null) { old.cancel(); note = "" }
@@ -194,22 +195,22 @@ class PdfActivity : SafeComponentActivity() {
                                         val start = if (matched) 1 else 0
                                         for (i in 0 until shown.count step 8) {
                                             val target = (page + start + i) % shown.count
-                                            note = "Searching page ${target+1}"
+                                            note = L.capture.searchProgress(target+1)
                                             val result = service.page(source, target, query.trim(), minOf(8, shown.count - i))
                                             if (result.matches > 0) {
                                                 page = result.index
                                                 matched = true
                                                 highlights = result.highlights
-                                                note = "Matches on page · ${result.matches}"
+                                                note = L.capture.matchCount(result.matches)
                                                 return@launch
                                             }
                                         }
-                                        note = "No matches"
+                                        note = L.capture.noMatches
                                     } catch (e: CancellationException) { throw e }
-                                    catch (_: Exception) { note = "Search unavailable" }
+                                    catch (_: Exception) { note = L.capture.searchUnavailable }
                                     finally { searching = null }
                                 }
-                            }, enabled = query.isNotBlank()) { Text(if (searching == null) "Find next" else "Cancel") }
+                            }, enabled = query.isNotBlank()) { Text(if (searching == null) L.capture.findNext else L.common.cancel) }
                         }
                     }
                 }
@@ -267,7 +268,7 @@ private fun PageCanvas(bitmap: Bitmap, highlights: List<Rect>, move: (Int) -> Un
                     if (paging && kotlin.math.abs(distance) > 60.dp.toPx()) move(if (distance < 0) 1 else -1)
                 }
             }) {
-            Image(bitmap.asImageBitmap(), "PDF page", Modifier.fillMaxSize().graphicsLayer {
+            Image(bitmap.asImageBitmap(), L.capture.page, Modifier.fillMaxSize().graphicsLayer {
                 scaleX = zoom
                 scaleY = zoom
                 translationX = pan.x
@@ -285,13 +286,13 @@ private fun PageCanvas(bitmap: Bitmap, highlights: List<Rect>, move: (Int) -> Un
             })
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            if (zoom > 1f) TextButton({ zoom = 1f; pan = Offset.Zero }) { Text("Fit page") }
+            if (zoom > 1f) TextButton({ zoom = 1f; pan = Offset.Zero }) { Text(L.capture.fitPage) }
             FilledTonalButton({
                 val x = (w - size.width) / 2 - pan.x
                 val y = (h - size.height) / 2 - pan.y
                 ask(Rect(maxOf(x, 0f) / factor, maxOf(y, 0f) / factor,
                     minOf(w, x + size.width) / factor, minOf(h, y + size.height) / factor))
-            }, enabled = factor > 0) { Text(if (zoom > 1f) "Ask about visible area" else "Ask about page") }
+            }, enabled = factor > 0) { Text(if (zoom > 1f) L.capture.askArea else L.capture.askPage) }
         }
     }
 }

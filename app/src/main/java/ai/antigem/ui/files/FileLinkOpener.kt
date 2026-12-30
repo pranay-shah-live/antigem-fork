@@ -124,7 +124,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                         if (FileKinds.of(f.name) == FileKind.AUDIO) ai.antigem.data.audio.AudioPlayback.open(context, it, f.name)
                         else ai.antigem.ui.reader.PdfActivity.open(context, it, f.name)
                     }
-                        .onFailure { toast(it.message ?: "Cannot preview file") }
+                        .onFailure { toast(it.message ?: L.capture.previewFailed) }
                 }
                 FileKind.VIDEO -> FullscreenVideo.play(context, f.path, f.name)
                 FileKind.IMAGE -> image = f

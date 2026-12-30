@@ -230,7 +230,7 @@ fun IncomingShareDialog(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    ShareOption(Icons.Outlined.Chat, "Add to chat", "Choose a conversation and review before sending", recommended = true) {
+                    ShareOption(Icons.Outlined.Chat, L.capture.addToChat, L.capture.shareHint, recommended = true) {
                         step = ShareStep.Chat
                     }
                     if (single != null) {
@@ -247,12 +247,12 @@ fun IncomingShareDialog(
                                 }
                             }
                             (k == FileKind.AUDIO || single.mime.startsWith("audio/")) && single.uri != null ->
-                                ShareOption(Icons.Outlined.MusicNote, L.files.explorerDialogs.playInAntigem, "Listen in the background") {
+                                ShareOption(Icons.Outlined.MusicNote, L.files.explorerDialogs.playInAntigem, L.capture.background) {
                                     ai.antigem.data.audio.AudioPlayback.open(context, single.uri, single.name)
                                     onDismiss()
                                 }
                             (k == FileKind.PDF || single.mime == "application/pdf") && single.uri != null ->
-                                ShareOption(Icons.Outlined.PictureAsPdf, L.files.explorerDialogs.viewInAntigem, "Read, zoom and ask about a page") {
+                                ShareOption(Icons.Outlined.PictureAsPdf, L.files.explorerDialogs.viewInAntigem, L.capture.previewPdf) {
                                     ai.antigem.ui.reader.PdfActivity.open(context, single.uri, single.name)
                                     onDismiss()
                                 }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.i18n.L
 import ai.antigem.R
 import ai.antigem.data.agent.agy.AgyAccessTarget
 import ai.antigem.data.agent.queue.*
@@ -34,7 +35,7 @@ internal fun ChatViewModel.currentModelFor(agent: AgentKind): String = when (age
  * still account for the encoded size across all pending messages. */
 internal suspend fun offlineFiles(context: Context, files: List<ChatAttachment>) = withContext(Dispatchers.IO) {
     var remaining = 8 * 1024 * 1024 - files.sumOf { it.base64.orEmpty().length }
-    require(remaining >= 0) { "Attachments exceed the offline queue limit" }
+    require(remaining >= 0) { L.capture.tooLarge }
     files.map { file ->
         if (!file.reference || file.path.isNotBlank()) return@map file
         val uri = Uri.parse(checkNotNull(file.localUri))
@@ -45,11 +46,11 @@ internal suspend fun offlineFiles(context: Context, files: List<ChatAttachment>)
                 ensureActive()
                 val n = input.read(buffer)
                 if (n < 0) break
-                require((raw.size() + n + 2) / 3 * 4 <= remaining) { "Files exceed the offline queue limit. Retry the upload when connected." }
+                require((raw.size() + n + 2) / 3 * 4 <= remaining) { L.capture.retryOnline }
                 raw.write(buffer, 0, n)
             }
         }
-        require(raw.size() > 0) { "Cannot queue an empty file" }
+        require(raw.size() > 0) { L.capture.emptyFile }
         val data = Base64.encodeToString(raw.toByteArray(), Base64.NO_WRAP)
         remaining -= data.length
         file.copy(base64 = data, size = raw.size().toLong(), localUri = null)
@@ -64,16 +65,16 @@ internal suspend fun ChatViewModel.prepareOffline(item: PendingMessage): Pending
         fun validate() {
             check(host.ownerKey("") == destination.owner && currentConversation.value?.id == chat.id &&
                 currentConversation.value?.agent == chat.agent && currentConversation.value?.workspaceUri == destination.project &&
-                currentConversation.value?.cloudProjectId == destination.cloud) { "Reconnect to the original host and project" }
+                currentConversation.value?.cloudProjectId == destination.cloud) { L.capture.originalHost }
             check(currentModelFor(chat.agent) == destination.model && modeFor(chat.agent) == destination.permission) {
-                "Restore the original model and permissions before sending"
+                L.capture.originalModel
             }
         }
         validate()
         val files = item.attachments.mapIndexed { index, a ->
             if (!a.reference || a.path.isNotBlank()) {
                 if (a.isAudio && a.base64 == null && a.path.startsWith("/data/"))
-                    check(java.io.File(a.path).isFile) { "The queued voice note is missing" }
+                    check(java.io.File(a.path).isFile) { L.capture.missingNote }
                 return@mapIndexed a
             }
             val data = checkNotNull(a.base64)
@@ -87,7 +88,7 @@ internal suspend fun ChatViewModel.prepareOffline(item: PendingMessage): Pending
                 length = a.size, targetPath = "${AttachedFiles.UPLOADS_DIR}/$folder/$name",
                 conflict = "overwrite", expectedBridge = host.bridge
             )
-            check(upload.ok && !upload.path.isNullOrBlank()) { "Attachment upload failed. Retry when connected." }
+            check(upload.ok && !upload.path.isNullOrBlank()) { L.capture.uploadFailed }
             a.copy(path = checkNotNull(upload.path), base64 = null)
         }
         host.requireCurrent(authPreferences)
@@ -95,7 +96,7 @@ internal suspend fun ChatViewModel.prepareOffline(item: PendingMessage): Pending
         return item.copy(attachments = files)
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) {
-        AppToastHelper.showToast(e.message ?: "Check the queued destination", ChatToastType.ERROR)
+        AppToastHelper.showToast(e.message ?: L.capture.checkDestination, ChatToastType.ERROR)
         throw OfflineUnavailable()
     }
 }
@@ -113,14 +114,14 @@ internal suspend fun ChatViewModel.watchOffline(context: Context) {
             currentModelFor(v.queue.key.agent) != dest.model || modeFor(v.queue.key.agent) != dest.permission) return@collectLatest
         if (notified.size >= 200) notified.clear()
         notified.add(row.id)
-        AppToastHelper.showToast("Queued message ready for review", ChatToastType.INFO)
+        AppToastHelper.showToast(L.capture.readyToast, ChatToastType.INFO)
         runCatching {
             if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
-                NotificationChannel("outbox", "Queued messages", NotificationManager.IMPORTANCE_DEFAULT))
+                NotificationChannel("outbox", L.capture.queued, NotificationManager.IMPORTANCE_DEFAULT))
             val link = HomeLinks.intent(context, HomeLinks.Target.Chat(v.queue.key.agent, v.queue.key.chat))
             val open = PendingIntent.getActivity(context, 4931, link, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             manager.notify(4931, NotificationCompat.Builder(context, "outbox").setSmallIcon(R.drawable.ic_notif_jarvis)
-                .setContentTitle("Queued message ready").setContentText("Open the conversation to review and send.")
+                .setContentTitle(L.capture.ready).setContentText(L.capture.review)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(open).build())
         }
     }

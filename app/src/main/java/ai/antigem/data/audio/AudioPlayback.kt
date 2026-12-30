@@ -1,5 +1,6 @@
 package ai.antigem.data.audio
 
+import ai.antigem.i18n.L
 import ai.antigem.MainActivity
 import ai.antigem.R
 import ai.antigem.data.preferences.AuthPreferences
@@ -40,7 +41,7 @@ object AudioPlayback {
             ContextCompat.startForegroundService(context, Intent(context, AudioService::class.java).setAction("open"))
         } catch (_: Exception) {
             pending.compareAndSet(attachment, null)
-            android.widget.Toast.makeText(context, "Cannot start playback", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, L.capture.audioFailed, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     fun command(action: String, value: Int = 0) = service?.command(action, value)
@@ -73,7 +74,7 @@ class AudioService : Service() {
         worker = Handler(thread.looper)
         AudioPlayback.service = this
         if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(
-            NotificationChannel("audio-player", "Audio playback", NotificationManager.IMPORTANCE_LOW))
+            NotificationChannel("audio-player", L.capture.playback, NotificationManager.IMPORTANCE_LOW))
         ContextCompat.registerReceiver(this, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
         session = MediaSession(this, "AntiGem audio").apply {
             setCallback(object : MediaSession.Callback() {
@@ -91,13 +92,13 @@ class AudioService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, "audio-player")
             .setSmallIcon(R.drawable.ic_notif_jarvis).setContentTitle(s.name)
-            .setContentText(if (s.loading) "Loading audio…" else if (s.playing) "Playing · ${s.speed}×" else "Paused")
+            .setContentText(if (s.loading) L.capture.loadingAudio else if (s.playing) L.capture.playing(s.speed) else L.capture.paused)
             .setContentIntent(PendingIntent.getActivity(this, 90, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setOnlyAlertOnce(true).setOngoing(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .addAction(android.R.drawable.ic_media_rew, "−10 s", button("back"))
             .addAction(if (s.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                if (s.playing) "Pause" else "Play", button("toggle"))
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", button("close")).build()
+                if (s.playing) L.common.pause else L.common.play, button("toggle"))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, L.common.close, button("close")).build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -263,7 +264,7 @@ class AudioService : Service() {
                 notifications.notify(4913, notification(next))
             } catch (_: Exception) {
                 if (action == "speed") Handler(Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(this, "Speed unavailable for this recording", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, L.capture.speedUnavailable, android.widget.Toast.LENGTH_SHORT).show()
                 } else fail(id)
             }
         }
@@ -286,7 +287,7 @@ class AudioService : Service() {
         release()
         Handler(Looper.getMainLooper()).post {
             if (!closed && id == generation) {
-                android.widget.Toast.makeText(this, "Audio unavailable. Try opening externally.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this, L.capture.audioUnavailable, android.widget.Toast.LENGTH_LONG).show()
                 stopSelf()
             }
         }

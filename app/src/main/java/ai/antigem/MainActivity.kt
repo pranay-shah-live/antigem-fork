@@ -1146,7 +1146,7 @@ class MainActivity : ComponentActivity() {
                                                     chatViewModel.stageShare(agent, id, selected, prompt)
                                                     ai.antigem.data.files.IncomingShare.clearIf(items)
                                                 }
-                                            } else ai.antigem.ui.components.AppToastHelper.showToast("Chat unavailable or another share is pending", ai.antigem.ui.components.ChatToastType.INFO)
+                                            } else ai.antigem.ui.components.AppToastHelper.showToast(L.capture.chatUnavailable, ai.antigem.ui.components.ChatToastType.INFO)
                                         },
                                         onOpenInEditor = { item -> openIncomingInEditor(item) },
                                         onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
