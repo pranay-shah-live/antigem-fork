@@ -1177,6 +1177,11 @@ class MainActivity : ComponentActivity() {
                                 ai.antigem.ui.components.FloatingVideoPlayerOverlay()
                                 ai.antigem.ui.components.AudioOverlay()
                                 ai.antigem.ui.components.VoiceNoteLibrary()
+                                ai.antigem.ui.chat.PresetHost(chatViewModel) {
+                                    nav.open(AppViewMode.CHAT)
+                                    nav.drawer.closeForChat()
+                                    ai.antigem.ui.teams.TeamsNav.closeMainChat()
+                                }
 
                                 // Jarvis: voice orb (only when Jarvis is turned on in Settings)
                                 ai.antigem.ui.jarvis.JarvisOverlay()

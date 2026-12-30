@@ -368,3 +368,9 @@ Use **Screenshot & ask** on an unlocked phone with Android 11 or later and the A
 ## Add a Mini App or voice shortcut to a widget
 
 Add the **Quick actions** widget from the launcher. Choose individual Mini Apps, **Voice notes** or **Quick actions** in its setup. Move frequent buttons to the front. Resize the widget to fit more buttons. Reconfigure after renaming or removing a Mini App. Buttons open the selected destination and never grant permissions.
+
+## Start a chat from a preset
+
+In a non-cloud chat, select the intended model, project and agent permissions. Tap **+ → Chat presets → Create from current chat**. Name it, add instructions and optional tool preferences, and save. Remove a model, project or permission requirement with its × to follow the current choice. Tool preferences are visible instructions. They do not grant or revoke tool access.
+
+Choose **Use → Open draft** or **Add to chat → Use a chat preset** when sharing. This selects the saved project and model for a new chat. Check the draft and send it yourself. If the host or required permissions differ, reconnect or review the controls first. Presets stay on this device. Choose **Pin** for a launcher shortcut or add a preset to the Quick actions widget.

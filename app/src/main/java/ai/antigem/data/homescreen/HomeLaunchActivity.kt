@@ -55,6 +55,10 @@ class HomeLaunchActivity : SafeActivity() {
                 startActivity(Intent(this, TerminalActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             is HomeLinks.Target.Quick -> when {
                 !trusted -> openApp(intent)
+                target.action == "preset" -> {
+                    ai.antigem.ui.chat.ChatPresets.request.value = ai.antigem.ui.chat.PresetRequest(target.id)
+                    startActivity(Intent(this, MainActivity::class.java))
+                }
                 target.action == "mini" -> startActivity(ai.antigem.ui.miniapps.MiniAppLaunchActivity.intent(this, target.id))
                 target.action in setOf("voice", "menu") -> startActivity(ai.antigem.ui.homescreen.QuickCapture.intent(this, target.action))
                 else -> openApp(intent)

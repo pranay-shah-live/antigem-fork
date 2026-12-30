@@ -28,7 +28,7 @@ internal fun ShareToChat(
     var search by remember { mutableStateOf("") }
     var text by remember(files) { mutableStateOf(files.mapNotNull { it.text }.joinToString("\n")) }
     val matches = remember(chats, search, current) {
-        chats.asSequence().filter { it.title.contains(search, true) || it.workspaceUri.contains(search, true) }
+        chats.asSequence().filterNot { it.readOnly || it.archived }.filter { it.title.contains(search, true) || it.workspaceUri.contains(search, true) }
             .filterNot { it.id == current?.id && it.agent == current?.agent }.take(80).toList()
     }
     Dialog(onDismissRequest = back) {
@@ -46,7 +46,7 @@ internal fun ShareToChat(
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Message") }, maxLines = 5)
                 }
                 if (files.any { it.uri != null } || text.isNotBlank()) {
-                    current?.takeIf { it.agent in agents }?.let { c ->
+                    current?.takeIf { it.agent in agents && !it.readOnly }?.let { c ->
                         item {
                             Button({ choose(c.agent, c, text) }, Modifier.fillMaxWidth()) {
                                 Text("Current · ${c.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -54,6 +54,9 @@ internal fun ShareToChat(
                         }
                     }
                     item {
+                        TextButton({
+                            ai.antigem.ui.chat.ChatPresets.request.value = ai.antigem.ui.chat.PresetRequest(items = files, text = text)
+                        }) { Text("Use a chat preset") }
                         Text("New chat")
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             agents.forEach { agent ->

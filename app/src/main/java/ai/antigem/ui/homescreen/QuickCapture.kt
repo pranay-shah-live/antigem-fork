@@ -36,7 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val PREFS = "quick-capture"
 private val actions = linkedMapOf("menu" to "Quick actions", "screen" to "Screenshot & ask",
-    "voice" to "Voice notes", "new" to "New chat", "apps" to "Mini Apps")
+    "presets" to "Chat presets", "voice" to "Voice notes", "new" to "New chat", "apps" to "Mini Apps")
 private fun defaultAction(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     .getString("tile", "menu")?.takeIf { it in actions } ?: "menu"
 
@@ -109,6 +109,10 @@ class QuickCapture : SafeComponentActivity() {
         if (capturing || (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked) return finish()
         when (action) {
             "voice" -> { VoiceNotes.library.value = true; startActivity(Intent(this, MainActivity::class.java)) }
+            "presets" -> {
+                ai.antigem.ui.chat.ChatPresets.request.value = ai.antigem.ui.chat.PresetRequest()
+                startActivity(Intent(this, MainActivity::class.java))
+            }
             "new" -> startActivity(HomeLinks.intent(this, HomeLinks.Target.NewChat(null)))
             "apps" -> startActivity(HomeLinks.intent(this, HomeLinks.Target.MiniApps))
             "screen" -> { capture(); return }

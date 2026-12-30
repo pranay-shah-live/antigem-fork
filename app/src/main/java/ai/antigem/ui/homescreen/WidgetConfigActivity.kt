@@ -212,6 +212,8 @@ class WidgetConfigActivity : SafeComponentActivity() {
             val apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { ai.antigem.data.miniapps.MiniApps.scan(this@WidgetConfigActivity) }.getOrDefault(emptyList())
             }
+            available.addAll(ai.antigem.ui.chat.ChatPresets.list(this@WidgetConfigActivity)
+                .filter { it.agent in enabledAgents() }.map { WidgetAction(HomeAction.NEW_CHAT, "preset", it.id, it.name) })
             available.addAll(apps.filterNot { it.tampered }.map { WidgetAction(HomeAction.MINI_APPS, "mini", it.id, it.name.take(48)) })
             chosen.clear()
             chosen.addAll(actionsOf(st).mapNotNull { saved -> available.firstOrNull { it.target == saved.target } })

@@ -71,7 +71,7 @@ internal data class WidgetAction(val base: HomeAction, val kind: String = "", va
 internal fun actionsOf(prefs: Preferences?): List<WidgetAction> =
     prefs?.get(WidgetKeys.ACTIONS)?.split(',')?.mapNotNull { raw ->
         val fields = raw.split(':', limit = 3)
-        if (fields.size == 3 && fields[0] == "mini") WidgetAction(HomeAction.MINI_APPS, fields[0],
+        if (fields.size == 3 && fields[0] in setOf("mini", "preset")) WidgetAction(if (fields[0] == "mini") HomeAction.MINI_APPS else HomeAction.NEW_CHAT, fields[0],
             android.net.Uri.decode(fields[1]), android.net.Uri.decode(fields[2]))
         else HomeAction.byId(raw.trim())?.let { WidgetAction(it) }
     }?.takeIf { it.isNotEmpty() } ?: HomeAction.DEFAULT_WIDGET.map { WidgetAction(it) }
