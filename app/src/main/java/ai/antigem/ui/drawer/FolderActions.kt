@@ -6,8 +6,12 @@ import ai.antigem.i18n.L
 import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.layout.LayoutCoordinates
+import kotlinx.coroutines.flow.first
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,10 +19,17 @@ import kotlinx.coroutines.launch
 
 internal val LocalFolderActions = staticCompositionLocalOf<FolderActions?> { null }
 
+internal class FolderNotice(override val message: String) : SnackbarVisuals {
+    override val actionLabel = L.common.undo
+    override val withDismissAction = true
+    override val duration = SnackbarDuration.Short
+}
+
 internal data class FolderRequest(
     val owners: FolderOwners,
     val chats: Set<FolderChat> = emptySet(),
-    val edit: ChatFolder? = null
+    val edit: ChatFolder? = null,
+    val deleting: ChatFolder? = null
 )
 
 /** Dialog and multi-select state belong to this window. The database is shared by the installation. */
@@ -36,7 +47,8 @@ internal class FolderActions(
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
-    var showFilter by mutableStateOf(false)
+    // Only headings in this drawer can accept a drag. Bounds are read at the pointer event.
+    val headings = mutableMapOf<String, LayoutCoordinates>()
     var drop by mutableStateOf<String?>(null)
 
     private fun unavailable() {
@@ -44,10 +56,10 @@ internal class FolderActions(
         AppToastHelper.showToast(L.folders.failed, ChatToastType.ERROR)
     }
 
-    fun manage(edit: ChatFolder? = null) {
+    fun manage(edit: ChatFolder? = null, deleting: ChatFolder? = null) {
         val owners = controller.book.value.owners ?: return unavailable()
         error = null
-        request = FolderRequest(owners, edit = edit)
+        request = FolderRequest(owners, edit = edit, deleting = deleting)
     }
 
     fun pick(chat: Conversation) {
@@ -76,7 +88,14 @@ internal class FolderActions(
     private fun report(message: String, token: FolderUndo) {
         ui.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (snackbar.showSnackbar(message, L.common.undo) == SnackbarResult.ActionPerformed) {
+            val notice = FolderNotice(message)
+            // Only dismiss our own notice when an edit in either window invalidates it.
+            val expiry = launch {
+                db.revision.first { it != token.revision }
+                snackbar.currentSnackbarData?.takeIf { it.visuals === notice }?.dismiss()
+            }
+            val result = try { snackbar.showSnackbar(notice) } finally { expiry.cancel() }
+            if (result == SnackbarResult.ActionPerformed) {
                 try { db.undo(token) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { AppToastHelper.showToast(L.folders.undoFailed, ChatToastType.ERROR) }
@@ -132,7 +151,7 @@ internal class FolderActions(
             val before = vm.currentConversation.value
             createChat()
             val draft = checkNotNull(vm.currentConversation.value)
-            check(draft.id != before?.id || draft.agent != before?.agent)
+            check(draft.id != before?.id || draft.agent != before.agent)
             db.move(setOf(owner.key(draft.agent, draft.id)), id)
         }
     }

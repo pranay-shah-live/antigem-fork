@@ -84,7 +84,7 @@ internal fun OutboxHost(vm: ChatViewModel, open: (QueueKey) -> Unit) {
                                 Text("${q.key.agent} · ${dest.model} · ${dest.mode.title}", style = MaterialTheme.typography.bodySmall)
                                 Text(DateFormat.getDateTimeInstance().format(Date(dest.savedAt)), style = MaterialTheme.typography.bodySmall)
                                 Text(row.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                                if (row.attachments.isNotEmpty()) Text(L.capture.attachmentCount(row.attachments.size))
+                                if (row.attachments.isNotEmpty()) Text(L.components.queuedMessagesCard.attachmentsCount(row.attachments.size))
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                                     TextButton({ open(q.key); close() }) { Text(L.capture.openChat) }
                                     current?.takeIf { it.id != q.key.chat && it.agent == q.key.agent && !it.readOnly &&

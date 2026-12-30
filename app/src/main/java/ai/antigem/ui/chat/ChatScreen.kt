@@ -4058,13 +4058,6 @@ fun ChatScreen(
         )
     }
 
-    ai.antigem.ui.components.ComposerAttachmentMenu(
-        onPickImage = { photoPickerLauncher.launch("image/*") },
-        onTakePhoto = onTakePhotoClick,
-        onPickFile = { filePickerLauncher.launch("*/*") },
-        onPickFromFiles = { showAttachFromFiles = true }
-    )
-
     // Attachment Selector Bottom Sheet
     if (windowVisible && showAttachmentSelector) {
         AttachmentSelectorBottomSheet(
@@ -4366,14 +4359,19 @@ fun ChatScreen(
         }
     }
 
-    // Bottom-Level SnackbarHost (Renders above all drawers, sidebar, dialogs, and scaffolds with Open button)
+    // Keep Undo reachable without covering the drawer search dock or Send.
+    val undoClearance = if (snackbarHostState.currentSnackbarData?.visuals is ai.antigem.ui.drawer.FolderNotice) {
+        if (drawerState.revealed) 56.dp else with(LocalDensity.current) {
+            (overlaysForSettings?.inputHeightPx ?: 0).toDp().coerceIn(88.dp, 200.dp)
+        }
+    } else 0.dp
     SnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
             .windowInsetsPadding(pageImeTarget())
-            .padding(bottom = ai.antigem.ui.components.LocalBottomSpace.current)
+            .padding(bottom = ai.antigem.ui.components.LocalBottomSpace.current + undoClearance)
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .zIndex(99999f)
     ) { data ->

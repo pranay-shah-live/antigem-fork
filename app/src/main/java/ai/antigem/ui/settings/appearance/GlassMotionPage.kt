@@ -137,6 +137,21 @@ internal fun GlassMotionPage() {
                 }
             }
         }
+        part("chatSurfaces", "switch", "settings.eta.translucentHeader", "settings.eta.translucentComposer") {
+            SettingsCardRow {
+                SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.eta.translucentHeader,
+                    hint = L.settings.eta.translucentHeaderHint, keywords = "chat wallpaper opacity transparent solid top bar title") {
+                    SettingsSwitch(L.settings.eta.translucentHeader, ModernUi.translucentHeader,
+                        ModernUi::setHeaderTransparency, hint = L.settings.eta.translucentHeaderHint)
+                }
+                SettingsRule()
+                SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.eta.translucentComposer,
+                    hint = L.settings.eta.translucentComposerHint, keywords = "chat wallpaper opacity transparent solid input composer") {
+                    SettingsSwitch(L.settings.eta.translucentComposer, ModernUi.translucentComposer,
+                        ModernUi::setComposerTransparency, hint = L.settings.eta.translucentComposerHint)
+                }
+            }
+        }
         part("motion", "switch", "settings.alpha.menuExpansion", "settings.alpha.tryMenu") {
             SettingsCardRow {
                 SearchableSetting(SettingsSection.GLASS_MOTION, L.settings.alpha.menuExpansion, hint = L.settings.alpha.motionHint,

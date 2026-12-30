@@ -98,7 +98,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `DATA_RECOVERY` | [38](38.md) | Pending | Pending |
 | `ABOUT_HELP` | [38](38.md) | Pending | Pending |
 | `AGENT_SELECTION` | [23](23.md) | Pending | Pending |
-| `GLASS_MOTION` | [24](24.md) | Pending | Pending |
+| `GLASS_MOTION` | [24](24.md) | Android · `LOCAL` in every connection mode. Translucent chat header and Translucent message box default on and work offline without shader support. | Zero blur disables glass. Transparency preferences stay independent of glass, wallpaper selection and menu motion. No host changes. |
 | `THEMES` | [24](24.md) | Pending | Pending |
 | `CUSTOM_FONTS` | [24](24.md) | Pending | Pending |
 | `TEXT_SIZE` | [24](24.md) | Pending | Pending |

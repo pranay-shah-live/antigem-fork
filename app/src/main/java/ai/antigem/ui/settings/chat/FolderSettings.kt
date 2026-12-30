@@ -84,7 +84,11 @@ internal fun FolderDisplaySettings(prefs: ai.antigem.data.preferences.AuthPrefer
 @Composable
 private fun FolderSample(style: FolderStyle) {
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (style.filter) Text(L.folders.all + "  ·  " + L.folders.byFolder, style = MaterialTheme.typography.labelMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(L.drawer.chatHistoryDrawer.allChats, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Text(L.common.allProjects, Modifier.padding(end = 10.dp), style = MaterialTheme.typography.labelMedium)
+            if (style.filter) Icon(Icons.Outlined.FolderOpen, L.folders.filter, Modifier.size(20.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FolderGlyph(ChatFolder("sample", L.folders.sample, "book", 7), style, Modifier.size(18.dp))
             Text(L.folders.sample, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)

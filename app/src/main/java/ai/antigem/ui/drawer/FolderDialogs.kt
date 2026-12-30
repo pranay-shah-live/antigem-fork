@@ -65,7 +65,7 @@ internal fun FolderDialogs(actions: FolderActions) {
     val folders = book.index.folders
     val moving = req.chats.isNotEmpty()
     var editing by remember(req) { mutableStateOf(req.edit) }
-    var deleting by remember(req) { mutableStateOf<ChatFolder?>(null) }
+    var deleting by remember(req) { mutableStateOf(req.deleting) }
     var search by remember(req) { mutableStateOf("") }
     val available = req.owners == book.owners && !actions.busy
     val current = req.chats.singleOrNull()?.let { book.index.folder(it.agent, it.id) }
@@ -75,7 +75,7 @@ internal fun FolderDialogs(actions: FolderActions) {
             actions.error = null
         } else actions.dismiss()
     }
-    Dialog(onDismissRequest = ::back) {
+    if (req.deleting == null) Dialog(onDismissRequest = ::back) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.fillMaxWidth().imePadding().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val draft = editing
@@ -148,12 +148,15 @@ internal fun FolderDialogs(actions: FolderActions) {
         }
     }
     deleting?.let { folder ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text(L.folders.delete(folder.name)) },
-            text = { Text(L.folders.deleteHint) },
-            confirmButton = { TextButton({ deleting = null; actions.delete(req, folder) }, enabled = available) {
+        fun cancelDelete() {
+            if (req.deleting != null) actions.dismiss() else deleting = null
+        }
+        AlertDialog(onDismissRequest = ::cancelDelete, title = { Text(L.folders.delete(folder.name)) },
+            text = { Text(actions.error ?: if (req.owners != book.owners) L.folders.changed else L.folders.deleteHint) },
+            confirmButton = { TextButton({ actions.delete(req, folder) }, enabled = available) {
                 Text(L.common.delete, color = MaterialTheme.colorScheme.error)
             } },
-            dismissButton = { TextButton({ deleting = null }) { Text(L.common.cancel) } })
+            dismissButton = { TextButton(::cancelDelete, enabled = !actions.busy) { Text(L.common.cancel) } })
     }
 }
 

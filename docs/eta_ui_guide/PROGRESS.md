@@ -1,5 +1,13 @@
 # Eta UI progress
 
+### 2026-12-30 · Android reader, drawer, attachments and chat backdrop
+
+Phases 2, 3, 5, 6 and 8.alpha. Compared the pinned [Mangi-11/Eta](https://github.com/Mangi-11/Eta/tree/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui) (GPL-3.0) AgentAppShell, TopBarBackdrop, AgentModelPicker, GlassBackdrop, AgentChatBody, AgentChatInputBar and ConversationPanePanel. Keep AntiGem’s taller editor, project and agent controls and Material drawer. The user requested one filter row, long-press folder actions and an attachment sheet like the Claude reference on their phone. The sheet separates device pickers from workspace references. The drawer owns drag coordinates and the undo notice expires with its edit.
+
+At the user’s request, 0% switches off sampling. Header and composer transparency are separate local choices. Reuse the wallpaper under both control bands before capture so the underlying text fades out without losing the scene. The Android reader follows the on-device Xodo comparison for continuous vertical page boundaries and offers horizontal paging. It keeps the existing isolated renderer, reviewed image exports and local settings.
+
+**Device review.** Compiled and ran the debug app on a OnePlus CPH2487, Android 16. Checked the attachment sheet, singular queued attachment count, one-row filters, heading menu, dragging a chat between visible groups, delete and Undo, and notice expiry. Compared glass off, live glass, opaque controls and a built-in wallpaper over a scrolling conversation. A 12-page test PDF and a mixed-orientation PDF exercised both modes, page restoration, jump, search wrapping, zoom, pan and cropped sharing. Screen colors stayed out of exported images. No emulator or automated suite was run.
+
 ### 2026-12-30 · Sidebar folders and independent project filter
 
 Compared [Eta’s pinned ConversationPanePanel](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/pane/ConversationPanePanel.kt) folder, move and multi-select actions. Phase 6 keeps AntiGem’s Material drawer, header, search dock, project selector, pin lane, active chat and subagent tree. User folders add independent filter and grouping choices, native drag handles and a menu alternative. Sidebar Settings uses local preview data, grouped controls and searchable labels. Device review pending for small widths, TalkBack, keyboard focus, grouping during streaming, collapse state and drag/drop.

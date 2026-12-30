@@ -703,8 +703,7 @@ internal fun ChatHistoryDrawer(
                                 folderPrefs.change { old ->
                                     old.copy(collapsed = if (row.expanded) old.collapsed + row.folder else old.collapsed - row.folder)
                                 }
-                            },
-                            onNew = { closeSearch(); folderActions.newIn(row.folder) })
+                            })
                     } else HistorySection(
                         when (row.folder) {
                             PINNED_GROUP -> L.drawer.chatHistoryDrawer.pinned

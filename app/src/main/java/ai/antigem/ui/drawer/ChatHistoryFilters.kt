@@ -76,6 +76,13 @@ internal fun ChatHistoryFilters(
     val actions = LocalFolderActions.current
     val source = filter.source
     val title = source.label()
+    val folderAnchor = rememberChatAnchor()
+    var showFolders by remember(folderAnchor) { mutableStateOf(false) }
+    val selectedFolder = when (val id = filter.category) {
+        null -> null
+        NO_FOLDER -> L.drawer.chatHistoryDrawer.general
+        else -> categories.byId[id]?.name
+    }
     val mono = ModernUi.monochromeFilters
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.primary
@@ -105,16 +112,11 @@ internal fun ChatHistoryFilters(
                 }
             }
             ChatMenuDivider()
-            ChatGrouping.entries.forEach { mode ->
-                FilterOption(mode.labelText(), grouping == mode, { pick { onGrouping(mode) } }) {
-                    Icon(if (mode == ChatGrouping.FOLDER) Icons.Outlined.Folder else if (mode == ChatGrouping.PROJECT)
-                        Icons.Outlined.FolderOpen else Icons.Outlined.Forum, null, Modifier.size(20.dp))
-                }
-            }
+            GroupingOptions(grouping) { mode -> pick { onGrouping(mode) } }
             if (actions != null) {
                 ChatMenuRow(L.folders.manage, Icons.Outlined.FolderCopy) { pick { actions.manage() } }
                 if (!style.filter) ChatMenuRow(L.folders.filter, Icons.Outlined.Folder) {
-                    pick { actions.showFilter = true }
+                    pick { showFolders = true }
                 }
             }
             ChatMenuRow(
@@ -145,44 +147,48 @@ internal fun ChatHistoryFilters(
                 }
             }
         }
-    }
-    if (actions != null && (style.filter || filter.category != null || actions.showFilter)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val selected = filter.category
-            val name = when (selected) {
-                null -> L.folders.all
-                NO_FOLDER -> L.drawer.chatHistoryDrawer.general
-                else -> categories.byId[selected]?.name ?: L.folders.all
+        if (actions != null && (style.filter || selectedFolder != null || showFolders)) {
+            if (selectedFolder == null) {
+                IconButton({ showFolders = true }, Modifier.chatAnchor(folderAnchor)) {
+                    Icon(Icons.Outlined.FolderOpen, L.folders.filter, Modifier.size(21.dp),
+                        tint = if (grouping == ChatGrouping.FOLDER) primary else ink)
+                }
+            } else {
+                Row(Modifier.weight(1f).heightIn(min = 48.dp).chatAnchor(folderAnchor)
+                    .clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { showFolders = true }
+                    .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Outlined.Folder, L.folders.filter, Modifier.size(18.dp), tint = primary)
+                    Text(selectedFolder, color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge)
+                }
             }
-            FilterTitle(name, Modifier.weight(1f), primary = true) { pick ->
-                fun select(id: String?) = pick {
-                    actions.showFilter = false
+            ChatDropdownMenu(folderAnchor, showFolders, { showFolders = false }, kind = ChatMenuKind.History) {
+                fun select(id: String?) {
+                    showFolders = false
                     onFilter(filter.copy(category = id))
                 }
-                FilterOption(L.folders.all, selected == null, { select(null) }) {
+                ChatMenuRow(L.folders.manage, Icons.Outlined.FolderCopy) {
+                    showFolders = false
+                    actions.manage()
+                }
+                ChatMenuDivider()
+                GroupingOptions(grouping) { mode ->
+                    showFolders = false
+                    onGrouping(mode)
+                }
+                ChatMenuDivider()
+                FilterOption(L.folders.all, filter.category == null, { select(null) }) {
                     Icon(Icons.Outlined.FolderCopy, null, Modifier.size(20.dp))
                 }
-                FilterOption(L.drawer.chatHistoryDrawer.general, selected == NO_FOLDER, { select(NO_FOLDER) }) {
+                FilterOption(L.drawer.chatHistoryDrawer.general, filter.category == NO_FOLDER, { select(NO_FOLDER) }) {
                     Icon(Icons.Outlined.FolderOpen, null, Modifier.size(20.dp))
                 }
                 categories.folders.forEach { f ->
-                    FilterOption(f.name, selected == f.id, { select(f.id) }) {
+                    FilterOption(f.name, filter.category == f.id, { select(f.id) }) {
                         FolderGlyph(f, style, Modifier.size(20.dp))
                     }
                 }
-                ChatMenuDivider()
-                ChatMenuRow(L.folders.manage, Icons.Outlined.FolderCopy) { pick { actions.manage() } }
-            }
-            FilterTitle(grouping.labelText(), Modifier.weight(1f), primary = false) { pick ->
-                ChatGrouping.entries.forEach { mode ->
-                    FilterOption(mode.labelText(), grouping == mode, { pick { onGrouping(mode) } }) {
-                        Icon(if (mode == ChatGrouping.PROJECT) Icons.Outlined.FolderOpen else if (mode == ChatGrouping.FOLDER)
-                            Icons.Outlined.Folder else Icons.Outlined.Forum, null, Modifier.size(20.dp))
-                    }
-                }
-            }
-            IconButton({ actions.manage() }, Modifier.size(40.dp)) {
-                Icon(Icons.Outlined.FolderCopy, L.folders.manage, Modifier.size(20.dp))
             }
         }
     }
@@ -196,6 +202,20 @@ internal fun ChatHistoryFilters(
             }
         }
         HistoryFilterIcons(sources, source) { onFilter(filter.copy(source = it)) }
+    }
+}
+
+@Composable
+private fun GroupingOptions(selected: ChatGrouping, choose: (ChatGrouping) -> Unit) {
+    ChatGrouping.entries.forEach { mode ->
+        val icon = when (mode) {
+            ChatGrouping.FOLDER -> Icons.Outlined.Folder
+            ChatGrouping.PROJECT -> Icons.Outlined.FolderOpen
+            ChatGrouping.DATE -> Icons.Outlined.Forum
+        }
+        FilterOption(mode.labelText(), selected == mode, { choose(mode) }) {
+            Icon(icon, null, Modifier.size(20.dp))
+        }
     }
 }
 
