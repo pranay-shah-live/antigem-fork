@@ -1303,6 +1303,7 @@ private fun UserMessageDocumentItem(
                     fileLinkHandler.onOpenFile(java.net.URLEncoder.encode(attachment.path, "UTF-8"))
                     return@clickable
                 }
+                val pdf = attachment.mimeType == "application/pdf" || attachment.name.endsWith(".pdf", true)
                 val bridgeUrl = attachment.url?.takeIf { HubMediaResolver.isBridgeFileUrl(it) }
                 if (bridgeUrl != null && attachment.localUri.isNullOrBlank()) {
                     // saved on the bridge (Claude chat): fetch it, then open like a local file

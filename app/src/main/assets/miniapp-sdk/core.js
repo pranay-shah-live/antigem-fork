@@ -325,6 +325,7 @@
     pickDate: function (o) { return call('ui.date', o || {}); },
     pickTime: function (o) { return call('ui.time', o || {}); },
     /** Native full-screen viewer: items = paths / https URLs / {src, type: 'image'|'video', title}. → {index} when closed. */
+    viewFile: function (src) { return call("ui.viewFile", { src: src }); },
     viewMedia: function (o) { return call('ui.viewMedia', Array.isArray(o) ? { items: o } : (o || {})); },
     statusBar: function (o) { send('ui.statusBar', { color: o && o.color ? cssToHex(o.color) : '' }); }
   };

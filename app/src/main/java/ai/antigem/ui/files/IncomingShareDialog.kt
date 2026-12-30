@@ -233,6 +233,11 @@ fun IncomingShareDialog(
                                     ShareOption(Icons.Outlined.Visibility, L.common.preview, L.files.incomingShare.renderedMarkdown) { onPreviewMarkdown(single); onDismiss() }
                                 }
                             }
+                            (k == FileKind.PDF || single.mime == "application/pdf") && single.uri != null ->
+                                ShareOption(Icons.Outlined.PictureAsPdf, L.files.explorerDialogs.viewInAntigem, "Read, zoom and ask about a page") {
+                                    ai.antigem.ui.reader.PdfActivity.open(context, single.uri, single.name)
+                                    onDismiss()
+                                }
                             k == FileKind.IMAGE -> ShareOption(Icons.Outlined.Image, L.files.incomingShare.viewInIde, L.files.incomingShare.imageViewerWithZoom) {
                                 if (single.size > MAX_EDITOR_TEXT) step = ShareStep.ConfirmBinary else { onOpenInEditor(single); onDismiss() }
                             }

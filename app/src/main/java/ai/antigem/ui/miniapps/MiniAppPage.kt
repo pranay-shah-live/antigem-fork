@@ -505,6 +505,19 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
         "ui.time" -> host.pickTime(p.optString("value")) ?: JSONObject.NULL
         "intent.send" -> sendIntent(p)
         "device.status" -> JSONObject().put("network", MiniAppDeviceStatus.network(ctx)).put("battery", MiniAppDeviceStatus.battery(ctx))
+        "ui.viewFile" -> {
+            if (!touch.recent()) throw MiniAppError("NotAllowedError", "Tap to preview a file")
+            val src = p.optString("src")
+            if (src.contains("://")) throw MiniAppError("TypeError", "Use a local file")
+            val file = withContext(Dispatchers.IO) { mediaItems(JSONArray().put(src)).singleOrNull()?.file }
+                ?: throw MiniAppError("NotFoundError", "File unavailable")
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
+            when (ai.antigem.data.files.FileKinds.of(file.name)) {
+                ai.antigem.data.files.FileKind.PDF -> ai.antigem.ui.reader.PdfActivity.open(ctx, uri, file.name)
+                else -> throw MiniAppError("TypeError", "Unsupported preview type")
+            }
+            null
+        }
         "ui.viewMedia" -> {
             val items = withContext(Dispatchers.IO) { mediaItems(p.optJSONArray("items") ?: throw MiniAppError("TypeError", "\"items\" is required")) }
             if (items.isEmpty()) throw MiniAppError("TypeError", "Nothing to show")

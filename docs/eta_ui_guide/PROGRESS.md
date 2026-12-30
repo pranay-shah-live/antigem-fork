@@ -2015,3 +2015,7 @@ Both beta opt-in dialogs now explain the mandatory update rule for installed bet
 Compared the grouped About actions in Mangi-11’s [Eta SettingsScreen.kt at 0fbbd4b](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/screens/settings/SettingsScreen.kt#L693-L721) (GPLv3). AntiGem keeps its animated Momo card for Nepal and international donations. A title-only UPI (India) row and the feedback prompt open the same Android dialog. Search can reveal the app and save buttons without launching either action.
 
 Source changes only. Compilation and device review remain pending, including large text, picker cancellation, missing UPI handlers and returning from a payment app.
+
+### 2026-12-30 · Attachment previews and handoff
+
+Compared the pinned Eta AgentChatInputBar in the local reference and [AgentChatFileAttachments](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/AgentChatFileAttachments.kt), ChatMessageItem, AgentChatBody and GlassBackdrop at the same revision. Keep the existing document cards, project and agent controls, glass footer and taller editor. Android opens a separate native PDF reader to keep rendering out of feed rows. Compilation and device review pending.

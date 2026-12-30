@@ -332,3 +332,9 @@ First identify the agent, model, connection and exact message. Check whether the
 For display issues check Appearance for themes, fonts, text size and glass effects. Chat & navigation controls message details, shortcuts and layout. A solid menu can be a device fallback.
 For recovery, open Settings → Data & recovery. Project checkpoints help restore project files. Backups concern the supported environment. Protection contains safeguards against accidental data loss. Confirm which data and which host are involved before choosing a recovery method.
 For connection problems distinguish the IDE bridge, the agent process and the provider. A working terminal does not establish that the model is authenticated. Check About & help for app information, updates and troubleshooting. Avoid recommending a reset or reinstall as a first step. Check what a backup includes before removing any data.
+
+## Read a PDF and ask about a page
+
+Open a PDF attachment or choose **View in AntiGem** in Files. Swipe up or down at page fit, use Previous and Next, or enter a page number and tap Go. AntiGem remembers the page on this phone. On Android 15 or later, scroll the controls sideways to find text in searchable PDFs.
+
+Tap **Ask about page** to share a picture of one page. Pinch and pan first to share only the visible area. Check the image before sending. Use the external reader button for password-protected files, unsupported documents or files larger than 256 MB.
