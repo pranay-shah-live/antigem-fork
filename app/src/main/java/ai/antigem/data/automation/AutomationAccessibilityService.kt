@@ -98,9 +98,14 @@ class AutomationAccessibilityService : AccessibilityService() {
                 takeScreenshot(displayId, mainExecutor, object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
                         val buffer = screenshot.hardwareBuffer
-                        val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                        buffer.close()
-                        if (cont.isActive) cont.resume(bitmap?.let { Result.success(it) } ?: Result.failure(IllegalStateException("empty screenshot")))
+                        val bitmap = try {
+                            if (cont.isActive && buffer.width.toLong() * buffer.height <= 16_000_000L) {
+                                val wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                                try { wrapped?.copy(Bitmap.Config.ARGB_8888, false) } finally { wrapped?.recycle() }
+                            } else null
+                        } catch (_: Exception) { null } finally { buffer.close() }
+                        if (cont.isActive) cont.resume(bitmap?.let { Result.success(it) } ?: Result.failure(IllegalStateException("empty or oversized screenshot")))
+                        else bitmap?.recycle()
                     }
                     override fun onFailure(errorCode: Int) {
                         if (cont.isActive) cont.resume(Result.failure(ScreenshotError(errorCode)))

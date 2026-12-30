@@ -358,3 +358,9 @@ Saved and attached recordings stay in Voice notes on this device until deleted. 
 ## Review a Mini App chat request
 
 **Prepare chat drafts** lets a Mini App propose text and files. Review the request, choose a conversation and check the composer. **Request an agent reply** separately allows an approved question in your current supported chat. Check the agent, conversation and question before tapping **Ask once**. This can use paid tokens. Review the answer for private information before tapping **Share reply**. Cancel to keep the answer out of the Mini App. Change permissions in the Mini App’s App info.
+
+## Quick actions and Screenshot & ask
+
+Add AntiGem’s **Quick actions** tile in Android Quick Settings. Open it, then choose what the tile opens. To change it later, use **+ → Quick actions** in chat or long-press the Jarvis orb and choose **Quick actions**. Voice notes opens the recorder without starting the microphone.
+
+Use **Screenshot & ask** on an unlocked phone with Android 11 or later and the AntiGem Android Automation accessibility service already active. Check the preview before choosing **Add to chat**. Protected windows may be blank or unavailable. Without that service, take an Android screenshot and share it to AntiGem.
