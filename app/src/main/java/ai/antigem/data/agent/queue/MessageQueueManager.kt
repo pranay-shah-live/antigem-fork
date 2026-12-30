@@ -25,11 +25,22 @@ data class QueueSettings(
 data class QueueKey(val agent: AgentKind, val chat: String, val server: String)
 
 @Serializable
+enum class ReconnectMode { MANUAL, NOTIFY, AUTO }
+
+@Serializable
+data class OfflineDestination(
+    val owner: String, val host: String, val project: String, val model: String,
+    val permission: String, val mode: ReconnectMode, val savedAt: Long,
+    val title: String, val cloud: String? = null
+)
+
+@Serializable
 data class PendingMessage(
     val text: String,
     val attachments: List<ChatAttachment>,
     val id: String = UUID.randomUUID().toString(),
     val media: Map<Int, Int> = emptyMap(),
+    val offline: OfflineDestination? = null,
     // A composer send can steer only the turn that was active when Send was pressed.
     @kotlinx.serialization.Transient val steerTurn: QueueTurn? = null
 )
@@ -91,7 +102,7 @@ data class QueueView(
     /** Excludes the UI's own edit/dialog hold so an open explanation can follow recovery. */
     val blockedBy: QueueBlock? = null
 ) {
-    val autoReady get() = automatic && canSend && queue.paused == null && !queue.awaitingTurn
+    val autoReady get() = (queue.items.firstOrNull()?.offline?.mode?.let { it == ReconnectMode.AUTO && automatic } ?: automatic) && canSend && queue.paused == null && !queue.awaitingTurn
 }
 
 internal enum class QueueDeliveryResult { ACCEPTED, UNCONFIRMED, DEFERRED }
@@ -107,6 +118,8 @@ class QueueDelivery(
     fun rejected() { result.complete(QueueDeliveryResult.UNCONFIRMED) }
     internal fun defer() { result.complete(QueueDeliveryResult.DEFERRED) }
 }
+
+internal class OfflineUnavailable : java.io.IOException()
 
 interface QueueStorage {
     /** Hosts with a transactional session index wait for a persisted reservation before dispatch. */
@@ -133,6 +146,8 @@ class MessageQueueManager(
     private val prefs = MutableStateFlow(storage.settings())
     val settings = prefs.asStateFlow()
     private val queues = mutableMapOf<QueueKey, ChatQueue>()
+    private val outbox = MutableStateFlow<List<ChatQueue>>(emptyList())
+    val offlineQueues = outbox.asStateFlow()
     private val visible = MutableStateFlow<QueueView?>(null)
     val view = visible.asStateFlow()
     private val composerCanSteer = MutableStateFlow(false)
@@ -149,13 +164,14 @@ class MessageQueueManager(
     private val interrupting = mutableMapOf<QueueKey, String>()
 
     private val restoredSignal = if (storage.durableReservations) CompletableDeferred<Boolean>() else null
+    private val staging = mutableSetOf<String>()
     private var pendingCommit: CompletableDeferred<Boolean>? = null
 
     internal suspend fun awaitRestore() = restoredSignal?.await() ?: loaded
 
     /** Include host metadata edits in the next atomic queue snapshot. */
     internal fun checkpoint(): Deferred<Boolean> {
-        check(loaded && restoredSignal != null)
+        check(loaded)
         val commit = pendingCommit ?: CompletableDeferred<Boolean>().also { pendingCommit = it }
         writes.trySend(Unit)
         return commit
@@ -248,6 +264,26 @@ class MessageQueueManager(
         return QueueDecision.QUEUED
     }
 
+    /** Save before clearing the composer. Never attach the first offline row to a nonexistent active turn. */
+    internal suspend fun saveOffline(key: QueueKey, item: PendingMessage): Boolean {
+        val t = target() ?: return false
+        if (!loaded || !prefs.value.enabled || !prefs.value.persist || t.key != key ||
+            item.offline == null || item.attachments.size > 32 || (item.text.isBlank() && item.attachments.isEmpty())) return false
+        val before = queues[key]
+        if (!append(key, item)) return false
+        val q = queues.getValue(key)
+        queues[key] = q.copy(awaitingTurn = before?.awaitingTurn ?: false)
+        staging += item.id
+        val saved = try { withContext(NonCancellable) { checkpoint().await() } }
+            finally { staging.remove(item.id) }
+        if (!saved || !prefs.value.persist) {
+            remove(key, item.id)
+            return false
+        }
+        refresh()
+        return true
+    }
+
     private fun append(key: QueueKey, item: PendingMessage): Boolean {
         val current = queues[key] ?: ChatQueue(key)
         val next = current.copy(items = current.items + item)
@@ -289,6 +325,7 @@ class MessageQueueManager(
 
     /** Re-read the selected backend, including on the last instruction before dispatch. */
     fun refresh() {
+        outbox.value = queues.values.filter { q -> q.items.any { it.offline != null } }
         val t = if (queues.isNotEmpty() || prefs.value.steerCodex) target() else null
         composerCanSteer.value = loaded && prefs.value.enabled && prefs.value.steerCodex &&
             t != null && t.composerSteerTurn != null && queues[t.key]?.paused == null
@@ -321,7 +358,7 @@ class MessageQueueManager(
             }
         }
         val held = restoredSignal != null && q.paused == QueuePause.UNCONFIRMED
-        val ready = loaded && !held && t.available && q.sending == null && editing == null
+        val ready = loaded && !held && q.items.first().id !in staging && t.available && q.sending == null && editing == null
         val steer = t.steerTurn.takeIf { ready }
         if (steer != null && composerCanSteer.value && q.paused == null) {
             val item = q.items.firstOrNull { it.steerTurn == steer }
@@ -338,7 +375,8 @@ class MessageQueueManager(
             t.busy && !t.canSendNow -> t.blockedBy ?: QueueBlock.NO_TURN
             else -> null
         }
-        val v = QueueView(q, prefs.value.enabled && (q.automatic ?: prefs.value.automatic),
+        val mode = q.items.first().offline?.mode
+        val v = QueueView(q, prefs.value.enabled && (mode?.let { it == ReconnectMode.AUTO } ?: q.automatic ?: prefs.value.automatic),
             ready && !t.busy, t.available, ready && (!t.busy || t.canSendNow), t.turn, steer, blockedBy)
         val previous = visible.value
         visible.value = v
@@ -417,6 +455,7 @@ class MessageQueueManager(
 
     fun edit(key: QueueKey, id: String, text: String): Boolean {
         val q = queues[key] ?: return false
+        if (text.trimStart().startsWith("/") && q.items.any { it.id == id && it.offline != null }) return false
         val next = q.copy(items = q.items.map {
             if (it.id == id && id != q.sending && (text.isNotBlank() || it.attachments.isNotEmpty())) it.copy(text = text, steerTurn = null)
             else it
@@ -450,12 +489,14 @@ class MessageQueueManager(
         } else if (t.busy && (auto || !t.canSendNow || confirmedTurn != t.turn)) return
         if (auto && (visible.value?.autoReady != true || q.items.first().id != id)) return
         val item = q.items.firstOrNull { it.id == id } ?: return
+        if (id in staging) return
+        if (item.offline != null && (t.busy || steerTurn != null || (auto && item.offline.mode != ReconnectMode.AUTO))) return
         if (steerTurn != null && !canSteerMessage(item.text)) return
         queues[key] = q.copy(
             sending = id, awaitingTurn = q.awaitingTurn || steerTurn == null,
             items = if (item.steerTurn == null) q.items else q.items.map { if (it.id == id) it.copy(steerTurn = null) else it }
         )
-        val reservation = if (restoredSignal != null) checkpoint() else null
+        val reservation = if (restoredSignal != null || item.offline != null) checkpoint() else null
         changed()
         scope.launch {
             if (reservation?.await() == false) {
@@ -465,7 +506,15 @@ class MessageQueueManager(
                 return@launch
             }
             val message = try {
-                mediaRead.withLock { storage.read(item) }
+                mediaRead.withLock {
+                    if (item.offline != null && (target()?.key != key || queues[key]?.sending != id)) throw OfflineUnavailable()
+                    storage.read(item)
+                }
+            } catch (e: OfflineUnavailable) {
+                queues.values.firstOrNull { it.sending == id }?.key?.let { actual ->
+                    update(actual) { it.copy(sending = null, paused = QueuePause.ERROR, awaitingTurn = false) }
+                }
+                return@launch
             } catch (e: java.io.IOException) {
                 storageError()
                 queues.values.firstOrNull { it.sending == id }?.key?.let { actual ->
@@ -479,7 +528,7 @@ class MessageQueueManager(
                 (steerTurn != null && (!now.accepts(steerTurn) ||
                     (fromComposer && (current.paused != null || !prefs.value.enabled || !prefs.value.steerCodex)))) ||
                 (steerTurn == null && now.busy && (auto || !t.busy || !now.canSendNow || now.turn != confirmedTurn)) ||
-                (auto && (current.paused != null || !prefs.value.enabled || !(current.automatic ?: prefs.value.automatic)))) {
+                (auto && (current.paused != null || !prefs.value.enabled || !(item.offline?.mode?.let { it == ReconnectMode.AUTO } ?: current.automatic ?: prefs.value.automatic)))) {
                 update(current.key) {
                     it.copy(sending = null, awaitingTurn = if (steerTurn == null) now?.busy == true else it.awaitingTurn)
                 }

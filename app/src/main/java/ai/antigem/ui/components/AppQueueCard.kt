@@ -69,7 +69,8 @@ internal fun AppQueueCard(
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 }
-                if (enabled) {
+                val reconnect = q.items.firstOrNull()?.offline
+                if (enabled && reconnect == null) {
                     Surface(onClick = { manager.mode(key, !view.automatic) },
                         shape = RoundedCornerShape(10.dp), color = accent.copy(alpha = 0.12f)) {
                         Text(if (view.automatic) L.queue.auto else L.queue.manual,
@@ -79,6 +80,15 @@ internal fun AppQueueCard(
                     if (view.automatic) IconButton({ manager.pause(key, !paused) }, button) {
                         Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                             if (paused) L.queue.resume else L.common.pause, Modifier.size(19.dp), tint = accent)
+                    }
+                }
+                if (reconnect != null) {
+                    Text(reconnect.mode.title, fontSize = 11.sp, maxLines = 1)
+                    if (reconnect.mode == ReconnectMode.AUTO) IconButton({
+                        manager.pause(key, !paused)
+                    }, button) {
+                        Icon(if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                            if (paused) L.queue.resume else L.common.pause)
                     }
                 }
                 Box {
@@ -117,7 +127,7 @@ internal fun AppQueueCard(
                         val sending = item.id == q.sending
                         val label = item.text.take(180).replace('\n', ' ').trim()
                         val spoken = label.take(60).ifBlank { L.components.queuedMessagesCard.attachmentsCount(item.attachments.size) }
-                        val steer = view.steerTurn.takeIf { canSteerMessage(item.text) }
+                        val steer = view.steerTurn.takeIf { item.offline == null && canSteerMessage(item.text) }
                         Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (count > 1 && q.sending == null) {
                                 Icon(Icons.Rounded.DragIndicator, L.queue.drag,
@@ -160,7 +170,7 @@ internal fun AppQueueCard(
                                 IconButton({ edit = item }, button) {
                                     Icon(Icons.Rounded.Edit, L.queue.edit, Modifier.size(16.dp), tint = AppColors.textSecondary)
                                 }
-                                val blocked = !view.canSendNow && steer == null
+                                val blocked = if (item.offline != null) !view.canSend else !view.canSendNow && steer == null
                                 IconButton({
                                     // Never reinterpret a tap as a different action if a reply
                                     // starts, ends or changes between composition and the click.

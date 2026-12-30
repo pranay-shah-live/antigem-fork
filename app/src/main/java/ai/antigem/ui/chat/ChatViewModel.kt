@@ -2693,8 +2693,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal suspend fun queueOffline(text: String, mode: ReconnectMode) {
+        val target = checkNotNull(queueTarget()) { "Choose an editable agent chat first" }
+        val chat = checkNotNull(currentConversation.value)
+        check(!isSideQuestion(text) && !text.trimStart().startsWith("/")) { "Run commands when connected" }
+        check(!isUploadingAttachment.value && attachmentProgress.value.isEmpty()) { "Wait for attachments" }
+        val model = currentModelFor(chat.agent)
+        val permission = modeFor(chat.agent)
+        val draft = activeFiles
+        val original = draft.items.value
+        val host = ai.antigem.data.agent.agy.AgyAccessTarget.capture(authPreferences)
+        val dest = OfflineDestination(host.ownerKey(""), host.label, chat.workspaceUri, model, permission,
+            mode, System.currentTimeMillis(), chat.title.take(100), chat.cloudProjectId)
+        val item = PendingMessage(text, offlineFiles(getApplication<Application>(), original), offline = dest)
+        host.requireCurrent(authPreferences)
+        check(activeFiles === draft && draft.items.value == original && currentConversation.value?.id == chat.id &&
+            currentModelFor(chat.agent) == model && modeFor(chat.agent) == permission) { "Draft changed. Try again." }
+        check(messageQueue.saveOffline(target.key, item)) { "Cannot save. Check queue storage, attachment size and queue settings." }
+        store.newChatDraftId.compareAndSet(chat.id, null)
+        rememberCopies(chat.id, ai.antigem.data.files.AttachedFiles.refsOf(original), original)
+        draft.items.update { current -> current.filterNot { a -> original.any { it.id == a.id } } }
+    }
+
     val messageQueue = MessageQueueManager(
-        viewModelScope, AndroidQueueStorage(application), ::queueTarget,
+        viewModelScope, AndroidQueueStorage(application, this::prepareOffline), ::queueTarget,
         deliver = { key, delivery ->
             if (key == queueTarget()?.key) sendNow(delivery.message.text, delivery)
             else if (delivery.steerTurn != null) delivery.defer() else delivery.rejected()
@@ -2708,6 +2730,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
+        viewModelScope.launch { watchOffline(application) }
         store.onSendCancelled = { id -> viewModelScope.launch { finishSend(id, restore = true) } }
         store.onSendQueued = { id -> viewModelScope.launch { finishSend(id, restore = false) } }
         store.bindQueue(viewModelScope, { agent, chat, failed, stopped ->

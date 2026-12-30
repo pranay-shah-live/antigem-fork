@@ -16,6 +16,10 @@ internal object QueueLimits {
             for (item in q.items) {
                 if (++count > 200 || item.text.length > MAX_TEXT || item.attachments.size > 32) return false
                 metadata += item.text.length
+                item.offline?.let { d ->
+                    metadata += 256L + d.owner.length + d.host.length + d.project.length + d.model.length +
+                        d.permission.length + d.title.length + d.cloud.orEmpty().length
+                }
                 if (item.media.any { (index, size) -> index !in item.attachments.indices || size <= 0 }) return false
                 var media = 0L
                 item.attachments.forEachIndexed { index, a ->

@@ -2616,6 +2616,15 @@ fun ChatScreen(
             onOpenThinkingSelector = { showThinkingSelector = true },
             isStreaming = isActivelyRunning,
             isBackgroundActive = isBackgroundActive,
+            onQueueOffline = { text, mode ->
+                val original = activeConversationKey
+                viewModel.queueOffline(text, mode)
+                if (activeConversationKey == original && inputState.text.toString() == text) {
+                    viewModel.clearDraft(activeDraftKey)
+                    inputState.clearText()
+                    inputExpanded = false
+                }
+            },
             onSendMessage = { text ->
                 sideQuestionText(text)?.let { question ->
                     if (viewModel.openSideQuestion(question)) {
