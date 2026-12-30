@@ -67,7 +67,12 @@ internal object CodexSideProtocol {
 internal data class SideRequests(val pending: List<CodexPending>, val messages: List<ChatMessage>)
 
 /** One child per open panel. Its pending requests and output stay off the parent feed. */
-internal class CodexSideChat(private val scope: CoroutineScope, val backend: CodexChatBackend) {
+internal class CodexSideChat(
+    private val scope: CoroutineScope,
+    val backend: CodexChatBackend,
+    private val readOnly: Boolean = false
+) {
+    private fun mode() = if (readOnly) CodexPolicy.MODE_READ_ONLY else backend.permissionMode.value
     private val pending = MutableStateFlow<SideRequests?>(null)
     val requests = pending.asStateFlow()
     private var child: Child? = null
@@ -132,14 +137,16 @@ internal class CodexSideChat(private val scope: CoroutineScope, val backend: Cod
 
     private suspend fun create(target: SideTarget, current: () -> Boolean): Child {
         val client = backend.client.forCurrentBridge()
-        val fork = CodexSideProtocol.fork(target.chat, target.model, backend.permissionMode.value)
+        check(backend.sideThread == null)
+        val fork = CodexSideProtocol.fork(target.chat, target.model, mode())
         val response = client.rpc("thread/fork", fork).getOrThrow().obj().o("thread")
         val id = CodexSideProtocol.child(target.chat, response)
         val session = Child(target.chat, id, client)
         try {
             check(current())
             client.rpc("thread/inject_items", CodexSideProtocol.boundary(id)).getOrThrow()
-            check(current())
+            // Another surface may have attached a child while the fork was in flight.
+            check(current() && backend.sideThread == null)
             return session
         } catch (e: Exception) {
             session.release()
@@ -161,7 +168,7 @@ internal class CodexSideChat(private val scope: CoroutineScope, val backend: Cod
         try {
             if (session.closed || session.parent != target.chat || !current()) throw SideUnavailable()
             owner.ensureActive()
-            val params = CodexSideProtocol.turn(session.id, question, target.model, backend.effort.value, backend.permissionMode.value)
+            val params = CodexSideProtocol.turn(session.id, question, target.model, backend.effort.value, mode())
             // If Stop crosses the start acknowledgement, wait for its id before interrupting.
             withContext(NonCancellable) {
                 val turn = session.client.rpc("turn/start", params).getOrThrow().obj().o("turn")

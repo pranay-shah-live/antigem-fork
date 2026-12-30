@@ -386,3 +386,5 @@ PDF search highlights matching text on the current result page. **Find next** co
 If a new chat disappeared before its first send, open an idle chat with the same agent, host and project and an empty queue. In **+ → Offline messages**, choose **Recover here**. This moves the message to that chat’s queue with its current model and permission mode. Review and send manually. An unconfirmed send must be resolved in its original chat.
 
 Tap an incoming screenshot to inspect it at full size. In **Add to chat**, uncheck any files you want to leave out before selecting a destination. The same selection applies to chat presets.
+
+For a Mini App question in Codex, close any open side conversation first. The temporary question runs read-only and stops if it needs an approval. Use a reviewed draft for tasks that need tools or changes. Stay on the Mini App page while waiting for the reply.

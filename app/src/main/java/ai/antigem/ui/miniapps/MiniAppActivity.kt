@@ -470,7 +470,11 @@ open class MiniAppActivity : SafeComponentActivity(), MiniAppHost {
 
     override fun onPause() {
         super.onPause()
-        if (::page.isInitialized) { page.emit("lifecycle", "pause"); wasPaused = true }
+        if (::page.isInitialized) {
+            page.pauseChatRequest()
+            page.emit("lifecycle", "pause")
+            wasPaused = true
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

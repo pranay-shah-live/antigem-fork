@@ -190,3 +190,7 @@ Whatever is granted, a mini app can never reach:
 - **Anything outside the home folder and shared storage:** AntiGem's private files, system folders, other storage volumes.
 - **AntiGem's own local ports** (bridge, hub, phone-tools server), even with `localhost`.
 - **Other origins from the WebView itself:** pages can't navigate away or open windows; links open outside.
+
+### Chat
+
+The independent manifest permissions `chat.draft` and `chat.ask` are restricted to visible, user-initiated actions. Draft creation does not authorize replies. Each question requires approval, and each answer requires a second decision before any text reaches JavaScript. Leaving the page stops an outstanding question. See [chat access](api-reference.md#chat-access-from-a-visible-mini-app).

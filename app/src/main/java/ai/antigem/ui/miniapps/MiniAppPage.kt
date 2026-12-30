@@ -58,6 +58,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import ai.antigem.ui.chat.sideTarget
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -483,7 +485,9 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
 
     private fun require(name: String) = MiniAppPermissions.require(ctx, app, name)
 
-    private var document = 0L
+    @Volatile private var document = 0L
+    private var away: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    fun pauseChatRequest() { away?.complete(Unit) }
     private var chatBusy = false
     private var chatJob: kotlinx.coroutines.Job? = null
 
@@ -494,12 +498,13 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
         require(method)
         val epoch = document
         val origin = app
+        val paused = kotlinx.coroutines.CompletableDeferred<Unit>()
         val prompt = p.optString("prompt").trim()
         val paths = p.optJSONArray("files") ?: JSONArray()
         if (paths.length() > 8 || prompt.length > 12000 || (prompt.isBlank() && paths.length() == 0))
             throw MiniAppError("TypeError", "Provide up to 12000 characters and eight files")
         fun ensurePage() {
-            if (!isForeground || epoch != document || origin !== app)
+            if (!isForeground || paused.isCompleted || epoch != document || origin !== app)
                 throw MiniAppError("AbortError", "Page changed")
             require(method)
         }
@@ -509,6 +514,7 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             ensurePage()
         }
         chatBusy = true
+        away = paused
         chatJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
         try {
             if (method == "chat.draft") {
@@ -534,7 +540,7 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             if (paths.length() > 0 || prompt.isBlank()) throw MiniAppError("TypeError", "Use chat.draft for files")
             val vm = ai.antigem.ui.chat.ChatViewModelHolder.peek()
             val target = vm?.sideTarget()
-            if (vm == null || target == null || target.agent == ai.antigem.domain.model.AgentKind.CODEX)
+            if (vm == null || target == null)
                 throw MiniAppError("NotSupportedError", "Open an eligible conversation or use chat.draft")
             val title = vm.currentConversation.value?.title.orEmpty()
             confirm("Ask ${target.agent.name} once?", "${origin.name} · $title\n${target.model}\n\nThis uses the current chat context and may cost tokens. Review the answer before returning it to this Mini App.\n\n$prompt", "Ask once")
@@ -543,14 +549,31 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             val answer = try {
                 kotlinx.coroutines.withTimeoutOrNull(120000L) {
                     kotlinx.coroutines.coroutineScope {
-                        val waiting = async { host.showDialog(NativeDialog.Confirm("Asking ${target.agent.name}",
-                            "Waiting for a reply for ${origin.name}…", "Stop request", "Cancel", false)) }
+                        val waiting = async { host.showDialog(NativeDialog.Alert("Asking ${target.agent.name}",
+                            "Waiting for a reply for ${origin.name}…", "Stop request")) }
                         val request = async {
-                            ai.antigem.data.agent.side.SideQuestions.ask(target, prompt, emptyList()) {
-                                document == epoch && target.sameHost() && vm.currentConversation.value?.id == target.chat
+                            if (target.agent == ai.antigem.domain.model.AgentKind.CODEX) {
+                                val side = ai.antigem.data.agent.side.CodexSideChat(this, vm.codexBackend, readOnly = true)
+                                try {
+                                    val result = async { side.ask(target, prompt) {
+                                        !paused.isCompleted && document == epoch && vm.sideTarget() == target
+                                    }.text }
+                                    // Mini Apps never handle approvals, tools or redirected questions.
+                                    val approval = async { side.requests.filterNotNull().first() }
+                                    kotlinx.coroutines.selects.select<String> {
+                                        result.onAwait { approval.cancel(); it }
+                                        approval.onAwait {
+                                            result.cancel()
+                                            throw MiniAppError("NotAllowedError", "Approval needed. Use chat.draft instead.")
+                                        }
+                                    }
+                                } finally { side.clear() }
+                            } else ai.antigem.data.agent.side.SideQuestions.ask(target, prompt, emptyList()) {
+                                !paused.isCompleted && document == epoch && target.sameHost() && vm.currentConversation.value?.id == target.chat
                             }.text
                         }
                         kotlinx.coroutines.selects.select<String> {
+                            paused.onAwait { throw MiniAppError("AbortError", "Page left the foreground") }
                             waiting.onAwait { request.cancel(); throw MiniAppError("AbortError", "Cancelled") }
                             request.onAwait { waiting.cancel(); it }
                         }
@@ -564,7 +587,7 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             confirm("Share this reply with ${origin.name}?", "The app can store or transmit everything below.\n\n$answer", "Share reply")
             if (vm.sideTarget() != target) throw MiniAppError("AbortError", "Chat changed")
             return answer
-        } finally { chatBusy = false; chatJob = null }
+        } finally { chatBusy = false; chatJob = null; away = null }
     }
 
     private suspend fun handle(m: String, p: JSONObject): Any? = when (m) {
