@@ -581,6 +581,14 @@ fun ChatInputBar(
     // derived, so the bar redraws only when the box turns empty / non-empty, not on every key press
     val hasText by remember(textFieldState) { derivedStateOf { textFieldState.text.isNotBlank() } }
     val canSend = hasText || attachments.isNotEmpty()
+    val appQueue = messageQueue?.view?.collectAsState()?.value
+    val queueEnabled = messageQueue?.settings?.collectAsState()?.value?.enabled == true
+    val steerableDraft by remember(textFieldState) { derivedStateOf { canSteerMessage(textFieldState.text) } }
+    val steering = messageQueue?.canSteerFromComposer?.collectAsState()?.value == true && steerableDraft
+    val sideQuestion by remember(textFieldState) {
+        derivedStateOf { ai.antigem.ui.chat.isSideQuestion(textFieldState.text) }
+    }
+    val addingToQueue = !sideQuestion && queueEnabled && !steering && (isStreaming || isBackgroundActive || appQueue != null)
 
     val familyColor = if (selectedModel.family == ModelFamily.CLAUDE) ClaudeTerracotta else GeminiBlue
     val voice = isRecordingAudio || isLiveDictating || isTranscribingAudio
@@ -651,11 +659,31 @@ fun ChatInputBar(
                                 onRemoveAttachment, onRetryAttachment, selectedModel, onOpenModelSelector)
                         }
                     }
-                    QueuedMessagesCard(queuedMessages, onSendQueuedNow, onDeleteQueued)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = messageQueue != null && appQueue != null,
+                        enter = queueEnter(), exit = queueExit()
+                    ) {
+                        if (messageQueue != null && appQueue != null) {
+                            AppQueueCard(
+                                messageQueue, appQueue, queueEnabled,
+                                hasQuestion = queueQuestion, agentStatus = queueAgentStatus,
+                                onRetryRead = onRetryQueueRead, onAgentStatus = onQueueAgentStatus,
+                                onReviewRequest = onReviewQueueRequest,
+                                onShowContext = { coroutineScope.launch { accessoryScroll.animateScrollTo(0) } },
+                                onShowAgentQueue = {
+                                    coroutineScope.launch { accessoryScroll.animateScrollTo(accessoryScroll.maxValue) }
+                                }
+                            )
+                        }
+                    }
+                    key(agent, cascadeId) {
+                        QueuedMessagesCard(queuedMessages, onSendQueuedNow, onDeleteQueued,
+                            agy = agent == ai.antigem.domain.model.AgentKind.AGY)
+                    }
                 }
             }
             val gap = when {
-                queuedMessages.isNotEmpty() || attachments.isNotEmpty() -> 8.dp
+                appQueue != null || queuedMessages.isNotEmpty() || attachments.isNotEmpty() -> 8.dp
                 // The 48 dp chip targets already leave 10 dp below their visible pills.
                 chipsVisible -> 0.dp
                 else -> 14.dp
@@ -713,8 +741,8 @@ fun ChatInputBar(
                         onCall = onStartVoiceCall.takeUnless { isLiveDictating }, callActive = voiceCallActive,
                         onDictate = if (voiceEnabled && !isStreaming && !voice) ::startLiveDictation else null,
                         action = action,
-                        blocked = if (!sending) null else blocked ?: L.chat.screen.chooseApiModel.takeIf { needsApiModel },
-                        warning = sending && (isBackgroundActive || isStreaming),
+                        blocked = if (!sending || offerOffline) null else blocked ?: L.chat.screen.chooseApiModel.takeIf { needsApiModel },
+                        warning = sending && !sideQuestion && (isBackgroundActive || (isStreaming && !addingToQueue && !steering)),
                         separateStop = isStreaming && canSend, onStop = onStopStreaming,
                         onPrimary = {
                             when (action) {

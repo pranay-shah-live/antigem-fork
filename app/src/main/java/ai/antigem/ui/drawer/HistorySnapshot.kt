@@ -43,6 +43,9 @@ internal data class HistoryOptions(
     val teamVersion: Long = 0,
     val accountScope: String? = null,
     val promptSearchVersion: Int = 0,
+    val categories: ChatFolderIndex = ChatFolderIndex.Empty,
+    val groupByCategory: Boolean = false,
+    val collapsed: Set<String> = emptySet(),
 )
 
 internal class HistoryInput(

@@ -358,13 +358,7 @@ internal fun ActivityCard(
     Column(
         Modifier
             .widthIn(min = 220.dp, max = 340.dp)
-<<<<<<< HEAD
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(AppColors.card.copy(alpha = 0.9f), AppColors.card.copy(alpha = 0.95f))))
-            .border(1.dp, Brush.linearGradient(listOf(accent.copy(alpha = 0.7f), Color.White.copy(alpha = 0.05f), accent.copy(alpha = 0.25f))), shape)
-=======
             .jarvisConversationSurface(fullscreen = false, accent = accent)
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         SiriWaves(phase, level, Modifier.fillMaxWidth().height(if (quiet && phase == Phase.SPEAKING) 26.dp else 44.dp))
@@ -412,26 +406,7 @@ private fun SendMeter(progress: Float, holding: Boolean, auto: Boolean) {
         if (!holding && auto) {
             val p by animateFloatAsState(progress, tween(120), label = "send")
             val shown by animateFloatAsState(if (progress > 0f) 1f else 0f, tween(if (progress > 0f) 220 else 160), label = "sendAlpha")
-<<<<<<< HEAD
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.06f))
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(p)
-                        .fillMaxHeight()
-                        .alpha(shown)
-                        .clip(RoundedCornerShape(50))
-                        .background(Brush.horizontalGradient(listOf(AppColors.primary, AppColors.secondary)))
-                )
-            }
-=======
             JarvisSendTrack(p, shown)
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
             Spacer(Modifier.height(4.dp))
         }
         Text(hint, color = Color.White.copy(alpha = 0.5f), fontSize = 10.5.sp)
@@ -662,11 +637,7 @@ private fun FullScreenJarvis(
     Box(
         Modifier
             .fillMaxSize()
-<<<<<<< HEAD
-            .background(Brush.verticalGradient(listOf(AppColors.surface, AppColors.card.copy(alpha = 0.9f))))
-=======
             .jarvisConversationSurface(fullscreen = true, accent = accentOf(phase))
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
             // swallow touches so nothing behind the overlay is hit by accident (not a clickable: that would make the whole
             // screen one TalkBack item)
             .pointerInput(Unit) { detectTapGestures { } },
@@ -831,38 +802,6 @@ fun JarvisOrb(phase: Phase, level: Float, size: Dp) {
     )
     val fill = if (avatar != null) JarvisPreferences.avatarScale.state.collectAsState().value.coerceIn(0.6f, 1f) else 1f
     Canvas(Modifier.size(size)) {
-<<<<<<< HEAD
-        val c = Offset(this.size.width / 2, this.size.height / 2)
-        val r = this.size.minDimension / 2
-        val grow = when (phase) {
-            Phase.LISTENING, Phase.SPEAKING -> 1f + smooth * 0.35f
-            else -> breathe
-        }
-        drawCircle(AppColors.card.copy(alpha = 0.9f), radius = r, center = c)
-        for (i in 1..3) {
-            drawCircle(color.copy(alpha = (0.2f - i * 0.05f).coerceAtLeast(0.03f)), radius = (r * (0.62f + i * 0.12f) * grow).coerceAtMost(r), center = c)
-        }
-        drawCircle(color.copy(alpha = 0.55f), radius = r * 0.93f, center = c, style = Stroke(width = r * 0.05f))
-        if (avatar != null) {
-            // a picture can't blink or talk: it pulses a little with the voice instead
-            val pulse = if (phase == Phase.LISTENING || phase == Phase.SPEAKING) 1f + smooth.coerceIn(0f, 1f) * 0.08f else 1f
-            drawAvatar(avatar, c, r * 0.8f * fill * pulse)
-        } else {
-            drawJarvisBot(
-                c, r * 1.3f, color,
-                lookX = if (phase == Phase.THINKING) glance else 0f,
-                mouth = if (phase == Phase.SPEAKING) smooth else 0f,
-                eyeGrow = if (phase == Phase.LISTENING) 1f + smooth * 0.35f else 1f
-            )
-        }
-        if (phase == Phase.THINKING) {
-            drawArc(
-                Color.White.copy(alpha = 0.9f), startAngle = spin, sweepAngle = 110f, useCenter = false,
-                topLeft = Offset(c.x - r * 0.86f, c.y - r * 0.86f), size = Size(r * 1.72f, r * 1.72f),
-                style = Stroke(width = r * 0.07f, cap = StrokeCap.Round)
-            )
-        }
-=======
         // A listening or speaking orb never consumes the thinking animation's clock.
         if (phase == Phase.THINKING) drawActiveOrb(phase, avatar, fill, spin = spin,
             breathe = breathe, glance = if (avatar == null) glance else 0f)
@@ -904,7 +843,6 @@ internal fun DrawScope.drawActiveOrb(
             topLeft = Offset(c.x - r * 0.86f, c.y - r * 0.86f), size = Size(r * 1.72f, r * 1.72f),
             style = Stroke(width = r * 0.07f, cap = StrokeCap.Round)
         )
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
     }
 }
 

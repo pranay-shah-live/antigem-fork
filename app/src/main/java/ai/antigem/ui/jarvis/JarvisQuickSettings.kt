@@ -60,14 +60,8 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.i18n.L
-<<<<<<< HEAD
-import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.LocalTalkBackOn
-import ai.antigem.ui.components.a11yMinTouchTarget
-=======
 import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.components.settingsFocusRing
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
 
 /** The switches that can sit in the Jarvis panel's quick row (pinned in the quick settings sheet). */
 enum class QuickSwitch(val id: String, private val titleText: () -> String) {
@@ -218,19 +212,10 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 JarvisBotIcon(28.dp, AppColors.primary)
                 Spacer(Modifier.width(10.dp))
-<<<<<<< HEAD
-                Column(Modifier.weight(1f)) {
-                    Text(L.common.quickSettings, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                    Text(L.jarvis.quickSettings.appliesFromTheNextTimeThe, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 11.5.sp)
-                }
-                Box(Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(40.dp).clip(CircleShape).clickable(role = Role.Button) { onClose() }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Close, L.common.close, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-=======
                 Text(L.common.quickSettings, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f).semantics { heading() })
                 Box(Modifier.size(48.dp).clip(CircleShape).settingsFocusRing().clickable(role = Role.Button) { onClose() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Close, L.common.close, tint = Color.White.copy(alpha = 0.7f))
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
                 }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
@@ -266,23 +251,6 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     QuickSwitch.entries.forEach { q ->
                         val on = q in pins
-<<<<<<< HEAD
-                        Text(
-                            (if (on) "✓ " else "+ ") + q.title,
-                            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), fontSize = 12.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (on) AppColors.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
-                                .border(1.dp, if (on) AppColors.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f), RoundedCornerShape(50))
-                                // a checkbox for TalkBack: its name without the "✓ " / "+ " mark
-                                .semantics { contentDescription = q.title }
-                                .toggleable(value = on, role = Role.Checkbox) {
-                                    val next = if (on) pins - q else pins + q
-                                    P.quickPins.set(next.joinToString(",") { it.id })
-                                }
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
-                        )
-=======
                         Box(Modifier.settingsFocusRing().toggleable(value = on, role = Role.Checkbox) {
                             val next = if (on) pins - q else pins + q
                             P.quickPins.set(next.joinToString(",") { it.id })
@@ -297,7 +265,6 @@ fun JarvisQuickSettings(onClose: () -> Unit, floating: Boolean = false) {
                                 Text(q.title, color = ink, fontSize = 12.sp)
                             }
                         }
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
@@ -330,18 +297,6 @@ private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSe
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 2.dp).selectableGroup()) {
         options.forEach { (value, label) ->
             val on = value == selected
-<<<<<<< HEAD
-            Text(
-                label, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), fontSize = 12.5.sp,
-                fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (on) AppColors.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
-                    .border(1.dp, if (on) AppColors.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(50))
-                    .selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            )
-=======
             Box(Modifier.settingsFocusRing().selectable(selected = on, role = Role.RadioButton) { onSelect(value) }
                 .heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                 val shape = RoundedCornerShape(18.dp)
@@ -354,7 +309,6 @@ private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSe
                         fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
         }
     }
 }
@@ -363,15 +317,9 @@ private fun QsChoice(options: List<Pair<String, String>>, selected: String, onSe
 private fun QsSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, shown: String, onChange: (Float) -> Unit) {
     Column(Modifier.padding(top = 4.dp)) {
         // the slider below says both
-<<<<<<< HEAD
-        Row(Modifier.clearAndSetSemantics { }) {
-            Text(label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text(shown, color = AppColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-=======
         SettingsActions(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.SpaceBetween) {
             Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
             Text(shown, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium)
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
         }
         Slider(
             value = value.coerceIn(range), onValueChange = onChange, valueRange = range,
@@ -384,15 +332,9 @@ private fun QsSlider(label: String, value: Float, range: ClosedFloatingPointRang
 @Composable
 private fun QsLink(label: String, onClick: () -> Unit) {
     Text(
-<<<<<<< HEAD
-        label, color = AppColors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, AppColors.primary.copy(alpha = 0.35f), RoundedCornerShape(50)).clickable(role = Role.Button) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-=======
         label, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(RoundedCornerShape(22.dp)).border(1.dp, Cyan.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
             .settingsFocusRing().clickable(role = Role.Button) { onClick() }.heightIn(min = 48.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp)
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
     )
 }

@@ -236,7 +236,7 @@ internal fun HomeScreenSettingsCard(
                     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
                     val columns = ((maxWidth + 6.dp) / (76.dp * scale + 6.dp)).toInt().coerceAtLeast(1)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HomeAction.entries.filter { it.availableFor(enabled) }.chunked(columns).forEach { actions ->
+                        HomeAction.entries.filter { it != HomeAction.VOICE_NOTES && it != HomeAction.QUICK && it.availableFor(enabled) }.chunked(columns).forEach { actions ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 actions.forEach { a ->
                                     Column(
@@ -869,3 +869,15 @@ private fun Hint(text: String) {
 
 @Composable
 private fun subtle() = MaterialTheme.colorScheme.onSurfaceVariant
+
+@Composable
+private fun CapturePinAction(icon: ImageVector, title: String, onPin: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().settingsFocusRing().clickable(role = Role.Button, onClick = onPin)
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}

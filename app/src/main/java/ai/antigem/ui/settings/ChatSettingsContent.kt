@@ -204,10 +204,6 @@ internal fun ChatSettingsContent(
                 COMMANDS, AGY_RULES, AGY_PROJECTS, AGY_APPROVAL, LOCAL, LOCAL_RUNTIME, LOCAL_MODELS, LOCAL_DEFAULTS,
                 CLAUDE, OPENCODE, CODEX, DSH, CLAUDE_PAGE, OPENCODE_PAGE, CODEX_PAGE, DSH_PAGE ->
                     AgentDestination(vm, visit, nav, agentStatuses)
-<<<<<<< HEAD
-=======
-                MESSAGE_QUEUE -> MessageQueueSettings(vm.messageQueue)
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
                 STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS -> StemRenderingScreen(section, nav::open)
                 TEAMS, TEAMS_HISTORY, TEAMS_FRESH, TEAMS_NOTIFICATIONS,
                 TEAMS_BUDGET, TEAMS_KNOWLEDGE, TEAMS_RULE, TEAMS_CARRY ->

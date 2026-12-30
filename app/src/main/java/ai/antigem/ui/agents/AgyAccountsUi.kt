@@ -10,6 +10,7 @@ import ai.antigem.ui.settings.components.SettingsActions
 import ai.antigem.ui.settings.search.searchableSetting
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,10 +58,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ai.antigem.i18n.L
-import ai.antigem.ui.settings.SettingsSection
-import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.settings.components.SettingsActions
 
 /** A question before an action: what is asked and what each answer does. */
 private class AccountsAsk(val title: String, val text: String, val confirm: String, val destructive: Boolean = false,

@@ -324,20 +324,20 @@ object JarvisTasks {
     /** Sends a follow-up, a correction or a new direction to the task. With [interrupt] a running task is stopped first. */
     suspend fun reply(id: String, message: String, interrupt: Boolean, brief: String? = null): String {
         val t = find(id) ?: return "No task with that id. Use jarvis_task_list."
-        return reply(t, message, interrupt)
+        return reply(t, message, interrupt, brief)
     }
 
-    private suspend fun reply(t: Task, message: String, interrupt: Boolean): String {
-        if (t.agent != AgentKind.AGY) return sendReply(t, message, interrupt)
+    private suspend fun reply(t: Task, message: String, interrupt: Boolean, brief: String? = null): String {
+        if (t.agent != AgentKind.AGY) return sendReply(t, message, interrupt, brief)
         if (!sendingAgy.add(t.id)) return "A message is already being sent to this task."
         try {
-            return sendReply(t, message, interrupt)
+            return sendReply(t, message, interrupt, brief)
         } finally {
             sendingAgy.remove(t.id)
         }
     }
 
-    private suspend fun sendReply(t: Task, message: String, interrupt: Boolean): String {
+    private suspend fun sendReply(t: Task, message: String, interrupt: Boolean, brief: String? = null): String {
         val text = message.trim()
         if (text.isEmpty()) return "The message is empty."
         val awaitingAgy = t.agyTurn != null && t.active && t.state != State.STALLED
@@ -352,6 +352,7 @@ object JarvisTasks {
             while (isRunningNow(t) && w < 24) { delay(500); w++ }
             if (t.agent == AgentKind.AGY && isRunningNow(t)) return "The task is still stopping. Nothing was sent."
         }
+        var agyTurn: AgyTaskTurn? = null
         // the user's every-message entries allowed for Jarvis go along with each follow-up
         val outgoing = (if (brief.isNullOrBlank()) "" else PromptExpansion.hidden(brief) + "\n") +
             ai.antigem.data.context.GlobalContext.taskFollowUp(PromptExpansion.expand(text))

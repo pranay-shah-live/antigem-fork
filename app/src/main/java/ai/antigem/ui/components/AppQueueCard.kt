@@ -51,19 +51,12 @@ internal fun AppQueueCard(
     LaunchedEffect(view.turn) {
         if (view.turn != null && confirmSend?.second != view.turn) confirmSend = null
     }
-<<<<<<< HEAD
     // Hold automatic delivery while a dialog is open. Moving between dialogs
     // must not briefly release a composer steer or arm the next automatic send.
     val hold = edit?.id ?: confirmSend?.first ?: drag ?: explain?.takeIf { showingHelp }
         ?: if (clear || menu) "options" else null
     DisposableEffect(manager, key) { onDispose { manager.editing(null) } }
     SideEffect { manager.editing(hold) }
-=======
-    DisposableEffect(manager, key, edit, clear, drag, menu, confirmSend) {
-        manager.editing(edit?.id ?: confirmSend?.first ?: drag ?: if (clear || menu) "options" else null)
-        onDispose { manager.editing(null) }
-    }
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
     QueueSurface(accent, Modifier.padding(top = 6.dp)) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +276,6 @@ internal fun AppQueueCard(
     }
 }
 
-<<<<<<< HEAD
 private fun QueueBlock.explanation(agentStatus: String?): String = when (this) {
     QueueBlock.RESTORING -> L.queue.restoring
     QueueBlock.UNCONFIRMED -> L.queue.unconfirmed
@@ -324,8 +316,6 @@ internal fun QueueWaitDialog(
     )
 }
 
-=======
->>>>>>> 77f47736 (fix(ui): improve settings previews, responsive layouts, TalkBack accessibility and loading behavior, and remove dropdown shadows globally)
 /** Shared with the Settings specimen, which has no manager, delivery key or input handlers. */
 @Composable
 internal fun QueueSurface(accent: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier,

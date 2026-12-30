@@ -144,6 +144,7 @@ class AgyChatBackend(
     private val _isStreaming = MutableStateFlow(false)
     private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
     override val queueTurn: kotlinx.coroutines.flow.StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
+    private var queuePrompt: String? = null
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
 
     private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
@@ -2535,6 +2536,7 @@ class AgyChatBackend(
             composerId?.let { store.onSendCancelled(it) }
         }
         val conv = _currentConversation.value?.takeIf { it.agent == kind } ?: return reject()
+        val steer = delivery?.steerTurn
         val text = content.trim()
         if (content.isBlank() && (delivery?.message?.attachments ?: _attachments.value).isEmpty()) return reject()
 

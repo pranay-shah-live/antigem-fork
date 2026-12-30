@@ -1046,18 +1046,6 @@ class DshChatBackend(
             store.onSendCancelled(clientId)
             return
         }
-        val compacting = isCompact(command) && attachedId == id
-        if (start != null && !start.beginWrite()) {
-            running.remove(id)
-            publishConversations()
-            if (attachedId == id) {
-                transcript.removeLocalPrompt(clientId)
-                if (coldStart) serverStarted()
-                emitNow()
-            }
-            store.onSendCancelled(clientId)
-            return
-        }
         if (compacting) {
             transcript.compactPending = true
             emitNow()
