@@ -54,7 +54,7 @@ private sealed class ShareStep {
 fun IncomingShareDialog(
     items: List<IncomingItem>,
     vm: ai.antigem.ui.chat.ChatViewModel,
-    onChat: (ai.antigem.domain.model.AgentKind, ai.antigem.domain.model.Conversation?, String) -> Unit,
+    onChat: (ai.antigem.domain.model.AgentKind, ai.antigem.domain.model.Conversation?, String, List<IncomingItem>) -> Unit,
     onOpenInEditor: (IncomingItem) -> Unit,
     onPreviewMarkdown: (IncomingItem) -> Unit,
     onOpenSavedInIde: (path: String, name: String, size: Long) -> Unit,
@@ -222,8 +222,12 @@ fun IncomingShareDialog(
                         fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(14.dp))
-                    LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(items) { IncomingPreview(it) }
+                    if (single?.uri != null && single.mime.startsWith("image/")) {
+                        ShareImage(single)
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(items) { IncomingPreview(it) }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
                     ShareOption(Icons.Outlined.Chat, "Add to chat", "Choose a conversation and review before sending", recommended = true) {

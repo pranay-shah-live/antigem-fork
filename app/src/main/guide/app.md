@@ -384,3 +384,5 @@ The queue uses the original chat, host, project, model and permission mode. Keep
 PDF search highlights matching text on the current result page. **Find next** continues to the next matching page and wraps at the end. Shared page images omit the highlights.
 
 If a new chat disappeared before its first send, open an idle chat with the same agent, host and project and an empty queue. In **+ → Offline messages**, choose **Recover here**. This moves the message to that chat’s queue with its current model and permission mode. Review and send manually. An unconfirmed send must be resolved in its original chat.
+
+Tap an incoming screenshot to inspect it at full size. In **Add to chat**, uncheck any files you want to leave out before selecting a destination. The same selection applies to chat presets.

@@ -1150,7 +1150,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             delay(25_000L)
             if (sharedDraft.compareAndSet(draft, null)) {
                 AppToastHelper.showToast("Could not open the selected chat. Choose a destination again.", ChatToastType.ERROR)
-                ai.antigem.data.files.IncomingShare.restore(items)
+                val incoming = ai.antigem.data.files.IncomingShare
+                val restored = if (text.isNotBlank()) items + incoming.textItem(text, null) else items
+                if (restored.isNotEmpty()) incoming.restore(restored)
             }
         }
     }

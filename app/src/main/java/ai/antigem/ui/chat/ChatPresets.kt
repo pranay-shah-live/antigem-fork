@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-internal data class PresetRequest(val id: String? = null, val items: List<IncomingItem> = emptyList(), val text: String = "")
+internal data class PresetRequest(val id: String? = null, val items: List<IncomingItem> = emptyList(), val text: String = "", val origin: List<IncomingItem>? = null)
 
 internal object ChatPresets {
     val request = MutableStateFlow<PresetRequest?>(null)
@@ -141,6 +141,7 @@ internal fun PresetHost(vm: ChatViewModel, onOpen: () -> Unit) {
                             Button({
                                 perform {
                                     val target = AgyAccessTarget.capture(vm.authPreferences)
+                                    check(request.origin == null || ai.antigem.data.files.IncomingShare.pending.value === request.origin) { "Shared files changed. Choose them again." }
                                     check(target.ownerKey("") == preset.owner) { "Reconnect to ${preset.hostName} first" }
                                     check(preset.agent in vm.enabledAgents.value) { "Enable this agent first" }
                                     check(vm.currentConversation.value != null && vm.sharedDraft.value == null) { "Wait for chat startup or a pending share" }
@@ -159,7 +160,7 @@ internal fun PresetHost(vm: ChatViewModel, onOpen: () -> Unit) {
                                     if (project != null) check(HostFileUri.sameFolder(new.workspaceUri, project.path)) { "Project changed" }
                                     onOpen()
                                     vm.stageShare(preset.agent, new.id, request.items, preset.compose(request.text))
-                                    if (request.items.isNotEmpty()) ai.antigem.data.files.IncomingShare.clearIf(request.items)
+                                    request.origin?.let { ai.antigem.data.files.IncomingShare.clearIf(it) }
                                     ChatPresets.request.value = null
                                 }
                             }, enabled = !busy) { Text("Open draft") }

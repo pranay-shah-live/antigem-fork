@@ -1130,7 +1130,7 @@ class MainActivity : ComponentActivity() {
                                     ai.antigem.ui.files.IncomingShareDialog(
                                         items = items,
                                         vm = chatViewModel,
-                                        onChat = { agent, chat, prompt ->
+                                        onChat = { agent, chat, prompt, selected ->
                                             if (agent in chatViewModel.enabledAgents.value && chatViewModel.sharedDraft.value == null) {
                                                 if (chat == null) {
                                                     nav.rememberMainChat()
@@ -1143,8 +1143,8 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 val id = chat?.id ?: chatViewModel.currentConversation.value?.takeIf { it.agent == agent }?.id
                                                 if (id != null) {
-                                                    chatViewModel.stageShare(agent, id, items, prompt)
-                                                    ai.antigem.data.files.IncomingShare.clear()
+                                                    chatViewModel.stageShare(agent, id, selected, prompt)
+                                                    ai.antigem.data.files.IncomingShare.clearIf(items)
                                                 }
                                             } else ai.antigem.ui.components.AppToastHelper.showToast("Chat unavailable or another share is pending", ai.antigem.ui.components.ChatToastType.INFO)
                                         },
