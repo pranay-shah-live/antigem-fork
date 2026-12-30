@@ -18,11 +18,11 @@ const staleAgyStopWait = 3 * time.Second
 // busy"), so the hub could not patch the binary and failed to start. Only processes running this exact file are
 // touched, and only for this app's user.
 func stopAgyRunningFrom(target string) {
-	resolved, err := filepath.EvalSymlinks(target)
+	want, err := os.Stat(target)
 	if err != nil {
-		resolved = target
+		return
 	}
-	pids := runningFrom(resolved)
+	pids := runningFrom(want)
 	if len(pids) == 0 {
 		return
 	}
@@ -30,16 +30,18 @@ func stopAgyRunningFrom(target string) {
 		_ = syscall.Kill(pid, syscall.SIGTERM)
 	}
 	deadline := time.Now().Add(staleAgyStopWait)
-	for len(runningFrom(resolved)) > 0 && time.Now().Before(deadline) {
+	for len(runningFrom(want)) > 0 && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 	}
-	for _, pid := range runningFrom(resolved) {
+	for _, pid := range runningFrom(want) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 }
 
-// runningFrom lists the other processes whose executable is path.
-func runningFrom(path string) []int {
+// runningFrom lists the other processes running the same file as want. It compares the file itself (device and
+// inode), not its path text: the hub's path and the path the kernel reports can differ for one file (an app's home
+// folder seen through another name), so a text match missed the old agy.
+func runningFrom(want os.FileInfo) []int {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return nil
@@ -51,8 +53,8 @@ func runningFrom(path string) []int {
 		if err != nil || pid == self {
 			continue
 		}
-		exe, err := os.Readlink(filepath.Join("/proc", e.Name(), "exe"))
-		if err == nil && exe == path {
+		exe, err := os.Stat(filepath.Join("/proc", e.Name(), "exe"))
+		if err == nil && os.SameFile(exe, want) {
 			pids = append(pids, pid)
 		}
 	}
