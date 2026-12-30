@@ -1,9 +1,13 @@
 {
-  "version_code": 2810000,
-  "version_name": "F2.8.1",
+  "version_code": 2820000,
+  "version_name": "F2.8.2",
   "min_supported_version_code": 2,
   "changelog": [
-    "Chat jump button now reverses to a jump-to-top arrow when scrolling up (works in regular and Team chats), with smooth rotation and a fork lock to preserve it across merges"
+    "/btw side questions show Markdown: lists, tables and highlighted code",
+    "Imported upstream updates: chat folders with project filters and bulk moves, PDF region selection with search and reading mode, Quick Settings and launcher actions, voice notes that keep recording in the background, sharing into reviewed drafts, and fewer microphone beeps in hands-free Jarvis",
+    "A sent message stays marked as pending until the agent accepts it",
+    "Phone tools stay connected: when you connect to a server, its agent settings are updated, including after switching between the full app and Antigem Lite",
+    "Antigravity MCP changes say when they could not be confirmed, with a refresh to retry"
   ],
   "is_critical": false,
   "beta": {
