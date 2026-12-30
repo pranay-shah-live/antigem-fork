@@ -7,6 +7,10 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## F2.8.3 · 2026-12-30
+
+1. The Antigravity hub starts again after an update when an older agy is still running (no more "text file busy" Security Error)
+
 ## F2.8.2 · 2026-12-30
 
 1. /btw side questions show Markdown: lists, tables and highlighted code
