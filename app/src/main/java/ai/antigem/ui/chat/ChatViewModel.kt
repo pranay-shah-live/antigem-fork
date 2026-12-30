@@ -73,6 +73,8 @@ data class PendingToolApproval(
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     val authPreferences = AuthPreferences(application)
+    private val folderState = lazy { ai.antigem.data.folders.FolderController(this, viewModelScope) }
+    internal val chatFolders by folderState
     private val authPrefs get() = authPreferences
     private val store = ai.antigem.data.agent.ChatSessionStore()
     val agyBackend: ai.antigem.data.agent.agy.AgyChatBackend = ai.antigem.data.agent.agy.AgyChatBackend(
@@ -269,6 +271,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val isFreshChat = cur == null || cur.isEmptyDraft(messages.value, dmHandoff.value)
         if (isFreshChat && cur?.agent != agent) {
             startNewChat(useSharedDraft = cur == null || cur.id == store.newChatDraftId.value)
+            if (cur != null && folderState.isInitialized()) {
+                store.currentConversation.value?.takeIf { it.agent == agent }?.let {
+                    chatFolders.adopted(cur.agent, cur.id, it.id, agent)
+                }
+            }
             if (linked != null) {
                 teams.unlinkEmptyChat(cur.id)
                 store.currentConversation.value?.takeIf { it.agent == agent }?.let { teams.linkEmptyChat(it.id, linked) }
@@ -2790,6 +2797,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { watchOffline(application) }
         store.onSendCancelled = { id -> viewModelScope.launch { finishSend(id, restore = true) } }
         store.onSendQueued = { id -> viewModelScope.launch { finishSend(id, restore = false) } }
+        store.beforeThreadMoved = { agent, from, to ->
+            if (folderState.isInitialized()) chatFolders.beforePublish(agent, from, to)
+        }
         store.bindQueue(viewModelScope, { agent, chat, failed, stopped ->
             startingSends.remove(queueKey(agent, chat))?.let {
                 if (failed || stopped) promptDisplayed(it)

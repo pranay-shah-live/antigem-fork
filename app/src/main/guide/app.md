@@ -83,6 +83,26 @@ Open Settings → Chat & navigation → Sidebar. Turn on **Show agent filter row
 
 Turn on **Show agent icons on chats** to add an icon beside each title. Turn on **Use color for chat icons** to show agent colors independently of the new-chat picker. Agent names, project names and time since last activity have separate switches. Project names are omitted when the workspace is already selected or chats are grouped by workspace. **Icons in the All chats menu** affects only the dropdown.
 
+## Organize chats in folders
+
+Open the sidebar and tap **Manage folders** beside **All folders**, or open the **All chats** menu. Tap **New folder**, enter a name, choose an icon and color, then save. Use the arrows in **Manage folders** to reorder folders. The pencil changes a name, icon or color.
+
+From an open chat’s ⋮ menu or a long press on a sidebar chat, choose **Move to folder**. Choose **General** to remove the assignment. You can do this while a reply runs. A folder only organizes the list. The agent, files, host and project stay the same. Subagents follow their parent. Pinned chats remain at the top and keep their folder membership.
+
+For several chats, long-press a chat, choose **Select chats**, select more titles and tap **Move to folder**. In **By folder**, hold the drag handle beside a chat and drop it on a visible folder heading. Tap the handle for the full picker. **Undo** reverses a move or deletion until another folder edit. Deleting a folder returns its chats to **General**.
+
+## Filter by project and folder
+
+Use **All projects** to choose a working directory and **All folders** to choose a custom folder. Both filters apply together, including in search. Reset each independently. Choose **By date**, **By project** or **By folder** to change how matching chats are grouped. Tap a folder heading to collapse or expand it.
+
+Tap **+** beside a folder or **New chat** in **Manage folders** to start a draft inside it. The sidebar’s top **+** uses the selected folder filter. Choose the actual project from the new chat header before sending. The project filter only limits the list. Use **Folder** in the new chat’s ⋮ menu to change the draft’s folder.
+
+## Folder appearance and backup
+
+Open **Settings → Chat & navigation → Sidebar**. **Group chats by** sets the normal sidebar view. You can hide the folder filter, icons, colors, counts, running indicators and drag handles, or show folder names under titles. When the filter is hidden, open **All chats → Folder filter**.
+
+Folders stay on this Android device. Assignments match the agent and host, plus the account when available. Reconnect to the original host and account if a chat is missing. **Back up chat folders** saves folder names, icons, order and assignments to a file. Keep the file private. **Restore chat folders** replaces this device’s folder organization for all hosts and accounts. It does not restore deleted chats, messages or files.
+
 ## Export a chat
 Open the chat’s ⋮ menu or long-press it in the sidebar. Choose **Export Markdown (.md)** or **Export Standalone HTML**. When the export finishes, tap **Open** or find the file in **Downloads/AntiGem/Exports**.
 
@@ -92,7 +112,7 @@ For large chats, stay connected to the same host and leave enough free space for
 Open Settings → Chat & navigation → Math & diagrams. Choose **Preview format** to inspect an example without changing any switches. A disabled format shows its source. Turn on the matching format to see a small illustration. For the full renderer, open **Syntax & examples**. Formats marked **Requires the offline bundle** need the download on this device.
 
 ## Find Codex subagents
-Open the chat sidebar and find the Codex chat that started the work. Tap the number and arrow beside its title to expand its subagents. Tap a child to open its conversation. A child with its own number can also be expanded. If a filter hides the parent, switch to **All chats** and **All projects**.
+Open the chat sidebar and find the Codex chat that started the work. Tap the number and arrow beside its title to expand its subagents. Tap a child to open its conversation. A child with its own number can also be expanded. If a filter hides the parent, switch to **All chats**, **All projects** and **All folders**.
 
 In the parent chat, a tool card that identifies one spawned thread also offers **Open subagent chat**. If you missed a live update, reopen the parent chat to load its saved subagent activity.
 

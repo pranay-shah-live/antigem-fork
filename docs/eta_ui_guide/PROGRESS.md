@@ -1,5 +1,9 @@
 # Eta UI progress
 
+### 2026-12-30 · Sidebar folders and independent project filter
+
+Compared [Eta’s pinned ConversationPanePanel](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/pane/ConversationPanePanel.kt) folder, move and multi-select actions. Phase 6 keeps AntiGem’s Material drawer, header, search dock, project selector, pin lane, active chat and subagent tree. User folders add independent filter and grouping choices, native drag handles and a menu alternative. Sidebar Settings uses local preview data, grouped controls and searchable labels. Device review pending for small widths, TalkBack, keyboard focus, grouping during streaming, collapse state and drag/drop.
+
 ### 2026-12-30 · Chat fades and saved Antigravity accounts
 
 [Issue #510](https://github.com/antigem/antigem/issues/510) · Phases 2, 3, 5 and 8.8. Compared Mangi-11/Eta [0fbbd4b](https://github.com/Mangi-11/Eta/tree/0fbbd4b0b1a3559815bbc3f2cb830db529775e95) (GPL-3.0), AgentAppShell, TopBarBackdrop, AgentModelPicker, GlassBackdrop, AgentChatBody and AgentChatInputBar. Android conversations use a translucent gradient without progressive blur. The empty chat gets a lighter wash. Keep the wallpaper mask behind the taller composer and soften the flat editor fill and plain footer. Other headers retain their opaque fallback. Live blur, project and agent controls are unchanged.

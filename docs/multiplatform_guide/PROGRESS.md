@@ -337,3 +337,7 @@ Scoped work for [Phase 27](27.md#storage-analyzer--scoped-implementation-23-dece
 ### 2026-12-30 · Android attachment and queue integration
 
 Android's inbound sheet now offers a reviewed chat attachment action (part of DL12). Device transfer and the DL12 acceptance checklist remain separate. Shared Kotlin carries the preset data and optional offline queue metadata. Android owns local preset storage, URI permissions, host capture, notifications, rendering, microphone and audio sessions. The existing queue writer persists media and reserves offline sends. No bridge change or desktop UI handoff. Verification pending at the user's request. Review interrupted writes, reconnect, host switches, large attachments and process loss before release.
+
+### 2026-12-30 · Local chat folder organization
+
+Shared chat models and portable history snapshots distinguish custom folders from execution workspaces. SQLite, local style choices and document picker backup are Android-owned. Main and floating windows share a database and keep independent navigation state. The existing Codex thread transition offers a client metadata callback before publication, with a no-op default for other clients. No new bridge protocol, desktop folder UI or Device Link sync. Shared history and Android database cases added. Compilation, tests, device evidence and performance measurements remain pending.

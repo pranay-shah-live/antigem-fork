@@ -1501,6 +1501,7 @@ class CodexChatBackend(
     /** A new chat got its thread id: the app's temporary id is replaced everywhere (on [worker]). */
     private suspend fun remap(tempId: String, threadId: String, draft: Draft? = currentDraft) {
         if (draft?.id == tempId) draft.threadId = threadId
+        store.beforeThreadMoved(kind, tempId, threadId)
         store.onThreadMoved(kind, tempId, threadId)
         synchronized(created) { created.add(threadId) }
         val local = localConversations.remove(tempId)
@@ -1521,7 +1522,8 @@ class CodexChatBackend(
     }
 
     /** The chat on screen continues as thread [newId] (moved to another provider); its old id is replaced (on [worker]). */
-    private fun rekey(oldId: String, newId: String) {
+    private suspend fun rekey(oldId: String, newId: String) {
+        store.beforeThreadMoved(kind, oldId, newId)
         store.onThreadMoved(kind, oldId, newId)
         synchronized(created) { created.add(newId) }
         if (attachedId == oldId) {

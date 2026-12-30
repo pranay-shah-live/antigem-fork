@@ -7718,7 +7718,7 @@
     "settings.personal.chatHeader": "Header shortcuts",
     "settings.personal.chatHeaderHint": "Arrange chat header icons and buttons",
     "settings.personal.chatSidebar": "Sidebar",
-    "settings.personal.chatSidebarHint": "Agent filters, chat icons, names, projects and times",
+    "settings.personal.chatSidebarHint": "Agent filters, custom folders, grouping, chat icons, names, projects and times",
     "settings.personal.pillHandle": "Main pill & icons",
     "settings.personal.pillHandleHint": "Handle size, style, symbol, icon direction and auto-collapse",
     "settings.personal.pillPagesHint": "Show, hide and reorder pages",

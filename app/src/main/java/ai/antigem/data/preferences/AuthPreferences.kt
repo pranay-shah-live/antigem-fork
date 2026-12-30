@@ -144,6 +144,7 @@ class AuthPreferences(val context: Context) {
         val COMMAND_SANDBOX_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("command_sandbox_enabled")
         val REQUIRE_APPROVAL_FOR_FILE_EDITS = androidx.datastore.preferences.core.booleanPreferencesKey("require_approval_for_file_edits")
         val DEFAULT_APPROVAL_SCOPE = stringPreferencesKey("default_approval_scope")
+        val GROUP_CHATS_BY_FOLDER = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_folder")
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
         val GROUP_AGENT_STEPS = androidx.datastore.preferences.core.booleanPreferencesKey("group_agent_steps")
         val GROUP_STEPS_MIN = androidx.datastore.preferences.core.intPreferencesKey("group_steps_min")
@@ -567,6 +568,14 @@ class AuthPreferences(val context: Context) {
         currentEdgeHeaderName = name.trim().ifBlank { DEFAULT_EDGE_HEADER_NAME }
         currentEdgeHeaderValue = value.trim()
         syncPrefs.edit().putString("edge_header_name", currentEdgeHeaderName).putString("edge_header_value", currentEdgeHeaderValue).commit()
+    }
+
+    val chatGrouping = context.dataStore.data.map { prefs ->
+        when {
+            prefs[GROUP_CHATS_BY_FOLDER] == true -> ai.antigem.domain.model.ChatGrouping.FOLDER
+            prefs[GROUP_CHATS_BY_WORKSPACE] == true -> ai.antigem.domain.model.ChatGrouping.PROJECT
+            else -> ai.antigem.domain.model.ChatGrouping.DATE
+        }
     }
 
     val groupChatsByWorkspace: Flow<Boolean> = context.dataStore.data.map { it[GROUP_CHATS_BY_WORKSPACE] ?: false }
@@ -1211,9 +1220,14 @@ class AuthPreferences(val context: Context) {
         }
     }
 
-    suspend fun saveGroupChatsByWorkspace(enabled: Boolean) {
+    suspend fun saveGroupChatsByWorkspace(enabled: Boolean) = saveChatGrouping(
+        if (enabled) ai.antigem.domain.model.ChatGrouping.PROJECT else ai.antigem.domain.model.ChatGrouping.DATE
+    )
+
+    suspend fun saveChatGrouping(mode: ai.antigem.domain.model.ChatGrouping) {
         context.dataStore.edit { prefs ->
-            prefs[GROUP_CHATS_BY_WORKSPACE] = enabled
+            prefs[GROUP_CHATS_BY_WORKSPACE] = mode == ai.antigem.domain.model.ChatGrouping.PROJECT
+            prefs[GROUP_CHATS_BY_FOLDER] = mode == ai.antigem.domain.model.ChatGrouping.FOLDER
         }
     }
 

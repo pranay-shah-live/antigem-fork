@@ -25,6 +25,8 @@ class ChatSessionStore {
     /** Terminal events for the app-managed queue. Other sessions (Teams, Jarvis) have no listener. */
     var onTurnEnded: (AgentKind, String, Boolean, Boolean) -> Unit = { _, _, _, _ -> }
     var onThreadMoved: (AgentKind, String, String) -> Unit = { _, _, _ -> }
+    /** Optional client metadata follows a new thread ID before the replacement becomes visible. */
+    var beforeThreadMoved: suspend (AgentKind, String, String) -> Unit = { _, _, _ -> }
 
     val conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val currentConversation = MutableStateFlow<Conversation?>(null)

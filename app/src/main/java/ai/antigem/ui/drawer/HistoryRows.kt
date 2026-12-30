@@ -134,7 +134,8 @@ internal class HistoryTree(
     private val grouped: Boolean,
     private val days: HistoryDays = HistoryDays(),
     private val categories: ChatFolderIndex? = null,
-    private val collapsed: Set<String> = emptySet()
+    private val collapsed: Set<String> = emptySet(),
+    private val includeEmpty: Boolean = false
 ) {
     private val parents = buildMap<String, String> {
         if (chats.any { it.parentConversationId != null && it.parentConversationId != it.id }) {
@@ -239,8 +240,12 @@ internal class HistoryTree(
             if (categories == null) {
                 groups.forEach { (key, members) -> if (key != PINNED_GROUP) addGroup(key, members) }
             } else {
-                categories.folders.forEach { folder -> groups[folder.id]?.let { addGroup(folder.id, it) } }
-                groups[NO_FOLDER]?.let { addGroup(NO_FOLDER, it) }
+                fun category(id: String) {
+                    val members = groups[id]
+                    if (members != null || includeEmpty) addGroup(id, members.orEmpty())
+                }
+                categories.folders.forEach { category(it.id) }
+                category(NO_FOLDER)
             }
         }
         if (sideChats.isNotEmpty()) {

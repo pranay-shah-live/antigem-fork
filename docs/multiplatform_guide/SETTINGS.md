@@ -301,3 +301,9 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 ### Launcher capture actions · 30 December 2026
 
 **Pin Quick actions** and **Pin Voice notes** inherit HOME_CHATS availability, Android client and LOCAL launcher ownership. Both use the existing launcher pin request and signed HomeLinks. Pinning requires no host, assistant, microphone or accessibility grant. The destination checks capture capabilities separately at use time. Neither action changes a host or supplies a Jarvis setting.
+
+### Chat folder display and files · 30 December 2026
+
+Sidebar (CHAT_SIDEBAR) inherits Android client and LOCAL device ownership. Group chats by, folder filter, icon visibility and color, counts, running counts, subtitle names and drag handles are local display choices. The old workspace grouping preference still resolves to Project. The existing Jarvis workspace toggle selects Project or Date. No new MCP grants or host mutations.
+
+Back up chat folders and Restore chat folders use the Android document picker. They affect only this installation’s folder catalog and scoped assignment records. The user chooses the file and confirms replacement. No connection is required. No automatic device sync. A disconnected or incomplete history is never evidence for deleting an assignment.

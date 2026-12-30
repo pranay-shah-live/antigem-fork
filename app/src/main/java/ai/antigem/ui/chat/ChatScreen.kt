@@ -1818,6 +1818,8 @@ fun ChatScreen(
             val shortcuts = eligibleHeaderItems(chatHeaderItems, onNavigateToNotes != null, onNavigateToFiles != null, isInFloatingWindow)
             ChatHeader(
                 title = displayedChatTitle, project = displayedProjectName, canChooseProject = canChooseProject,
+                folderDraft = chat?.takeIf { newChatEmpty && !it.readOnly && it.id.isNotBlank() &&
+                    (it.parentConversationId == null || it.parentConversationId == it.id) },
                 pinTarget = chat?.takeIf { !newChatEmpty && !it.readOnly && !isInFloatingWindow },
                 menuTarget = (listedConversation ?: chat)?.takeIf {
                     !newChatEmpty && it.id.isNotBlank() && ai.antigem.ui.drawer.conversationHasActions(it)
@@ -3529,13 +3531,16 @@ fun ChatScreen(
         }
     }
 
+    val folderActions = ai.antigem.ui.drawer.rememberFolderActions(viewModel, snackbarHostState, newChat)
     CompositionLocalProvider(
+        ai.antigem.ui.drawer.LocalFolderActions provides folderActions,
         LocalFileLinkHandler provides fileLinkHandler,
         ai.antigem.ui.components.LocalChatWorkspace provides currentConv?.workspaceUri?.takeIf { it.isNotBlank() }?.let { ai.antigem.data.remote.HostFileUri.toPath(it) },
         androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler,
         ai.antigem.ui.components.LocalSnackbarHostState provides snackbarHostState
     ) {
         EtaSurface(LocalChatScheme.current) {
+            if (windowVisible) ai.antigem.ui.drawer.FolderDialogs(folderActions)
             val settingsSlide = LocalDrawerSlide.current.takeIf { navigation.pane == ai.antigem.AppViewMode.CHAT }
             // Keep the same glass backing until Settings actually covers the drawer.
             val settingsCoverPage = settingsSlide?.covered ?: showSettingsDialog

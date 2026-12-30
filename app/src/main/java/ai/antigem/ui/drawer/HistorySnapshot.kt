@@ -218,7 +218,9 @@ internal class HistorySnapshot private constructor(
                     (query.isBlank() || it.title.contains(query, true))
             }.newestFirst { it.updatedAt }
             val tree = HistoryTree(filtered, teams, side, input.pinned, catalog.folders, options.grouped || options.groupByCategory, input.days,
-                options.categories.takeIf { options.groupByCategory }, options.collapsed)
+                options.categories.takeIf { options.groupByCategory }, options.collapsed,
+                includeEmpty = query.isBlank() && !options.archived && filter == HistoryFilter() &&
+                    options.categories.folders.isNotEmpty())
             val rows = tree.rows(options.parents, options.groups, previous?.rows)
             return HistorySnapshot(input, catalog, candidates, filtered.size + teams.size + side.size,
                 tree.navigation, HistoryRows(rows))

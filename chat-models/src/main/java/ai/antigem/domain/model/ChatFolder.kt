@@ -20,9 +20,14 @@ class ChatFolderIndex(
     private val assignments: Map<AgentKind, Map<String, String>>
 ) {
     val byId = folders.associateBy { it.id }
-    fun folder(agent: AgentKind, chat: String): String? = assignments[agent]?.get(chat)?.takeIf { it in byId }
+    fun folder(agent: AgentKind, chat: String): String? = assignments[agent]?.get(stableId(agent, chat))?.takeIf { it in byId }
 
     companion object {
+        // The on-device backend keeps the UUID and changes only its draft prefix on the first turn.
+        fun stableId(agent: AgentKind, chat: String): String =
+            if (agent == AgentKind.LOCAL && chat.startsWith("local-new-")) "local-" + chat.removePrefix("local-new-") else chat
         val Empty = ChatFolderIndex(emptyList(), emptyMap())
     }
 }
+
+enum class ChatGrouping { DATE, PROJECT, FOLDER }
