@@ -1,9 +1,9 @@
 {
-  "version_code": 2830000,
-  "version_name": "F2.8.3",
+  "version_code": 2840000,
+  "version_name": "F2.8.4",
   "min_supported_version_code": 2,
   "changelog": [
-    "The Antigravity hub starts again after an update when an older agy is still running (no more \"text file busy\" Security Error)"
+    "Fix Antigravity hub startup after an update when an older agy is still running (match by file identity instead of path text)"
   ],
   "is_critical": false,
   "beta": {
