@@ -3,9 +3,10 @@ package ai.antigem.ui.codex
 import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.ui.settings.McpEnvironmentPicker
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexMcpSettings
 import ai.antigem.data.agent.codex.startupSeconds
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import ai.antigem.data.agent.codex.validStartupSeconds
 import kotlinx.serialization.json.JsonObject
 import ai.antigem.data.agent.opencode.a

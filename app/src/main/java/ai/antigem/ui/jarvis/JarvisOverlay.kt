@@ -99,6 +99,14 @@ import ai.antigem.ui.components.a11yMinTouchTarget
 
 /** Theme-driven alias of the old hardcoded Cyan, kept for files outside ui/jarvis that import it. */
 internal val Cyan: Color get() = AppColors.primary
+internal val Blue = Color(0xFF3B82F6)
+internal val Violet = Color(0xFF8B5CF6)
+internal val Pink = Color(0xFFEC4899)
+internal val Green = Color(0xFF22C55E)
+internal val Amber = Color(0xFFF59E0B)
+internal val Danger = Color(0xFFEF4444)
+internal val GlassTop = Color(0xF2162033)
+internal val GlassBottom = Color(0xF20A0F1C)
 
 internal fun accentOf(p: Phase) = when (p) {
     Phase.THINKING -> AppColors.accentAlt

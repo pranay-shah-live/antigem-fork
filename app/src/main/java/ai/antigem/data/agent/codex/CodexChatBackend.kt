@@ -2113,7 +2113,7 @@ class CodexChatBackend(
     suspend fun mcpServerNames(): Result<Set<String>> = runCatching { mcpSettings().config().keys }
 
     // Compat wrappers for fork-only callers (Jev seeder, WebSync) after the MCP move to CodexMcpSettings.
-    suspend fun mcpList(): Result<List<CodexMcpSettings.Server>> = mcpSettings().list().map { it.servers }
+    internal suspend fun mcpList(): Result<List<CodexMcpSettings.Server>> = mcpSettings().list().map { it.servers }
     suspend fun setMcpEnabled(name: String, enabled: Boolean): Result<Unit> = mcpSettings().setEnabled(name, enabled)
     suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>): Result<Unit> =
         mcpSettings().remote(name, url, headers)
