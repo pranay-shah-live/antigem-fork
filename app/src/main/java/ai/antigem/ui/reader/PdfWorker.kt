@@ -23,6 +23,7 @@ class PdfWorker : Service() {
                 val index = data.readInt()
                 val query = data.readString()
                 val batch = data.readInt().coerceIn(1, 8)
+                val crop = Rect(data.readFloat(), data.readFloat(), data.readFloat(), data.readFloat())
                 val bounds = ArrayList<Rect>()
                 val output = data.readFileDescriptor() ?: return false
                 output.use {
@@ -50,15 +51,20 @@ class PdfWorker : Service() {
                                 found
                             } else {
                                 pdf.openPage(page).use { p ->
-                                    val w = p.width.toDouble()
-                                    val h = p.height.toDouble()
+                                    require(crop.left in 0f..1f && crop.top in 0f..1f && crop.right in crop.left..1f && crop.bottom in crop.top..1f)
+                                    val w = p.width.toDouble() * crop.width
+                                    val h = p.height.toDouble() * crop.height
                                     require(w > 0 && h > 0)
                                     val scale = minOf(2400 / maxOf(w, h), sqrt(2_000_000 / (w * h)))
                                     val bitmap = Bitmap.createBitmap((w * scale).toInt().coerceAtLeast(1),
                                         (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                                     try {
                                         bitmap.eraseColor(Color.WHITE)
-                                        p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        val transform = android.graphics.Matrix().apply {
+                                            setTranslate(-crop.left * p.width, -crop.top * p.height)
+                                            postScale((bitmap.width / w).toFloat(), (bitmap.height / h).toFloat())
+                                        }
+                                        p.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                         ParcelFileDescriptor.AutoCloseOutputStream(output).use { stream ->
                                             check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream))
                                         }
@@ -88,11 +94,14 @@ class PdfWorker : Service() {
 private const val PAGE = IBinder.FIRST_CALL_TRANSACTION
 internal data class PdfPage(val count: Int, val index: Int, val matches: Int, val bitmap: Bitmap?, val highlights: List<Rect>)
 
-internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String? = null, batch: Int = 1): PdfPage =
+internal suspend fun IBinder.page(
+    file: java.io.File, index: Int, query: String? = null, batch: Int = 1,
+    crop: Rect = Rect(0f, 0f, 1f, 1f), export: java.io.File? = null
+): PdfPage =
     withContext(Dispatchers.IO) {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
-        val dest = java.io.File.createTempFile("frame", ".png", file.parentFile)
+        val dest = export ?: java.io.File.createTempFile("frame", ".png", file.parentFile)
         try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
                 ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_WRITE_ONLY).use { output ->
@@ -100,6 +109,10 @@ internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String?
                     data.writeInt(index)
                     data.writeString(query)
                     data.writeInt(batch)
+                    data.writeFloat(crop.left)
+                    data.writeFloat(crop.top)
+                    data.writeFloat(crop.right)
+                    data.writeFloat(crop.bottom)
                     data.writeFileDescriptor(output.fileDescriptor)
                     check(transact(PAGE, data, reply, 0))
                 }
@@ -116,12 +129,12 @@ internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String?
                 android.graphics.BitmapFactory.decodeFile(dest.path, options)
                 require(options.outWidth in 1..2400 && options.outHeight in 1..2400 &&
                     options.outWidth.toLong() * options.outHeight <= 2_000_000)
-                checkNotNull(android.graphics.BitmapFactory.decodeFile(dest.path))
+                if (export == null) checkNotNull(android.graphics.BitmapFactory.decodeFile(dest.path)) else null
             }
             PdfPage(count, actual, matches, image, highlights)
         } finally {
             data.recycle()
             reply.recycle()
-            dest.delete()
+            if (export == null) dest.delete()
         }
     }

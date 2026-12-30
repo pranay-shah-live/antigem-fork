@@ -392,3 +392,5 @@ For a Mini App question in Codex, close any open side conversation first. The te
 When adding many images, AntiGem keeps up to 16 MB of encoded previews in a draft. It copies additional resized images as file attachments to the chosen host. For a model that needs images directly, send smaller batches. If the destination changes while files are waiting, return to the intended host and retry any failed chips.
 
 Search Settings for **Pin Quick actions** or **Pin Voice notes** to add a single launcher shortcut. Pinning does not start the microphone or take a screenshot.
+
+For a diagram or paragraph, tap **Select area**, drag across the page and tap **Ask about selection**. Drag again to adjust the selection. The reader renders that area from the PDF and shows the image before sharing.
