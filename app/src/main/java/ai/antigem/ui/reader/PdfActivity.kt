@@ -24,6 +24,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -78,6 +80,8 @@ class PdfActivity : SafeComponentActivity() {
         var page by rememberSaveable { mutableIntStateOf(prefs.getInt(key, 0)) }
         var frame by remember { mutableStateOf<PdfPage?>(null) }
         var query by rememberSaveable { mutableStateOf("") }
+        var highlights by remember { mutableStateOf<List<Rect>>(emptyList()) }
+        var matched by remember { mutableStateOf(false) }
         var jump by remember { mutableStateOf("") }
         var searching by remember { mutableStateOf<Job?>(null) }
         var note by remember { mutableStateOf("") }
@@ -89,6 +93,8 @@ class PdfActivity : SafeComponentActivity() {
         val bitmap = shown?.bitmap
         fun go(index: Int) {
             searching?.cancel()
+            highlights = emptyList()
+            matched = false
             note = ""
             page = index
         }
@@ -145,12 +151,16 @@ class PdfActivity : SafeComponentActivity() {
                         failed -> Text("Cannot preview this PDF. Try another reader for protected files or documents over 256 MB.", Modifier.padding(24.dp))
                         bitmap == null -> CircularProgressIndicator()
                         else -> key(page) {
-                            PageCanvas(bitmap, { delta -> go((page + delta).coerceIn(0, shown.count - 1)) }) { crop ->
+                            PageCanvas(bitmap, highlights, { delta -> go((page + delta).coerceIn(0, checkNotNull(shown).count - 1)) }) { crop ->
                                 if (!saving) scope.launch {
                                     saving = true
                                     try {
-                                        val item = withContext(Dispatchers.IO) { export(bitmap, crop, page + 1) }
-                                        IncomingShare.offer(listOf(item))
+                                        val number = page + 1
+                                        val item = withContext(Dispatchers.IO) { export(bitmap, crop, number) }
+                                        if (!IncomingShare.offerIfFree(listOf(item))) {
+                                            note = "Finish the pending share first"
+                                            return@launch
+                                        }
                                         startActivity(Intent(this@PdfActivity, MainActivity::class.java))
                                         finish()
                                     } catch (e: CancellationException) { throw e }
@@ -174,21 +184,23 @@ class PdfActivity : SafeComponentActivity() {
                         }) { Text("Go") }
                         TextButton({ go(page + 1) }, enabled = page + 1 < shown.count) { Text("Next") }
                         if (Build.VERSION.SDK_INT >= 35) {
-                            OutlinedTextField(query, { searching?.cancel(); query = it.take(128); note = "" },
+                            OutlinedTextField(query, { searching?.cancel(); query = it.take(128); note = ""; highlights = emptyList(); matched = false },
                                 Modifier.width(170.dp), placeholder = { Text("Find text") }, singleLine = true)
                             TextButton({
                                 val old = searching
                                 if (old != null) { old.cancel(); note = "" }
                                 else searching = scope.launch {
                                     try {
-                                        val start = if (note.endsWith("on page")) 1 else 0
-                                        for (i in 0 until shown.count) {
+                                        val start = if (matched) 1 else 0
+                                        for (i in 0 until shown.count step 8) {
                                             val target = (page + start + i) % shown.count
                                             note = "Searching page ${target+1}"
-                                            val hits = service.page(source, target, query.trim()).matches
-                                            if (hits > 0) {
-                                                page = target
-                                                note = "$hits matches on page"
+                                            val result = service.page(source, target, query.trim(), minOf(8, shown.count - i))
+                                            if (result.matches > 0) {
+                                                page = result.index
+                                                matched = true
+                                                highlights = result.highlights
+                                                note = "Matches on page · ${result.matches}"
                                                 return@launch
                                             }
                                         }
@@ -207,7 +219,7 @@ class PdfActivity : SafeComponentActivity() {
 
     private fun export(bitmap: Bitmap, crop: Rect, number: Int): IncomingItem {
         val dir = File(cacheDir, "page-shares").apply { mkdirs() }
-        dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000 }?.forEach { it.delete() }
+        CacheJanitor.trim(dir, 32L * 1024 * 1024)
         val f = File.createTempFile("page-$number-", ".png", dir)
         val left = crop.left.toInt().coerceIn(0, bitmap.width - 1)
         val top = crop.top.toInt().coerceIn(0, bitmap.height - 1)
@@ -220,7 +232,7 @@ class PdfActivity : SafeComponentActivity() {
 }
 
 @Composable
-private fun PageCanvas(bitmap: Bitmap, move: (Int) -> Unit, ask: (Rect) -> Unit) {
+private fun PageCanvas(bitmap: Bitmap, highlights: List<Rect>, move: (Int) -> Unit, ask: (Rect) -> Unit) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -245,10 +257,10 @@ private fun PageCanvas(bitmap: Bitmap, move: (Int) -> Unit, ask: (Rect) -> Unit)
                         val scale = event.calculateZoom()
                         val next = (zoom * scale).coerceIn(1f, 6f)
                         val pivot = center - Offset(size.width / 2f, size.height / 2f)
-                    val offset = pivot + (pan - pivot) * (next / zoom) + drag
-                    val x = ((bitmap.width * fit * next - size.width) / 2).coerceAtLeast(0f)
-                    val y = ((bitmap.height * fit * next - size.height) / 2).coerceAtLeast(0f)
-                    pan = Offset(offset.x.coerceIn(-x, x), offset.y.coerceIn(-y, y))
+                        val offset = pivot + (pan - pivot) * (next / zoom) + drag
+                        val x = ((bitmap.width * fit * next - size.width) / 2).coerceAtLeast(0f)
+                        val y = ((bitmap.height * fit * next - size.height) / 2).coerceAtLeast(0f)
+                        pan = Offset(offset.x.coerceIn(-x, x), offset.y.coerceIn(-y, y))
                         zoom = next
                         event.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
                     } while (event.changes.any { it.pressed })
@@ -256,7 +268,20 @@ private fun PageCanvas(bitmap: Bitmap, move: (Int) -> Unit, ask: (Rect) -> Unit)
                 }
             }) {
             Image(bitmap.asImageBitmap(), "PDF page", Modifier.fillMaxSize().graphicsLayer {
-                scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y
+                scaleX = zoom
+                scaleY = zoom
+                translationX = pan.x
+                translationY = pan.y
+            }.drawWithContent {
+                drawContent()
+                val width = bitmap.width * fit
+                val height = bitmap.height * fit
+                for (match in highlights) {
+                    drawRect(androidx.compose.ui.graphics.Color(0x66FFBD00),
+                        Offset((this.size.width - width) / 2 + match.left * width,
+                            (this.size.height - height) / 2 + match.top * height),
+                        Size(match.width * width, match.height * height))
+                }
             })
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {

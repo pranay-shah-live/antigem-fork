@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.*
+import androidx.compose.ui.geometry.Rect
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,8 @@ class PdfWorker : Service() {
             input.use {
                 val index = data.readInt()
                 val query = data.readString()
+                val batch = data.readInt().coerceIn(1, 8)
+                val bounds = ArrayList<Rect>()
                 val output = data.readFileDescriptor() ?: return false
                 output.use {
                     val result = try {
@@ -28,10 +31,25 @@ class PdfWorker : Service() {
                             val count = pdf.pageCount
                             require(count > 0)
                             val page = index.coerceIn(0, count - 1)
-                            pdf.openPage(page).use { p ->
-                                if (query != null && Build.VERSION.SDK_INT >= 35) {
-                                    Triple(count, page, p.searchText(query).size)
-                                } else {
+                            if (query != null && Build.VERSION.SDK_INT >= 35) {
+                                var found = Triple(count, page, 0)
+                                for (offset in 0 until minOf(count, batch)) {
+                                    val target = (page + offset) % count
+                                    pdf.openPage(target).use { p ->
+                                        val matches = p.searchText(query)
+                                        if (matches.isNotEmpty()) {
+                                            found = Triple(count, target, matches.size)
+                                            matches.asSequence().flatMap { it.bounds.asSequence() }.take(256).forEach { r ->
+                                                bounds.add(Rect(r.left / p.width, r.top / p.height,
+                                                    r.right / p.width, r.bottom / p.height))
+                                            }
+                                        }
+                                    }
+                                    if (found.third > 0) break
+                                }
+                                found
+                            } else {
+                                pdf.openPage(page).use { p ->
                                     val w = p.width.toDouble()
                                     val h = p.height.toDouble()
                                     require(w > 0 && h > 0)
@@ -53,6 +71,13 @@ class PdfWorker : Service() {
                     reply.writeInt(result.first)
                     reply.writeInt(result.second)
                     reply.writeInt(result.third)
+                    reply.writeInt(bounds.size)
+                    bounds.forEach { r ->
+                        reply.writeFloat(r.left)
+                        reply.writeFloat(r.top)
+                        reply.writeFloat(r.right)
+                        reply.writeFloat(r.bottom)
+                    }
                 }
             }
             return true
@@ -61,9 +86,9 @@ class PdfWorker : Service() {
 }
 
 private const val PAGE = IBinder.FIRST_CALL_TRANSACTION
-internal data class PdfPage(val count: Int, val index: Int, val matches: Int, val bitmap: Bitmap?)
+internal data class PdfPage(val count: Int, val index: Int, val matches: Int, val bitmap: Bitmap?, val highlights: List<Rect>)
 
-internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String? = null): PdfPage =
+internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String? = null, batch: Int = 1): PdfPage =
     withContext(Dispatchers.IO) {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
@@ -74,6 +99,7 @@ internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String?
                     data.writeFileDescriptor(input.fileDescriptor)
                     data.writeInt(index)
                     data.writeString(query)
+                    data.writeInt(batch)
                     data.writeFileDescriptor(output.fileDescriptor)
                     check(transact(PAGE, data, reply, 0))
                 }
@@ -82,6 +108,9 @@ internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String?
             val actual = reply.readInt()
             val matches = reply.readInt()
             require(count > 0 && actual in 0 until count)
+            val highlights = List(reply.readInt().coerceIn(0, 256)) {
+                Rect(reply.readFloat(), reply.readFloat(), reply.readFloat(), reply.readFloat())
+            }.filter { it.left in 0f..1f && it.right in it.left..1f && it.top in 0f..1f && it.bottom in it.top..1f }
             val image = if (query != null) null else {
                 val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 android.graphics.BitmapFactory.decodeFile(dest.path, options)
@@ -89,7 +118,7 @@ internal suspend fun IBinder.page(file: java.io.File, index: Int, query: String?
                     options.outWidth.toLong() * options.outHeight <= 2_000_000)
                 checkNotNull(android.graphics.BitmapFactory.decodeFile(dest.path))
             }
-            PdfPage(count, actual, matches, image)
+            PdfPage(count, actual, matches, image, highlights)
         } finally {
             data.recycle()
             reply.recycle()
