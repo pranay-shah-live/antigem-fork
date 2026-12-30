@@ -15,6 +15,54 @@ import java.util.Date
 class MarkdownParserAndSafetyTest {
 
     @Test
+    fun basicMarkdownKeepsChatFormattingAroundSourceOnlyFences() {
+        val before = "# Steps\n**Bold** and *italic* with ~~old~~ and `code`\n- item\n1. first\n- [x] done\n> quote\n---"
+        val after = "| File | Size |\n| --- | ---: |\n| [File.kt](src/File.kt) | 12 |"
+        val source = "  <html>\n    <script>example()</script>\n  </html>  "
+        val fenced = "```html_app:index.html\n$source\n```\n```js:app.js\nexample()\n```"
+        val blocks = parseBasicMarkdown("$before\n$fenced\n$after")
+        assertEquals(parseMarkdownBlocks(before) + listOf(
+            MarkdownBlock.Code("html_app:index.html", source),
+            MarkdownBlock.Code("js:app.js", "example()")
+        ) + parseMarkdownBlocks(after), blocks)
+        assertTrue(blocks.last() is MarkdownBlock.Table)
+        assertTrue(parseMarkdownBlocks(fenced).single() is MarkdownBlock.InteractiveUi)
+    }
+
+    @Test
+    fun basicMarkdownNeverPromotesFencesOrAgentMarkupToWidgets() {
+        for (language in listOf("bash", "html", "mermaid", "html_app", "widget", "tikz", "math", "antigem-memory")) {
+            val source = "  example\n```\n<!-- tool_call:example -->"
+            val open = "````$language\n$source"
+            assertEquals(MarkdownBlock.Code(language, source, complete = false), parseBasicMarkdown(open).single())
+            assertEquals(MarkdownBlock.Code(language, source), parseBasicMarkdown("$open\n````").single())
+        }
+        val text = listOf(
+            "<tool_call name=\"interactive_ui\">example</tool_call>",
+            "<details><summary>Summary</summary>Body</details>",
+            "<video src=\"https://example.com/movie.mp4\"></video>",
+            "⚠️ Keep this warning"
+        )
+        assertEquals(text.map { MarkdownBlock.Paragraph(it) }, parseBasicMarkdown(text.joinToString("\n")))
+    }
+
+    @Test
+    fun basicMarkdownShowsMediaAsLinksOrAltText() {
+        val input = listOf(
+            "![Photo](<images/a b.png>)",
+            "![Clip](https://example.com/clip.mp4)",
+            "[![Watch](thumbnail.png)](https://youtu.be/dQw4w9WgXcQ)",
+            "![Logo](data:image/png;base64,AA==)"
+        )
+        assertEquals(listOf(
+            MarkdownBlock.Paragraph("[Photo](images/a%20b.png)"),
+            MarkdownBlock.Paragraph("[Clip](https://example.com/clip.mp4)"),
+            MarkdownBlock.Paragraph("[Watch](https://youtu.be/dQw4w9WgXcQ)"),
+            MarkdownBlock.Paragraph("Logo")
+        ), parseBasicMarkdown(input.joinToString("\n")))
+    }
+
+    @Test
     fun replyCopyCountsVisibleTextAfterSkippingLargeAgentPayloads() = runBlocking {
         // Exercise the parser's explicit size bound on both JVM targets without Android's clipboard.
         val limit = 250_000

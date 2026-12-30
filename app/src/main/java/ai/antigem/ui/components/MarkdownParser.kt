@@ -794,10 +794,21 @@ private val LIST_ITEM_LINE_REGEX = Regex("^[-*]\\s+.*")
 private val NUMBERED_LINE_REGEX = Regex("^\\d+\\.\\s+.*")
 private val NUMBERED_PARTS_REGEX = Regex("^(\\d+\\.)\\s+(.*)")
 
-private fun parseStandaloneMedia(line: String): MarkdownBlock? {
+/** Preserve the destination as a normal link without fetching media or displaying a base64 payload. */
+private fun basicMediaLink(alt: String, destination: String, indent: Int): MarkdownBlock.Paragraph {
+    val url = destination.replace(" ", "%20")
+    val text = when (SafeLinkPolicy.classify(url).kind) {
+        SafeLinkPolicy.LinkKind.WEB, SafeLinkPolicy.LinkKind.FILE -> "[${alt.ifBlank { url }}]($url)"
+        else -> alt.ifBlank { destination.substringBefore(',') }
+    }
+    return MarkdownBlock.Paragraph(text, indent)
+}
+
+private fun parseStandaloneMedia(line: String, basic: Boolean, indent: Int): MarkdownBlock? {
     val match = MEDIA_LINE_REGEX.matchEntire(line) ?: return null
     val (alt, bracketed, bare) = match.destructured
     val destination = bracketed.ifEmpty { bare }
+    if (basic) return basicMediaLink(alt, destination, indent)
     val isImageUrl = IMAGE_URL_REGEX.matches(destination)
     // Decode spaces in bare filesystem paths. Preserve bracketed filenames and let URI handlers decode their own inputs.
     val source = if (bracketed.isEmpty() && !isImageUrl) destination.replace("%20", " ") else destination
@@ -823,6 +834,17 @@ fun parseMarkdownBlocks(
     rawText: String,
     toolCalls: List<ToolCall> = emptyList(),
     isStreaming: Boolean = false
+): List<MarkdownBlock> = parseMarkdownBlocks(rawText, toolCalls, isStreaming, basic = false)
+
+/** Text answers have no agent protocol. Keep every fence as source, including named app files. */
+internal fun parseBasicMarkdown(rawText: String): List<MarkdownBlock> =
+    parseMarkdownBlocks(rawText, emptyList(), isStreaming = false, basic = true)
+
+private fun parseMarkdownBlocks(
+    rawText: String,
+    toolCalls: List<ToolCall>,
+    isStreaming: Boolean,
+    basic: Boolean
 ): List<MarkdownBlock> {
     val result = mutableListOf<MarkdownBlock>()
 
@@ -842,7 +864,7 @@ fun parseMarkdownBlocks(
                 parent is MarkdownBlock.Numbered || (parent?.continuation ?: 0) > 0)) depth else 0
 
         // Fast-path for tool tags, errors & thoughts
-        if (line.contains('<')) {
+        if (!basic && line.contains('<')) {
             // -0.5. Structured Agent Error Block <!-- error -->...<!-- /error -->
             val errorStartMatch = ERROR_START_REGEX.find(line)
             if (errorStartMatch != null) {
@@ -1005,7 +1027,7 @@ fun parseMarkdownBlocks(
         }
 
         // 0.5 Warning notice / fallback error notice starting with ⚠️
-        if (line.trimStart().startsWith("⚠️")) {
+        if (!basic && line.trimStart().startsWith("⚠️")) {
             val errorLines = mutableListOf<String>()
             errorLines.add(line.trimStart())
             i++
@@ -1019,7 +1041,7 @@ fun parseMarkdownBlocks(
         }
 
         // 1. Math block starting with $$
-        if (line.trimStart().startsWith("$$")) {
+        if (!basic && line.trimStart().startsWith("$$")) {
             val firstLineContent = line.trimStart().removePrefix("$$")
             if (firstLineContent.endsWith("$$") && firstLineContent.length >= 2) {
                 val math = firstLineContent.removeSuffix("$$").trim()
@@ -1046,7 +1068,7 @@ fun parseMarkdownBlocks(
         }
 
         // 2. Math block starting with \[
-        if (line.trimStart().startsWith("\\[")) {
+        if (!basic && line.trimStart().startsWith("\\[")) {
             val firstLineContent = line.trimStart().removePrefix("\\[")
             if (firstLineContent.contains("\\]")) {
                 val math = firstLineContent.substringBefore("\\]").trim()
@@ -1083,6 +1105,11 @@ fun parseMarkdownBlocks(
                 i++
             }
             val closed = i < lines.size
+            if (basic) {
+                result.add(MarkdownBlock.Code(lang, codeLines.joinToString("\n"), indent, complete = closed))
+                i++
+                continue
+            }
             val stemKind = StemKind.fromLang(lang)
             if (lang.equals("math", ignoreCase = true) || lang.equals("latex", ignoreCase = true) || lang.equals("katex", ignoreCase = true)) {
                 result.add(MarkdownBlock.Math(latex = codeLines.joinToString("\n"), isDisplay = true, indent = indent, complete = closed))
@@ -1109,7 +1136,7 @@ fun parseMarkdownBlocks(
         }
 
         // 4. <details> and <summary> Collapsible Sections (nested ones stay in the body; see parseDetailsAt)
-        if (DETAILS_OPEN_TAG.containsMatchIn(line)) {
+        if (!basic && DETAILS_OPEN_TAG.containsMatchIn(line)) {
             val details = parseDetailsAt(lines, i)
             result.add(details.block)
             i = details.next
@@ -1118,7 +1145,7 @@ fun parseMarkdownBlocks(
         }
 
         // 4b. HTML video: <video src="..."></video>, or <video> with <source src="..."> lines up to </video>
-        if (line.trimStart().startsWith("<video", ignoreCase = true)) {
+        if (!basic && line.trimStart().startsWith("<video", ignoreCase = true)) {
             var end = i
             while (end < lines.size && end - i < 20 && !lines[end].contains("</video>", ignoreCase = true)) end++
             if (end >= lines.size || end - i >= 20) end = i
@@ -1140,6 +1167,11 @@ fun parseMarkdownBlocks(
             val alt = linkedImageMatch.groupValues[1]
             val imgUrl = linkedImageMatch.groupValues[2]
             val linkUrl = linkedImageMatch.groupValues[3]
+            if (basic) {
+                result.add(basicMediaLink(alt, linkUrl, indent))
+                i++
+                continue
+            }
             val ytId = extractYouTubeVideoId(linkUrl) ?: extractYouTubeVideoId(imgUrl)
             if (ytId != null) {
                 result.add(
@@ -1158,7 +1190,7 @@ fun parseMarkdownBlocks(
         }
 
         // 5b. Standalone Markdown images and videos.
-        val media = parseStandaloneMedia(line)
+        val media = parseStandaloneMedia(line, basic, indent)
         if (media != null) {
             result.add(media)
             i++
@@ -1285,6 +1317,8 @@ fun parseMarkdownBlocks(
 
         i++
     }
+
+    if (basic) return result
 
     // Append any tool calls that were not explicitly embedded in the text
     val handledTools = result.filterIsInstance<MarkdownBlock.AgentTool>().map { it.toolCall }

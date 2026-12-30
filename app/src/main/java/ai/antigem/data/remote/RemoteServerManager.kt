@@ -293,6 +293,10 @@ object RemoteServerManager {
             active += "plugin host port $hostPort not forwarded (${e.message?.take(60)})"
         }
         _tunnels.value = active
+        appContext?.let { ctx ->
+            runCatching { syncRemoteMcpConfigs(s, ctx) }
+                .onFailure { Log.w(TAG, "Remote MCP config sync failed: ${it.message}") }
+        }
     }
 
     private fun releasePhoneToolsPort(s: Session) {
@@ -1059,6 +1063,85 @@ object RemoteServerManager {
             }
         } finally {
             ch.disconnect()
+        }
+    }
+
+    /** Reads a file on the server (SFTP, or `cat` fallback). Returns null when missing or unreadable. */
+    private fun readRemoteFileOrNull(s: Session, remotePath: String): ByteArray? = runCatching {
+        try {
+            val sftp = s.openChannel("sftp") as ChannelSftp
+            sftp.connect(15_000)
+            try {
+                sftp.get(remotePath).use { it.readBytes() }
+            } finally {
+                sftp.disconnect()
+            }
+        } catch (_: Exception) {
+            val ch = s.openChannel("exec") as ChannelExec
+            ch.setCommand("cat ${q(remotePath)}")
+            val input = ch.inputStream
+            ch.connect(15_000)
+            try {
+                val data = input.readBytes()
+                var waited = 0
+                while (!ch.isClosed && waited < 15_000) { Thread.sleep(40); waited += 40 }
+                if (ch.exitStatus == 0) data else null
+            } finally {
+                ch.disconnect()
+            }
+        }
+    }.getOrNull()
+
+    /** Atomically writes a secret file at [path] with mode 0600 without changing its parent directory's mode. */
+    private fun writePrivatePath(s: Session, path: String, bytes: ByteArray) {
+        val tmp = "$path.tmp"
+        val ch = s.openChannel("exec") as ChannelExec
+        ch.setCommand("sh -c ${q("umask 077 && cat > ${q(tmp)} && chmod 600 ${q(tmp)} && mv -f ${q(tmp)} ${q(path)}")} 2>&1")
+        val output = ch.inputStream
+        val stdin = ch.outputStream
+        ch.connect(15_000)
+        try {
+            stdin.write(bytes); stdin.flush(); stdin.close()
+            var waited = 0
+            while (!ch.isClosed && waited < 20_000) { Thread.sleep(50); waited += 50 }
+            if (!ch.isClosed) throw IllegalStateException("Could not write $path on the server (timed out).")
+            if (ch.exitStatus != 0) {
+                val msg = runCatching { output.readBytes().toString(Charsets.UTF_8).trim() }.getOrDefault("")
+                throw IllegalStateException("Could not write $path on the server. $msg".trim())
+            }
+        } finally {
+            ch.disconnect()
+        }
+    }
+
+    /**
+     * Keeps the server's `phone_tools_key.txt` and agent MCP configs pointed at this app's port and device key,
+     * so switching between full/Lite builds or rotating the key never leaves remote MCPs returning refused or 401.
+     */
+    private fun syncRemoteMcpConfigs(s: Session, context: Context) {
+        val targetPort = AndroidLocalBridgeServer.DEFAULT_PORT
+        val deviceKey = LocalServerAuth.key(context)
+        val home = serverHome(s)
+
+        if (deviceKey.isNotBlank()) {
+            val keyPath = "${tokenDir(home)}/$DEVICE_KEY_FILE"
+            val current = readRemoteFileOrNull(s, keyPath)?.toString(Charsets.UTF_8)?.trim()
+            if (current != deviceKey) {
+                writePrivateFile(s, tokenDir(home), DEVICE_KEY_FILE, deviceKey.toByteArray(Charsets.UTF_8))
+                Log.i(TAG, "Synced remote $DEVICE_KEY_FILE")
+            }
+        }
+
+        val checkCmd = McpConfigSync.TARGET_PATHS.joinToString("; ") { rel ->
+            "f=${q("$home/$rel")}; [ -f \"\$f\" ] && printf '%s\\n' ${q(rel)}"
+        } + "; true"
+        val existing = exec(s, checkCmd, 10_000).second.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        for (rel in existing) {
+            val path = "$home/$rel"
+            val raw = readRemoteFileOrNull(s, path)?.toString(Charsets.UTF_8) ?: continue
+            val updated = McpConfigSync.rewrite(raw, rel, targetPort, deviceKey) ?: continue
+            writePrivatePath(s, path, updated.toByteArray(Charsets.UTF_8))
+            Log.i(TAG, "Synced remote MCP config $rel -> port $targetPort")
         }
     }
 

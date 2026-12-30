@@ -185,24 +185,13 @@ class AndroidLocalBridgeServer private constructor() {
      * Keeps built-in local bridge MCP URLs across all harnesses pointing at [boundPort], so switching builds (or
      * running the full app beside Lite) does not break MCP connections.
      */
-    /** Every loopback browser-MCP port an install of this app may have used: full app release/debug, Lite release/debug. */
-    private val KNOWN_MCP_PORTS = setOf(8767, 8768, 8777, 8778)
-
     private fun syncLocalBridgeMcpPorts(context: Context) {
-        val otherPorts = KNOWN_MCP_PORTS - boundPort
+        val otherPorts = McpConfigSync.KNOWN_MCP_PORTS - boundPort
         if (otherPorts.isEmpty()) return
         val newPrefix = "http://127.0.0.1:$boundPort/"
         val newEscapedPrefix = "http:\\/\\/127.0.0.1:$boundPort\\/"
 
-        val targets = listOf(
-            File(context.filesDir, "home/.gemini/config/mcp_config.json"),
-            File(context.filesDir, "home/.gemini/antigravity/mcp_config.json"),
-            File(context.filesDir, "home/.claude.json"),
-            File(context.filesDir, "home/.config/opencode/opencode.json"),
-            File(context.filesDir, "home/.antigem_bridge/opencode/opencode.json"),
-            File(context.filesDir, "home/.codex/config.toml"),
-            File(context.filesDir, "home/.dsh/config.json")
-        )
+        val targets = McpConfigSync.TARGET_PATHS.map { File(context.filesDir, "home/$it") }
 
         for (file in targets) {
             if (!file.exists()) continue

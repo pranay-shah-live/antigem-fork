@@ -2,7 +2,9 @@ package hub
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +32,8 @@ var (
 	loginURLRegex   = regexp.MustCompile(`https://accounts\.google\.com/[^\s"'<>]+`)
 	csrfJSONPattern = regexp.MustCompile(`"csrfToken":\s*"([^"]+)"`)
 	csrfHTMLPattern = regexp.MustCompile(`(?i)(?:csrf[_-]?token|csrfToken)["']?\s*[:=]\s*["']([^"']+)["']`)
+	// bootstrapTokenPattern: the hub prints its sign-in link as ...#t=<bootstrap token>; newer hubs trade it at POST /auth
+	bootstrapTokenPattern = regexp.MustCompile(`#t=([0-9a-fA-F-]{16,})`)
 )
 
 const (
@@ -77,17 +81,19 @@ type HubManager struct {
 	// started; set before the manager is used and not changed afterwards.
 	Disabled bool
 
-	cmd         *exec.Cmd
-	stdinPipe   io.WriteCloser
-	cancel      context.CancelFunc
-	status      string
-	csrfToken   string
-	lastError   string
-	isRunning   bool
-	isExternal  bool
-	processDone chan struct{}
-	monitorStop chan struct{}
-	recentLogs  []string
+	cmd       *exec.Cmd
+	stdinPipe io.WriteCloser
+	cancel    context.CancelFunc
+	status    string
+	csrfToken string
+	// bootstrapToken: the sign-in token from the hub's startup link, set only when this manager sees the hub print it
+	bootstrapToken string
+	lastError      string
+	isRunning      bool
+	isExternal     bool
+	processDone    chan struct{}
+	monitorStop    chan struct{}
+	recentLogs     []string
 	// agyMissing: the last Start found no agy to run (not installed yet). The monitor then watches for agy to appear
 	// instead of probing the hub port every second, and starts the hub once it is there.
 	agyMissing bool
@@ -365,8 +371,58 @@ func (m *HubManager) startIfAgyInstalled() bool {
 	return true
 }
 
+// exchangeBootstrapToken trades the hub's sign-in token for a session token at POST /auth, the same handshake
+// the hub's web UI does. It returns "" when no sign-in token was seen or the hub refuses it.
+func (m *HubManager) exchangeBootstrapToken() string {
+	m.mu.Lock()
+	boot := m.bootstrapToken
+	m.mu.Unlock()
+	if boot == "" {
+		return ""
+	}
+	origin := fmt.Sprintf("http://127.0.0.1:%s", m.HubPort)
+	body, err := json.Marshal(map[string]string{"bootstrapToken": boot})
+	if err != nil {
+		return ""
+	}
+	req, err := http.NewRequest(http.MethodPost, origin+"/auth", bytes.NewReader(body))
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", origin)
+	req.Header.Set("User-Agent", "antiGem-Go-Supervisor")
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("[FetchCsrfToken] POST /auth error: %v", err)
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[FetchCsrfToken] POST /auth returned HTTP %d", resp.StatusCode)
+		return ""
+	}
+	var out struct {
+		SessionToken string `json:"sessionToken"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&out); err != nil {
+		log.Printf("[FetchCsrfToken] POST /auth decode error: %v", err)
+		return ""
+	}
+	token := strings.TrimSpace(out.SessionToken)
+	if token != "" {
+		log.Printf("[FetchCsrfToken] Session token from /auth: %s", security.MaskSecret(token))
+	}
+	return token
+}
+
 // FetchCsrfToken attempts to retrieve the active CSRF token directly from the Hub root endpoint.
 func (m *HubManager) FetchCsrfToken() string {
+	if token := m.exchangeBootstrapToken(); token != "" {
+		return token
+	}
 	url := fmt.Sprintf("http://127.0.0.1:%s/", m.HubPort)
 	client := &http.Client{
 		Timeout: 1 * time.Second,
@@ -1207,6 +1263,11 @@ func (m *HubManager) handleHubLine(line string) {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" {
 		return
+	}
+	if match := bootstrapTokenPattern.FindStringSubmatch(trimmed); len(match) > 1 {
+		m.mu.Lock()
+		m.bootstrapToken = match[1]
+		m.mu.Unlock()
 	}
 
 	m.mu.Lock()
