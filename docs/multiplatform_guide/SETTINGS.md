@@ -297,3 +297,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `BROWSER` | [19](19.md) | Pending | Pending |
 | `PERMISSIONS` | [19](19.md) | Pending | Pending |
 
+
+### Launcher capture actions · 30 December 2026
+
+**Pin Quick actions** and **Pin Voice notes** inherit HOME_CHATS availability, Android client and LOCAL launcher ownership. Both use the existing launcher pin request and signed HomeLinks. Pinning requires no host, assistant, microphone or accessibility grant. The destination checks capture capabilities separately at use time. Neither action changes a host or supplies a Jarvis setting.

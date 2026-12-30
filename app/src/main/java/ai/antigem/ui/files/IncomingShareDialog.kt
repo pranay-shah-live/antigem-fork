@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -230,7 +231,7 @@ fun IncomingShareDialog(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    ShareOption(Icons.Outlined.Chat, L.capture.addToChat, L.capture.shareHint, recommended = true) {
+                    ShareOption(Icons.AutoMirrored.Outlined.Chat, L.capture.addToChat, L.capture.shareHint, recommended = true) {
                         step = ShareStep.Chat
                     }
                     if (single != null) {

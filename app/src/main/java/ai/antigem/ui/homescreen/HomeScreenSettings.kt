@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.AppShortcut
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
@@ -227,6 +228,20 @@ internal fun HomeScreenSettingsCard(
                             Text(a.label, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(top = 4.dp))
                         }
+                    }
+                }
+            }
+        }
+
+        if (section == SettingsSection.HOME_CHATS) {
+            SettingsCardRow {
+                Column(Modifier.fillMaxWidth()) {
+                    SearchableSetting(SettingsSection.HOME_CHATS, L.capture.pinQuick, keywords = "launcher shortcut screenshot ask chat presets") {
+                        CapturePinAction(Icons.Outlined.TouchApp, L.capture.pinQuick) { HomeShortcuts.pinAction(context, HomeAction.QUICK) }
+                    }
+                    SettingsRule()
+                    SearchableSetting(SettingsSection.HOME_CHATS, L.capture.pinVoice, keywords = "launcher shortcut microphone record audio") {
+                        CapturePinAction(Icons.Outlined.Mic, L.capture.pinVoice) { HomeShortcuts.pinAction(context, HomeAction.VOICE_NOTES) }
                     }
                 }
             }
