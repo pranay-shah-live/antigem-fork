@@ -346,6 +346,11 @@ Ask Jarvis to send a follow-up to the existing cloud chat. While the cloud agent
 ## Wake Jarvis with earbuds
 In **Settings → Jarvis → Wake Jarvis**, enable **Hands-free mode** and **Headset button**. Press once to talk or send. Double-tap to wake an idle Jarvis or stop an active one. Jarvis also recognizes earbuds that send **Next** for a double-tap. Another media app can receive these controls instead.
 
+## Repeated microphone beeps in Jarvis
+On Android 13 and later, Jarvis asks compatible speech services to keep listening across pauses for the wake phrase and follow-up replies. Some services still beep each time they restart. To stop listening for the wake phrase, go to **Settings → Jarvis → Wake Jarvis → Trigger** and choose **Button / tile / headset**.
+
+Under **Jarvis → Listening & sending → Follow-up**, set **After Jarvis speaks, listen for your reply** to **Never** to stop automatic follow-ups. **Tones when the microphone opens and closes** controls only Jarvis’s own sounds. Android’s speech service can still play its own tone.
+
 ## When dictation stops
 If Android can’t recognize your language, check the languages installed in your phone’s speech service. Check microphone permission and your connection, then start **Live Dictation** again. Text already visible in the draft stays there. For Jarvis, check **Listening & sending → Recognition → Language**. Turn **Hands-free mode** off and back on to retry a failed wake phrase.
 

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
@@ -14,6 +15,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.claude.ClaudeBridgeClient
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.audio.SpeechTranscriber
+import ai.antigem.data.jarvis.AndroidSpeechTranscriber.Mode
 import ai.antigem.data.voice.AgyVoiceCall
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
@@ -57,6 +59,43 @@ internal fun headsetAction(count: Int, phase: JarvisController.Phase): HeadsetAc
     count == 1 -> HeadsetAction.TALK_OR_SEND
     count == 2 && phase == JarvisController.Phase.IDLE -> HeadsetAction.WAKE
     else -> HeadsetAction.STOP
+}
+
+/** Keep only words after the wake phrase. A partial revises its own segment, not previous ones. */
+internal class WakePhraseCapture(val phrase: Regex) {
+    private var committed: String? = null
+    private var command: String? = null
+    private var changedAt = 0L
+    private var startedAt = 0L
+
+    @Synchronized
+    fun heard(text: String, isFinal: Boolean, now: Long) {
+        val prefix = committed
+        val next = if (prefix != null) {
+            "$prefix $text".trim()
+        } else {
+            phrase.find(text)?.let { text.substring(it.range.last + 1).trim(' ', ',', '.', '!', '?') }
+        }
+        if (isFinal) committed = next
+        if (next != command) {
+            if (command == null) startedAt = now
+            command = next
+            changedAt = now
+        }
+    }
+
+    // An empty command means the phrase alone was heard. Null means keep waiting.
+    @Synchronized
+    fun settled(now: Long, maxDurationMs: Long): String? {
+        if (command == null) return null
+        if (now - changedAt >= 1300) return command
+        // Continuous background speech must not accumulate indefinitely after a false wake.
+        if (now - startedAt >= maxDurationMs) {
+            committed = null
+            command = null
+        }
+        return null
+    }
 }
 
 /**
@@ -229,14 +268,12 @@ object JarvisController {
     @Volatile private var pendingAsk: CompletableDeferred<String>? = null
     private val askMutex = Mutex()
     private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
-    private val wakeStt by lazy { AndroidSpeechTranscriber(app, wakePhrase = true) { JarvisPreferences.sttLanguage.value } }
+    private val wakeStt by lazy { AndroidSpeechTranscriber(app, Mode.WAKE_PHRASE) { JarvisPreferences.sttLanguage.value } }
+    private val followUpStt by lazy { AndroidSpeechTranscriber(app, Mode.FOLLOW_UP) { JarvisPreferences.sttLanguage.value } }
     @Volatile private var failedWakeLanguage: String? = null
     /** The chosen dictation failed: the device recognizer is used until the next start of the app. */
     @Volatile private var sttFallback = false
-    @Volatile private var wakeRunning = false
-    @Volatile private var wakeHit = false
-    @Volatile private var wakeText = ""
-    @Volatile private var wakeChangedAt = 0L
+    private var wakeCapture: WakePhraseCapture? = null
     /** Quiet mode: the reply counts as "speaking" until then (the card shows it, follow-ups still work). */
     @Volatile private var quietUntil = 0L
 
@@ -410,16 +447,16 @@ object JarvisController {
                     wasSpeaking = speaking
                     // follow-up: listen again after Jarvis finished talking
                     val now = System.currentTimeMillis()
-                    if (speakEndedAt > 0 && !speaking && !isBusy && !listening.value && pendingAsk == null && now - speakEndedAt > 650) {
+                    val canFollowUp = speakEndedAt > 0 && !speaking && !isBusy && !listening.value && pendingAsk == null
+                    val followUpWanted = canFollowUp && when (JarvisPreferences.listenAfter.value) {
+                        "never" -> false
+                        "always" -> listenAfterRequested || inConversation
+                        else -> listenAfterRequested
+                    }
+                    if (canFollowUp && now - speakEndedAt > 650) {
                         speakEndedAt = 0
-                        // the model decides (jarvis_speak listen_after, or a question); "always" also listens after plain answers
-                        val wanted = when (JarvisPreferences.listenAfter.value) {
-                            "never" -> false
-                            "always" -> listenAfterRequested || inConversation
-                            else -> listenAfterRequested
-                        }
                         listenAfterRequested = false
-                        if (wanted) startListening(origin = Origin.FOLLOWUP)
+                        if (followUpWanted) startListening(origin = Origin.FOLLOWUP)
                     }
                     if (wasBusy && !isBusy) { touch(); onJarvisTurnEnded() }
                     if (isBusy && now - lastExplicitStatusAt > 3000) {
@@ -438,7 +475,8 @@ object JarvisController {
                     }
                     collectPermissions()
                     collectQuestions()
-                    pumpWake(speaking)
+                    // Avoid starting the wake recognizer for just the short gap before a reply.
+                    pumpWake(speaking || followUpWanted)
                     _notice.value?.let { n -> if (now - n.at > (if (n.action != null) 30_000 else 9_000)) _notice.value = null }
                     if (++tick % 200 == 0) checkUsageLow()
                 } else {
@@ -958,7 +996,7 @@ object JarvisController {
         inConversation = true
         _phase.value = Phase.LISTENING
         cue(1)
-        val t = transcriber()
+        val t = transcriber(origin)
         activeStt = t
         t.startTranscriptionSession(
             scope = scope,
@@ -1133,9 +1171,8 @@ object JarvisController {
     private fun joinText(parts: List<String>, tail: String): String =
         (parts + tail).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
-    private fun transcriber(): SpeechTranscriber {
-        if (sttFallback) return androidStt
-        val chosen = JarvisPreferences.sttEngine.value.let {
+    private fun transcriber(origin: Origin): SpeechTranscriber {
+        val chosen = if (sttFallback) "android" else JarvisPreferences.sttEngine.value.let {
             if (it == "auto") when (JarvisPreferences.agentKind) {
                 AgentKind.CLAUDE -> "claude"
                 AgentKind.AGY -> "agy"
@@ -1146,13 +1183,13 @@ object JarvisController {
         return when (chosen) {
             "claude" -> vm.claudeVoice
             "agy" -> vm.speechManager
-            else -> androidStt
+            else -> if (origin == Origin.FOLLOWUP) followUpStt else androidStt
         }
     }
 
     private fun onSttError(t: SpeechTranscriber, err: String) {
         Log.w(TAG, "stt error: $err")
-        val wasAndroid = t === androidStt
+        val wasAndroid = t is AndroidSpeechTranscriber
         val origin = listenOrigin
         cancelListening()
         if (!wasAndroid) {
@@ -2198,63 +2235,58 @@ object JarvisController {
         return names().any { Regex("(^| )" + Regex.escape(it) + "( |$)").containsMatchIn(t) }
     }
 
-    private fun pumpWake(speaking: Boolean) {
+    @Synchronized
+    private fun pumpWake(suppressWake: Boolean) {
         val enabled = JarvisPreferences.voiceAssistant.value && JarvisPreferences.handsFree.value && JarvisPreferences.hotword.value == "phrase"
         // A terminal recognizer failure must not reopen the mic on every poll. The headset stays available.
         if (!enabled) failedWakeLanguage = null
         val want = enabled && failedWakeLanguage != JarvisPreferences.sttLanguage.value &&
-            !listening.value && !speaking && hasMic()
-        if (want && !wakeRunning) startWake()
-        else if (!want && wakeRunning) stopWake()
-        // a heard wake phrase fires once the sentence after it has ended
-        if (wakeHit && System.currentTimeMillis() - wakeChangedAt >= 1300) {
-            val text = wakeText
-            wakeHit = false
-            wakeText = ""
+            !listening.value && !suppressWake && hasMic()
+        if (!want) return stopWake()
+        val phrase = wakeRegex()
+        val capture = wakeCapture
+        if (capture == null || capture.phrase !== phrase) {
             stopWake()
-            val m = wakeRegex().find(text)
-            val rest = if (m != null) text.substring(m.range.last + 1).trim(' ', ',', '.', '!', '?') else ""
-            scope.launch {
-                when {
-                    // auto send: what followed the wake phrase goes out as it is
-                    rest.length > 2 && JarvisPreferences.autoSend.value -> { inConversation = true; expectingReply = false; cue(1); deliver(rest, Origin.WAKE) }
-                    // manual send: it opens the normal capture with those words in it, sent like anything else
-                    rest.length > 2 -> startListening(initial = rest, origin = Origin.WAKE)
-                    else -> startListening(origin = Origin.WAKE)
-                }
+            return startWake(phrase)
+        }
+        val limit = JarvisPreferences.maxListenSeconds.value.coerceIn(15, 300) * 1000L
+        val rest = capture.settled(SystemClock.elapsedRealtime(), limit) ?: return
+        stopWake()
+        scope.launch {
+            when {
+                // auto send: what followed the wake phrase goes out as it is
+                rest.length > 2 && JarvisPreferences.autoSend.value -> { inConversation = true; expectingReply = false; cue(1); deliver(rest, Origin.WAKE) }
+                // manual send: it opens the normal capture with those words in it, sent like anything else
+                rest.length > 2 -> startListening(initial = rest, origin = Origin.WAKE)
+                else -> startListening(origin = Origin.WAKE)
             }
         }
     }
 
-    private fun startWake() {
+    private fun startWake(phrase: Regex) {
         val language = JarvisPreferences.sttLanguage.value
-        wakeRunning = true
-        wakeHit = false
-        wakeText = ""
-        val regex = wakeRegex()
-        val onText = { t: String ->
-            if (wakeHit || regex.containsMatchIn(t)) {
-                wakeHit = true
-                wakeText = t
-                wakeChangedAt = System.currentTimeMillis()
-            }
-        }
+        val capture = WakePhraseCapture(phrase)
+        wakeCapture = capture
         wakeStt.startTranscriptionSession(
             scope = scope, cascadeId = "", preCursorText = "", postCursorText = "",
-            onPartialText = { onText(it) },
-            onFinalText = { onText(it) },
+            onPartialText = { capture.heard(it, false, SystemClock.elapsedRealtime()) },
+            onFinalText = { capture.heard(it, true, SystemClock.elapsedRealtime()) },
             onError = { err ->
-                failedWakeLanguage = language
-                wakeHit = false
-                wakeRunning = false
-                showNotice(L.jarvis.controller.wakePhraseErr(err))
+                synchronized(this) {
+                    if (wakeCapture === capture) {
+                        failedWakeLanguage = language
+                        wakeCapture = null
+                        showNotice(L.jarvis.controller.wakePhraseErr(err))
+                    }
+                }
             }
         )
     }
 
+    @Synchronized
     private fun stopWake() {
-        if (!wakeRunning) return
-        wakeRunning = false
+        if (wakeCapture == null) return
+        wakeCapture = null
         runCatching { wakeStt.cancelTranscriptionSession() }
     }
 
