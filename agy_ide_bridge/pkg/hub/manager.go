@@ -765,6 +765,7 @@ func (m *HubManager) start(recoverExited bool) error {
 			m.mu.Unlock()
 			return err
 		}
+		stopAgyRunningFrom(patchTarget)
 		patchedHeader, elapsed, err := security.PatchAgyHeader(patchTarget, m.SecurityToken)
 		if err != nil {
 			errMsg := fmt.Sprintf("Security Error: Failed to patch AGY binary (%s): %v", patchTarget, err)
