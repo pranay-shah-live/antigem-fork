@@ -107,7 +107,10 @@ internal object ChatTails {
      * What the chat screen shows for chat [chatId] (on [agent]) when its agent's list is [msgs] and it is [loading]:
      * the agent's own messages once they are this chat's, else the chat's kept tail while the agent loads it.
      */
-    fun pick(chatId: String?, agent: AgentKind?, msgs: List<ChatMessage>, loading: Boolean): List<ChatMessage> {
+    fun pick(
+        chatId: String?, agent: AgentKind?, msgs: List<ChatMessage>, loading: Boolean,
+        cloud: Boolean = false, keepForRetry: Boolean = false
+    ): List<ChatMessage> {
         val id = chatId?.takeIf { agent != null && agent != AgentKind.LOCAL }
         onChat(id, agent)
         loadingNow = loading
@@ -128,7 +131,14 @@ internal object ChatTails {
         if (msgs.isNotEmpty() && msgs.last().conversationId == id) {
             waitingNow = false
             val s = showing
-            if (s != null && loading && msgs.none { it.id in s.ids }) {
+            // The loading flag and messages arrive on separate flows. During a cloud
+            // wake-up "loaded" can precede the first indexed row by a frame.
+            if (cloud && loading && s == null && msgs.onlyPendingPrompt()) {
+                // A disk tail can still be on its way. Do not replace it with just the draft.
+                return msgs
+            }
+            if (s != null && (loading || cloud) && msgs.none { it.id in s.ids } &&
+                (agent != AgentKind.AGY || msgs.onlyPendingPrompt())) {
                 // the agent has only what was sent while it loads the chat (a prompt), not its history yet: shown
                 // under the tail until the history comes (it is not kept as the chat's tail either)
                 s.sawLoading = true
@@ -154,7 +164,7 @@ internal object ChatTails {
         }
         if (loading) {
             s.sawLoading = true
-        } else if (s.sawLoading && !waiting) {
+        } else if (s.sawLoading && !waiting && !(cloud && keepForRetry)) {
             // its load ended with nothing (an empty chat, an error) and no messages came after it: what the agent has
             showing = null
             mergeFrom = null
@@ -168,6 +178,9 @@ internal object ChatTails {
      * messages have not come yet (see [GRACE_MS]). The screen shows it as loading meanwhile.
      */
     fun awaitingAgent(chatId: String?): Boolean = chatId != null && chatId == openId && waitingNow
+
+    private fun List<ChatMessage>.onlyPendingPrompt() =
+        all { it.stepIndex == null && (it.role == MessageRole.USER || it.isStreaming) }
 
     /** The open chat is looked at again after [ms] (its agent may have said "done" and sent nothing). */
     private fun recheckAfter(ms: Long) {

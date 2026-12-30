@@ -17,6 +17,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import ai.antigem.data.daemon.ProjectItem
@@ -57,15 +60,22 @@ import ai.antigem.ui.settings.search.searchableSetting
  * repositories (clone one to open it as a project). In server mode all of it is the server's gh and git.
  */
 @Composable
-internal fun GitHubScreen(section: SettingsSection, open: (SettingsSection) -> Unit, onOpenProject: (ProjectItem) -> Unit) {
+internal fun GitHubScreen(
+    section: SettingsSection, open: (SettingsSection) -> Unit,
+    fromOverview: Boolean = false, onOpenProject: (ProjectItem) -> Unit
+) {
     val context = LocalContext.current
     val state by GitHubManager.state.collectAsState()
     val ready = LocalSettingsReady.current
     var initialized by rememberSaveable { mutableStateOf(false) }
     if (ready) LaunchedEffect(Unit) {
         GitHubManager.init(context)
-        if (!initialized && !state.refreshing && !state.installing && state.login is Login.Idle) GitHubManager.refresh()
-        else if (!state.refreshing && !state.installing && state.login is Login.Idle) GitHubManager.refreshIfStale()
+        // Child visits share the overview's manager. Direct entries still probe the current
+        // target, as does a child reached before the overview could start its first probe.
+        if (!state.refreshing && !state.installing && state.login is Login.Idle) {
+            if ((!initialized && !fromOverview) || state.ghInstalled == null) GitHubManager.refresh()
+            else GitHubManager.refreshIfStale()
+        }
         initialized = true
     }
     val clones = androidx.lifecycle.viewmodel.compose.viewModel<SettingsClones>()
@@ -102,13 +112,7 @@ internal fun GitHubScreen(section: SettingsSection, open: (SettingsSection) -> U
             }
         }
         when {
-            state.ghInstalled == null -> ConnectionCard {
-                Hint(when {
-                    GitHubManager.remote -> L.settings.gitHub.checkingTheServerForTheGithub
-                    GitHubManager.chroot -> L.settings.gitHub.checkingUbuntuForTheGithub
-                    else -> L.settings.gitHub.checkingTheTerminalForTheGithub
-                })
-            }
+            state.ghInstalled == null -> Unit // Status card already names the active check.
             state.ghInstalled == false || state.installing -> {
                 InstallCard(state, bg, border)
                 if (GitHubManager.remote) DirectoryLinks(SERVERS to Icons.Outlined.Dns, open = open)
@@ -134,14 +138,14 @@ internal fun GitHubScreen(section: SettingsSection, open: (SettingsSection) -> U
 @Composable
 private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
     val account = state.account
-    val onSurfaceDim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    val onSurfaceDim = MaterialTheme.colorScheme.onSurfaceVariant
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = null) {
         Text(runtimeName(), Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), fontWeight = FontWeight.Medium)
         Text(L.settings.connections.cli, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (account?.avatarUrl != null) {
                 AsyncImage(
-                    model = account.avatarUrl, contentDescription = L.settings.gitHub.loginSAvatar(account.login),
+                    model = account.avatarUrl, contentDescription = null,
                     modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                 )
             } else {
@@ -161,7 +165,8 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     state.ghInstalled == true -> L.settings.gitHub.notSignedIn
                     else -> L.settings.shell.github
                 }
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() })
                 val subtitle = when {
                     account != null -> "@${account.login}"
                     state.signedIn -> state.accountError ?: L.settings.gitHub.loadingAccount
@@ -171,10 +176,12 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                         else -> L.settings.gitHub.installItBelowToGetStarted
                     }
                     state.ghInstalled == true -> L.settings.gitHub.signInBelow
-                    else -> L.common.checking
+                    GitHubManager.remote -> L.settings.gitHub.checkingTheServerForTheGithub
+                    GitHubManager.chroot -> L.settings.gitHub.checkingUbuntuForTheGithub
+                    else -> L.settings.gitHub.checkingTheTerminalForTheGithub
                 }
-                Text(subtitle, fontSize = 12.sp, color = onSurfaceDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = onSurfaceDim)
+                SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (GitHubManager.remote) Pill(L.common.server, MaterialTheme.colorScheme.primary)
                     account?.plan?.let { Pill(it.uppercase(), MaterialTheme.colorScheme.primary) }
                 }
@@ -242,7 +249,8 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color, cardBorder: Bo
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)) {
                         Text(
                             login.code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = 4.sp, color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = .08.em, lineHeight = 1.25.em, color = MaterialTheme.colorScheme.primary,
+                            style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
@@ -357,10 +365,7 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
 private fun DetailRow(label: String, value: String?, mono: Boolean = false) {
     if (value.isNullOrBlank()) return
     // TalkBack: label and value as one item ("Username, octocat")
-    Row(Modifier.semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.Top) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.width(110.dp))
-        Text(value, fontSize = 12.5.sp, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
-    }
+    SettingsDetailRow(label, value, monospace = mono)
 }
 
 @Composable
@@ -470,13 +475,15 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
     var menu by remember { mutableStateOf(false) }
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     Box {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { menu = true }.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (repo.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
-                Text(
-                    if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
-                    fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-                )
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).settingsFocusRing()
+            .clickable(role = Role.Button) { menu = true }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(if (repo.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
+                    Text(if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
+                        fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 if (repo.isPrivate) Pill(L.common.private, Amber)
                 if (repo.isFork) Pill(L.settings.gitHub.fork, MaterialTheme.colorScheme.primary)
                 if (repo.isArchived) Pill(L.settings.gitHub.archived, dim)
@@ -486,14 +493,16 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
             if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), fontSize = 11.sp, color = dim)
         }
         if (menu && LocalSettingsPresented.current) SettingsSheet(onDismiss = { menu = false }) {
-            Text(repo.fullName, Modifier.padding(16.dp), fontWeight = FontWeight.Medium)
-            repo.description?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
-            DropdownMenuItem(text = { Text(L.settings.gitHub.cloneAndOpen) }, leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
-                onClick = { menu = false; onClone() })
-            DropdownMenuItem(text = { Text(L.settings.gitHub.openOnGithub) }, leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
-                onClick = { menu = false; openUrl(context, repo.htmlUrl) })
-            DropdownMenuItem(text = { Text(L.settings.gitHub.copyCloneUrl) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { menu = false; SafeClipboard.copy(context, L.settings.gitHub.copyCloneUrl, repo.cloneUrl) })
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), overscrollEffect = null)) {
+                Text(repo.fullName, Modifier.padding(16.dp).semantics { heading() }, fontWeight = FontWeight.Medium)
+                repo.description?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
+                DropdownMenuItem(text = { Text(L.settings.gitHub.cloneAndOpen) }, leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                    onClick = { menu = false; onClone() })
+                DropdownMenuItem(text = { Text(L.settings.gitHub.openOnGithub) }, leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
+                    onClick = { menu = false; openUrl(context, repo.htmlUrl) })
+                DropdownMenuItem(text = { Text(L.settings.gitHub.copyCloneUrl) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                    onClick = { menu = false; SafeClipboard.copy(context, L.settings.gitHub.copyCloneUrl, repo.cloneUrl) })
+            }
         }
     }
 }

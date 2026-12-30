@@ -1,18 +1,24 @@
 package ai.antigem.ui.foundation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 
 /**
  * Platform slot for tactile feedback.
@@ -65,6 +71,36 @@ internal fun UiBackHandler(enabled: Boolean, onBack: () -> Unit) {
     LocalUiBackHandler.current.Handle(enabled, onBack)
 }
 
+/** Solid menus use a fine edge. Glass menus already draw their own stroke. */
+@Composable
+internal fun dropdownOutline(ink: Color = MaterialTheme.colorScheme.onSurface) =
+    BorderStroke(.5.dp, ink.copy(alpha = .13f))
+
+/** Keep Material menus flat across platforms, including menus with a custom focus policy. */
+@Composable
+internal fun UiDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    properties: PopupProperties = PopupProperties(focusable = true),
+    shape: Shape = MenuDefaults.shape,
+    containerColor: Color = MenuDefaults.containerColor,
+    border: BorderStroke = dropdownOutline(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        properties = properties,
+        shape = shape,
+        containerColor = containerColor,
+        shadowElevation = 0.dp,
+        border = border,
+        content = content,
+    )
+}
+
 /**
  * Platform slot for anchored menu readiness (IME settle on Android) and fallback dropdown presentation.
  */
@@ -80,7 +116,7 @@ internal interface UiPopupDelegate {
         maxHeight: Dp,
         content: @Composable ColumnScope.() -> Unit,
     ) {
-        DropdownMenu(
+        UiDropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismissRequest,
             modifier = Modifier.sizeIn(maxWidth = maxWidth, maxHeight = maxHeight),

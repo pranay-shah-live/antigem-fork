@@ -115,7 +115,7 @@ private fun Timeout(title: String, hint: String, minutes: Int, default: Int, sav
     if (LocalSettingsPresented.current) AlertDialog(
         onDismissRequest = { pending = null },
         title = { Text(title) },
-        text = { Text(L.settings.power.warning(duration(requested))) },
+        text = { SettingsDialogText(L.settings.power.warning(duration(requested))) },
         confirmButton = {
             TextButton({ pending = null; save(requested) }) { Text(L.settings.power.confirm) }
         },

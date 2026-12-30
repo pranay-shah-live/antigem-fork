@@ -51,9 +51,12 @@ internal suspend inline fun <reified T> OkHttpClient.memoryPage(
     }
 
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-internal inline fun <reified T> ResponseBody.readChatPage(json: Json, onRead: (Long) -> Unit): T {
-    if (contentLength() > MAX_CHAT_PAGE_BYTES) throw MemoryPageTooLarge()
-    val input = MemoryPageInput(byteStream(), MAX_CHAT_PAGE_BYTES)
+internal inline fun <reified T> ResponseBody.readChatPage(
+    json: Json, maxBytes: Long = MAX_CHAT_PAGE_BYTES, onRead: (Long) -> Unit
+): T {
+    require(maxBytes in 1L..MAX_CHAT_PAGE_BYTES)
+    if (contentLength() > maxBytes) throw MemoryPageTooLarge()
+    val input = MemoryPageInput(byteStream(), maxBytes)
     return input.buffered(64 * 1024).use { json.decodeFromStream<T>(it) }.also { onRead(input.consumed) }
 }
 
@@ -61,7 +64,7 @@ internal inline fun <reified T> ResponseBody.readChatPage(json: Json, onRead: (L
  * that ignore the catalog preview flag and send hundreds of MiB of metadata. */
 internal inline fun <reified T> ResponseBody.readPluginResponse(json: Json, onRead: (Long) -> Unit = {}): T =
     try {
-        readChatPage<T>(json, onRead)
+        readChatPage<T>(json, onRead = onRead)
     } catch (e: MemoryPageTooLarge) {
         throw IOException(ai.antigem.i18n.L.common.pluginResponseTooLarge, e)
     }

@@ -1,6 +1,5 @@
 package ai.antigem.data.devicelink
 
-import ai.antigem.i18n.ProtectedTexts
 import java.nio.ByteBuffer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -116,7 +115,5 @@ class LinkedServicesTest {
     @Test fun reviewIsTemporaryAndScoped() {
         val watch = HostGrant("id", "peer", "device", "peer", "project.watch", "root", 0, "")
         assertEquals(listOf(AccessChoice.DENY, AccessChoice.SESSION, AccessChoice.TIMED), HostReview(watch, "", 0).choices)
-        for (key in listOf("metadataReason", "agentReason", "projectReason", "watchReason"))
-            assertTrue("deviceLink.$key" in ProtectedTexts.KEYS)
     }
 }

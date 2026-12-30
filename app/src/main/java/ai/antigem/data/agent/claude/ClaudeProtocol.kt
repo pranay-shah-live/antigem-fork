@@ -43,8 +43,12 @@ data class BridgeSessionState(
     val history_offset: Long = 0,
     // Present on bridges that can resume after a history snapshot, even at sequence zero.
     val process_id: String? = null,
+    val side_questions: Boolean = false,
     val turn: ClaudeLiveTurn? = null
 )
+
+internal fun BridgeSessionState.sideSession(chat: String?): Pair<String, String>? =
+    if (live && side_questions && !chat.isNullOrBlank() && !process_id.isNullOrBlank()) chat to process_id else null
 
 /** [since] is the first unapplied frame. A fresh bridge may reuse every sequence number. */
 internal fun BridgeSessionState.canResume(processId: String?, wasLive: Boolean, since: Long): Boolean {

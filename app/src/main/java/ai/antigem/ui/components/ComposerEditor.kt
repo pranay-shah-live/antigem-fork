@@ -4,6 +4,8 @@ package ai.antigem.ui.components
 import ai.antigem.AppViewMode
 import ai.antigem.i18n.L
 import ai.antigem.theme.ChatType
+import ai.antigem.theme.ModernUi
+import ai.antigem.ui.chat.LocalChatPaper
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -54,7 +56,7 @@ internal fun ComposerPanel(
     Column(
         modifier.padding(start = side, end = side, top = topPadding,
             bottom = if (tabs) BottomBarVerticalPadding else 10.dp)
-            .composerPanel(voice, cancelling)
+            .composerPanel(voice, cancelling, translucent = !expanded, allowGlass = !expanded && ModernUi.translucentComposer)
     ) {
         // Preserve the editor and action row's original 14 + 10 dp side inset.
         val inner = 24.dp - side
@@ -69,8 +71,10 @@ internal fun ComposerPanel(
 
 /** Keep the fine glass rim and recording state without darkening the wallpaper outside the editor. */
 @Composable
-internal fun Modifier.composerPanel(voice: Boolean, cancelling: Boolean): Modifier {
-    val page = LocalChatPage.current
+internal fun Modifier.composerPanel(voice: Boolean, cancelling: Boolean, translucent: Boolean = false, allowGlass: Boolean = true): Modifier {
+    val showBackground = translucent && ModernUi.translucentComposer
+    val paper = showBackground && LocalChatPaper.current
+    val page = if (allowGlass) LocalChatPage.current else null
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val shape = remember { GlassShape(24.dp) }
@@ -86,13 +90,19 @@ internal fun Modifier.composerPanel(voice: Boolean, cancelling: Boolean): Modifi
     if (page == null) {
         val fill = if (!dark && colors.surfaceContainer == colors.surface) Color(0xFFF5F6F8)
             else colors.surfaceContainer
-        return clip(shape).background(fill).border(width, rim, shape)
+        val opacity = when {
+            !showBackground -> 1f
+            paper -> .46f
+            else -> .82f
+        }
+        return clip(shape).background(fill.copy(alpha = opacity)).border(width, rim, shape)
     }
     return appGlassPanel(
         backdrop = page, shape = shape, style = GlassDefaults.style(dark),
         material = GlassMaterials.puredThinGlass(dark),
         stroke = GlassEdgeStrokes.forTheme(dark, GlassEdgeStrokes.SmallLight, GlassEdgeStrokes.SmallDark),
-        shadow = null
+        shadow = null,
+        alpha = if (paper) .55f else 1f
     ).then(if (rim.alpha > 0f) Modifier.border(width, rim, shape) else Modifier)
 }
 

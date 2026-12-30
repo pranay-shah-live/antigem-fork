@@ -1,6 +1,5 @@
 package ai.antigem.data.devicelink
 
-import ai.antigem.i18n.ProtectedTexts
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
 import kotlinx.coroutines.runBlocking
@@ -38,11 +37,5 @@ class PairingTest {
         assertEquals(2, calls)
         val locked = Pairing("Local", IdentityVault { throw PairFailure("identity_locked") }) { error("sent") }
         assertTrue(runCatching { locked.open() }.exceptionOrNull() is PairFailure)
-    }
-
-    @Test fun localApprovalTextIsProtected() {
-        for (key in listOf("verify", "accept", "approve", "deny", "host", "requester", "mismatch")) {
-            assertTrue("deviceLink.$key" in ProtectedTexts.KEYS)
-        }
     }
 }

@@ -80,12 +80,21 @@ internal fun AntigravityLibrary(
     var selectedSkillForDetail by remember { mutableStateOf<SkillDefinitionDto?>(null) }
     var showSkillsFromGitHub by remember { mutableStateOf(false) }
     var showPluginFromGitHub by remember { mutableStateOf(false) }
+    val bridge = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl
+    var requested by remember(bridge, pluginsPage) { mutableStateOf(false) }
+    var catalogRequested by remember(bridge) { mutableStateOf(false) }
     if (LocalSettingsReady.current) {
-        LaunchedEffect(Unit) {
-            onRefreshSkills()
-            if (pluginsPage) onRefreshInstalledPlugins()
+        LaunchedEffect(bridge, pluginsPage) {
+            if (!requested) {
+                if (!isSkillsLoading) onRefreshSkills()
+                if (pluginsPage && !isInstalledPluginsLoading) onRefreshInstalledPlugins()
+                requested = true
+            }
         }
-        if (pluginsPage && store) LaunchedEffect(Unit) { onRefreshGooglePlugins() }
+        if (pluginsPage && store) LaunchedEffect(bridge) {
+            if (!catalogRequested && !isGooglePluginsLoading) onRefreshGooglePlugins()
+            catalogRequested = true
+        }
     }
     val header: @Composable () -> Unit = {
         AgentCard {
@@ -97,7 +106,7 @@ internal fun AntigravityLibrary(
                 TextButton(onClearStatus) { Text(L.common.dismiss) }
             }
             if (pluginsPage) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!store, { store = false }, label = { Text(L.common.installed) },
                         modifier = Modifier.searchableSetting(SettingsSection.AGY_PLUGINS, L.common.installed))
                     FilterChip(store, { store = true }, label = { Text(L.settings.skillsAndPlugins.store) },
@@ -239,6 +248,14 @@ private fun SkillsTabView(
 }
 
 @Composable
+private fun LibrarySwitchProgress() {
+    Box(Modifier.size(52.dp, 48.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.working },
+            strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
 private fun SkillItemCard(
     skill: SkillDefinitionDto,
     onClick: () -> Unit,
@@ -281,59 +298,21 @@ private fun SkillItemCard(
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = categoryColor, modifier = Modifier.size(18.dp))
                     }
 
-                    Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "/${skill.name}",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            if (!skill.displayName.isNullOrBlank() && skill.displayName != skill.name) {
-                                Text(
-                                    text = "(${skill.displayName})",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    Column(Modifier.weight(1f).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("/${skill.name}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (!skill.displayName.isNullOrBlank() && skill.displayName != skill.name) {
+                            Text(skill.displayName.orEmpty(), fontSize = 12.sp, lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        if (!skill.pluginName.isNullOrBlank()) {
-                            Text(
-                                text = L.settings.targets.source(skill.pluginName),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        val source = skill.pluginName?.takeIf { it.isNotBlank() }?.let { L.settings.targets.source(it) }
+                        Text(listOfNotNull(categoryBadgeText, source).joinToString(" · "), fontSize = 11.sp,
+                            lineHeight = 15.sp, color = categoryColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = categoryColor.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, categoryColor.copy(alpha = 0.3f))
-                ) {
-                    Text(
-                        text = categoryBadgeText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = categoryColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
                 }
                 if (onToggle != null && enabled != null) {
                     Spacer(Modifier.width(6.dp))
-                    if (busy) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.working }, strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                    if (busy) LibrarySwitchProgress()
                     else Switch(
                         checked = enabled, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
                         // TalkBack: which skill this turns on or off
@@ -496,63 +475,22 @@ private fun InstalledPluginCard(
                     Icon(Icons.Outlined.Extension, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
                 }
 
-                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = plugin.displayName.ifBlank { plugin.name },
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (plugin.version.isNotBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-                            ) {
-                                Text(
-                                    text = "v${plugin.version}",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(plugin.displayName.ifBlank { plugin.name }, fontSize = 14.5.sp, lineHeight = 19.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (plugin.displayName.isNotBlank() && plugin.displayName != plugin.name) {
+                        Text(plugin.name, fontSize = 11.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(
-                        text = plugin.name,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (plugin.isGlobal) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    ) {
-                        Text(
-                            text = L.common.global,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    val metadata = listOfNotNull(plugin.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                        L.common.global.takeIf { plugin.isGlobal })
+                    if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), fontSize = 11.sp, lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 // off: agy keeps it installed but loads it in no chat
                 if (onToggle != null) {
-                    if (toggling) CircularProgressIndicator(Modifier.size(18.dp).semantics { contentDescription = L.common.working }, strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                    if (toggling) LibrarySwitchProgress()
                     else Switch(
                         checked = enabled, onCheckedChange = onToggle, enabled = !isDeleting, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
                         // TalkBack: which plugin this turns on or off
@@ -563,7 +501,7 @@ private fun InstalledPluginCard(
                 IconButton(
                     onClick = { showDeleteConfirmDialog = true },
                     enabled = !isDeleting,
-                    modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     if (isDeleting) {
                         CircularProgressIndicator(
@@ -574,7 +512,7 @@ private fun InstalledPluginCard(
                     } else {
                         Icon(
                             Icons.Outlined.Delete,
-                            contentDescription = L.settings.skillsAndPlugins.deletePlugin2,
+                            contentDescription = L.settings.skillsAndPlugins.deletePlugin2 + " · " + plugin.displayName.ifBlank { plugin.name },
                             tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
                             modifier = Modifier.size(18.dp)
                         )

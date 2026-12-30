@@ -1239,12 +1239,21 @@ class DshChatBackend(
         return transcript.toChatMessages(id, emptySet(), null) to next?.toString()
     }
 
-    /** Newest page first. Discard each transcript once memory has extracted its text. */
-    internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) {
+    /** Exports need full tool results. Only memory sync may request previews or skip tool events. */
+    internal suspend fun exportPages(id: String, emit: (List<ChatMessage>) -> Unit) {
+        readPages(id, tailOnly = false, forMemory = false) { emit(it); false }
+    }
+
+    internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) =
+        readPages(id, tailOnly, forMemory = true, consume = consume)
+
+    private suspend fun readPages(
+        id: String, tailOnly: Boolean, forMemory: Boolean, consume: (List<ChatMessage>) -> Boolean
+    ) {
         var before = -1L
         while (true) {
             val page = client.transcript(id, tail = if (tailOnly) 6 else 64, beforeSeq = before,
-                maxBytes = if (tailOnly) PAGE_BYTES else 4_000_000, previews = true, memory = true).getOrThrow()
+                maxBytes = if (tailOnly) PAGE_BYTES else 4_000_000, previews = forMemory, memory = forMemory).getOrThrow()
             val t = DshTranscript(id)
             t.loadHistory(page, active = false)
             if (consume(t.toChatMessages(id, emptySet(), null))) return
@@ -1254,7 +1263,7 @@ class DshChatBackend(
         }
     }
 
-    /** Messages of a chat that is not open (export / share from the sidebar, Jarvis, memory). */
+    /** Messages for sharing and other list readers. File exports use [exportPages]. */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val page = client.transcript(id).getOrNull() ?: return emptyList()
         val t = DshTranscript(id)

@@ -26,6 +26,12 @@ object CacheJanitor {
         if (!force && now - lastRun < MIN_INTERVAL_MS) return
         lastRun = now
         FOLDERS.forEach { trim(File(context.cacheDir, it)) }
+        trim(File(context.cacheDir, "scaled-images"), 96L * 1024 * 1024)
+        listOf("screen-shares", "audio-preview", "page-shares").forEach { trim(File(context.cacheDir, it), 32L * 1024 * 1024) }
+        // Reader sessions own their scratch files. Remove old sessions left by process death.
+        File(context.cacheDir, "reader").listFiles()?.forEach {
+            if (it.lastModified() < now - MAX_AGE_MS) it.deleteRecursively()
+        }
         // Import files are removed when their viewer closes. Clean up after a killed process.
         File(context.cacheDir, "incoming-chats").listFiles()?.forEach {
             if (it.lastModified() < now - MAX_AGE_MS) it.delete()

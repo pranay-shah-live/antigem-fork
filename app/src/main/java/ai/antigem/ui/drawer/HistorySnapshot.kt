@@ -4,6 +4,7 @@ import ai.antigem.data.teams.ChatKind
 import ai.antigem.data.teams.TeamChat
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ChatFolderIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -42,6 +43,9 @@ internal data class HistoryOptions(
     val teamVersion: Long = 0,
     val accountScope: String? = null,
     val promptSearchVersion: Int = 0,
+    val categories: ChatFolderIndex = ChatFolderIndex.Empty,
+    val groupByCategory: Boolean = false,
+    val collapsed: Set<String> = emptySet(),
 )
 
 internal class HistoryInput(
@@ -144,12 +148,13 @@ internal class HistorySnapshot private constructor(
                 previous.input.unreadIds === input.unreadIds &&
                 previous.input.teamLookup === input.teamLookup &&
                 previous.input.options.filter == filter &&
+                (filter.category == null || previous.input.options.categories === options.categories) &&
                 previous.input.options.archived == options.archived &&
                 previous.input.options.teamVersion == options.teamVersion
             ) {
                 previous.candidates
             } else if (source !is HistorySource.Agent && source != HistorySource.Teams &&
-                filter.folder == null && !filter.cloudOnly && !filter.unreadOnly &&
+                filter.folder == null && filter.category == null && !filter.cloudOnly && !filter.unreadOnly &&
                 input.hiddenIds.isEmpty() && !options.archived && catalog.archivedIds.isEmpty()
             ) {
                 chats
@@ -158,6 +163,7 @@ internal class HistorySnapshot private constructor(
                     chat.id !in input.hiddenIds &&
                         (chat.id in catalog.archivedIds) == options.archived &&
                         filter.includesFolder(catalog.folders.key(chat)) &&
+                        (filter.category == null || filter.category == catalog.folders.category(chat, options.categories)) &&
                         (!filter.cloudOnly || chat.isCloud) &&
                         (!filter.unreadOnly || chat.id in input.unreadIds) &&
                         when (source) {
@@ -182,7 +188,8 @@ internal class HistorySnapshot private constructor(
                     val old = previous.candidates[index]
                     val chat = candidates[index]
                     if (old == chat) true
-                    else if (old.id != chat.id) false
+                    else if (old.id != chat.id || old.agent != chat.agent) false
+                    else if (options.groupByCategory && old.isRunning != chat.isRunning) false
                     else if (old.updatedAt != chat.updatedAt && !options.grouped &&
                         (input.teams.isNotEmpty() || input.days.section(old.updatedAt) != input.days.section(chat.updatedAt))) false
                     else {
@@ -200,7 +207,7 @@ internal class HistorySnapshot private constructor(
                     input.promptMatches(it.id, query)
             }
             val includeTeams = options.teamsEnabled && !options.archived && !filter.cloudOnly &&
-                filter.includesFolder(NO_FOLDER) &&
+                filter.includesFolder(NO_FOLDER) && (filter.category == null || filter.category == NO_FOLDER) &&
                 (source == HistorySource.All || source == HistorySource.Teams)
             val teams = if (!includeTeams) emptyList() else input.teams.filter { chat ->
                 chat.kind != ChatKind.SIDE &&
@@ -213,7 +220,10 @@ internal class HistorySnapshot private constructor(
                     (!filter.unreadOnly || it.id in input.unreadIds) &&
                     (query.isBlank() || it.title.contains(query, true))
             }.newestFirst { it.updatedAt }
-            val tree = HistoryTree(filtered, teams, side, input.pinned, catalog.folders, options.grouped, input.days)
+            val tree = HistoryTree(filtered, teams, side, input.pinned, catalog.folders, options.grouped || options.groupByCategory, input.days,
+                options.categories.takeIf { options.groupByCategory }, options.collapsed,
+                includeEmpty = query.isBlank() && !options.archived && filter == HistoryFilter() &&
+                    options.categories.folders.isNotEmpty())
             val rows = tree.rows(options.parents, options.groups, previous?.rows)
             return HistorySnapshot(input, catalog, candidates, filtered.size + teams.size + side.size,
                 tree.navigation, HistoryRows(rows))
@@ -256,7 +266,7 @@ internal fun rememberHistorySnapshot(
         val result = withContext(worker) { HistorySnapshot.build(input, previous) }
         val old = previous?.input?.options
         if (old != null && (old.query != options.query || old.filter != options.filter ||
-                old.grouped != options.grouped || old.archived != options.archived ||
+                old.grouped != options.grouped || old.groupByCategory != options.groupByCategory || old.archived != options.archived ||
                 old.accountScope != options.accountScope)) {
             // Reset together with the new rows, never scroll the old results first.
             state.list.requestScrollToItem(0)

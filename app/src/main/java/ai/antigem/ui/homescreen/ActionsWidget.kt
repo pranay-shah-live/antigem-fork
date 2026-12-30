@@ -30,6 +30,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import ai.antigem.data.homescreen.HomeAction
+import ai.antigem.data.homescreen.HomeLinks
 import ai.antigem.data.homescreen.HomeData
 import ai.antigem.data.homescreen.HomeIcons
 import ai.antigem.data.homescreen.HomeSnapshot
@@ -60,9 +61,20 @@ class ActionsWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /** The buttons saved in a Quick actions widget's state ("" or none: the defaults). */
-internal fun actionsOf(prefs: Preferences?): List<HomeAction> =
-    prefs?.get(WidgetKeys.ACTIONS)?.split(',')?.mapNotNull { HomeAction.byId(it.trim()) }?.takeIf { it.isNotEmpty() }
-        ?: HomeAction.DEFAULT_WIDGET
+/** Preserve legacy action IDs. Dynamic buttons store a display label and an ID, never executable content. */
+internal data class WidgetAction(val base: HomeAction, val kind: String = "", val reference: String = "", val label: String = base.label) {
+    val id get() = if (kind.isBlank()) base.id else "$kind:${android.net.Uri.encode(reference)}:${android.net.Uri.encode(label)}"
+    val description get() = if (kind.isBlank()) base.description else base.label
+    val target get() = if (kind.isBlank()) base.target else HomeLinks.Target.Quick(kind, reference)
+}
+
+internal fun actionsOf(prefs: Preferences?): List<WidgetAction> =
+    prefs?.get(WidgetKeys.ACTIONS)?.split(',')?.mapNotNull { raw ->
+        val fields = raw.split(':', limit = 3)
+        if (fields.size == 3 && fields[0] == "preset") WidgetAction(HomeAction.NEW_CHAT, fields[0],
+            android.net.Uri.decode(fields[1]), android.net.Uri.decode(fields[2]))
+        else HomeAction.byId(raw.trim())?.let { WidgetAction(it) }
+    }?.takeIf { it.isNotEmpty() } ?: HomeAction.DEFAULT_WIDGET.map { WidgetAction(it) }
 
 @Composable
 private fun ActionsContent() {
@@ -96,18 +108,18 @@ private fun ActionsContent() {
 }
 
 @Composable
-private fun ActionCell(action: HomeAction, label: Boolean, data: HomeData?, modifier: GlanceModifier) {
+private fun ActionCell(action: WidgetAction, label: Boolean, data: HomeData?, modifier: GlanceModifier) {
     val ctx = LocalContext.current
-    val color = if (action == HomeAction.NEW_CHAT) {
+    val color = if (action.base == HomeAction.NEW_CHAT) {
         data?.defaultAgent?.let { d -> AgentKind.entries.firstOrNull { it.name == d } }?.let { HomeIcons.agentColor(it).toLong() and 0xFFFFFFFFL }
-            ?: action.color
-    } else action.color
+            ?: action.base.color
+    } else action.base.color
     Column(
         modifier.clickable(open(ctx, action.target)).padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        GlyphDisc(46.dp, fixed(color), action.glyph)
+        GlyphDisc(46.dp, fixed(color), action.base.glyph)
         if (label) {
             Spacer(GlanceModifier.height(4.dp))
             Text(

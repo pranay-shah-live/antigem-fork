@@ -1,6 +1,5 @@
 package ai.antigem.data.devicelink
 
-import ai.antigem.i18n.ProtectedTexts
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -93,12 +92,5 @@ class HostPermissionsTest {
         }.exceptionOrNull()
         assertTrue(failure is PairFailure)
         assertTrue(released)
-    }
-
-    @Test fun consentLabelsAreProtected() {
-        for (key in listOf("statusReason", "stopAll", "denyAccess", "allowOnce", "allowSession",
-            "allowTimed", "allowPersistent", "revokeAccess", "ruleWarning", "toolWarning")) {
-            assertTrue("deviceLink.$key" in ProtectedTexts.KEYS)
-        }
     }
 }

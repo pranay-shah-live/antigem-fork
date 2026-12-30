@@ -3,7 +3,22 @@ package ai.antigem.ui.settings.chat
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.components.chatSymbolVector
+import ai.antigem.theme.EtaSurface
+import ai.antigem.theme.LocalChatScheme
+import ai.antigem.theme.LocalUiSurfaceConfig
+import ai.antigem.ui.components.ChatSurface
+import ai.antigem.ui.components.LocalChatPage
+import ai.antigem.ui.components.LocalTalkBackOn
+import ai.antigem.ui.components.capturePage
+import ai.antigem.ui.components.chatGlass
+import ai.antigem.ui.components.composerPanel
+import ai.antigem.ui.components.rememberPane
+import ai.antigem.ui.settings.LocalSettingsReady
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import ai.antigem.ui.chat.jumpPlacement
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -34,25 +49,36 @@ private fun formatJumpDelay(delayMs: Long): String = when {
 
 @Composable
 internal fun JumpButtonPage(onDismiss: () -> Unit) {
-    val config by ai.antigem.data.preferences.JumpButtonSetting.config.collectAsState()
+    val config by JumpButtonSetting.config.collectAsState()
     ai.antigem.ui.settings.search.searchDependency(
-        config.position == ai.antigem.data.preferences.JumpButtonPosition.CENTER,
+        config.position == JumpButtonPosition.CENTER,
         "settings.dialog.jumpButtonPosition", L.settings.dialog.jumpButtonPosition
     ) { it == "settings.personal.edge" }
     var previewIdle by remember(config.idleDelayMs) { mutableStateOf(false) }
-    val idleFadeActive = config.idleOpacity < 1f && config.idleDelayMs > 0L
+    // ChatJumpButton never dims while touch exploration is active.
+    val talkBack = LocalTalkBackOn.current
+    val idleFadeActive = !talkBack && config.idleOpacity < 1f && config.idleDelayMs > 0L
+    // Freeze only the controls that take up space. Opacity and the saved value still update
+    // continuously when a drag crosses Never or 100%, even in the pinned layout.
+    var dragStart by remember { mutableStateOf<JumpButtonConfig?>(null) }
+    val layout = dragStart ?: config
+    val showTrial = !talkBack && layout.idleOpacity < 1f && layout.idleDelayMs > 0L
     val effectivePreviewIdle = previewIdle && idleFadeActive
     val previewAlpha by animateFloatAsState(
         targetValue = if (effectivePreviewIdle) config.idleOpacity else 1f,
         animationSpec = tween(if (effectivePreviewIdle) 220 else 90),
         label = "Jump preview alpha"
     )
-    val defaultConfig = remember { ai.antigem.data.preferences.JumpButtonConfig() }
+    val defaultConfig = remember { JumpButtonConfig() }
 
     var trial by remember(config) { mutableStateOf(false) }
-    val ready = ai.antigem.ui.settings.LocalSettingsReady.current
-    LaunchedEffect(trial, ready) {
-        if (trial && ready) {
+    val ready = LocalSettingsReady.current
+    LaunchedEffect(trial, ready, idleFadeActive) {
+        if (!ready) dragStart = null
+        if (!idleFadeActive || !ready) {
+            trial = false
+            previewIdle = false
+        } else if (trial) {
             previewIdle = false
             kotlinx.coroutines.delay(config.idleDelayMs)
             previewIdle = true
@@ -65,19 +91,23 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
         L.settings.dialog.jumpButtonFadeAfter) { it == "settings.alpha.tryFade" }
     val preview: @Composable () -> Unit = {
         SettingsCardRow {
+            SettingsActions(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween) {
+                SettingsGroupLabel(L.settings.dialog.livePreview)
+                if (showTrial) SearchableSetting(SettingsSection.CHAT_JUMP, L.settings.alpha.tryFade) {
+                    TextButton({ trial = true }, enabled = idleFadeActive && !trial) { Text(L.settings.alpha.tryFade) }
+                }
+            }
             SearchableSetting(SettingsSection.CHAT_JUMP, L.settings.dialog.livePreview) {
-                Column(Modifier.fillMaxWidth()) {
-                    SettingsGroupLabel(L.settings.dialog.livePreview)
-                    Box(Modifier.padding(horizontal = 16.dp)) { JumpDiagram(previewAlpha) }
-                    if (idleFadeActive) TargetGrid(effectivePreviewIdle,
-                        listOf(false to L.common.active, true to L.settings.dialog.jumpButtonIdle)) {
-                        trial = false
-                        previewIdle = it
+                Box(Modifier.padding(horizontal = 16.dp).padding(bottom = if (showTrial) 0.dp else 12.dp)) {
+                    EtaSurface(LocalChatScheme.current) {
+                        JumpDiagram(config, previewAlpha, live = true)
                     }
                 }
             }
-            if (idleFadeActive) SearchableSetting(SettingsSection.CHAT_JUMP, L.settings.alpha.tryFade) {
-                TextButton({ trial = true }, enabled = !trial, modifier = Modifier.padding(horizontal = 8.dp)) { Text(L.settings.alpha.tryFade) }
+            if (showTrial) TargetGrid(effectivePreviewIdle,
+                listOf(false to L.common.active, true to L.settings.dialog.jumpButtonIdle), enabled = idleFadeActive) {
+                trial = false
+                previewIdle = it
             }
         }
     }
@@ -96,8 +126,8 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
             }
             SettingsRule()
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (config.position != ai.antigem.data.preferences.JumpButtonPosition.CENTER) {
-                    val sideLabel = if (config.position == ai.antigem.data.preferences.JumpButtonPosition.LEFT) {
+                if (config.position != JumpButtonPosition.CENTER) {
+                    val sideLabel = if (config.position == JumpButtonPosition.LEFT) {
                         L.settings.dialog.jumpButtonFromLeftEdge
                     } else {
                         L.settings.dialog.jumpButtonFromRightEdge
@@ -105,13 +135,13 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
                     JumpSliderControl(
                         modifier = Modifier.searchableSetting(SettingsSection.CHAT_JUMP, L.settings.personal.edge, keywords = "left right"),
                         label = L.settings.personal.edge + " · " + sideLabel,
-                        valueText = L.settings.shell.distance(config.sideOffsetDp),
+                        format = { L.settings.shell.distance(it.roundToInt()) },
                         value = config.sideOffsetDp.toFloat(),
                         valueRange = 0f..48f,
                         steps = 23,
                         onValueChange = { v ->
                             val snapped = ((v / 2f).roundToInt() * 2).coerceIn(0, 48)
-                            ai.antigem.data.preferences.JumpButtonSetting.update(config.copy(sideOffsetDp = snapped))
+                            JumpButtonSetting.update(config.copy(sideOffsetDp = snapped))
                         }
                     )
                 }
@@ -121,13 +151,13 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
                 JumpSliderControl(
                     modifier = Modifier.searchableSetting(SettingsSection.CHAT_JUMP, L.settings.dialog.jumpButtonBottomGap),
                     label = L.settings.dialog.jumpButtonBottomGap,
-                    valueText = L.settings.shell.distance(config.bottomOffsetDp),
+                    format = { L.settings.shell.distance(it.roundToInt()) },
                     value = config.bottomOffsetDp.toFloat(),
                     valueRange = 0f..48f,
                     steps = 23,
                     onValueChange = { v ->
                         val snapped = ((v / 2f).roundToInt() * 2).coerceIn(0, 48)
-                        ai.antigem.data.preferences.JumpButtonSetting.update(config.copy(bottomOffsetDp = snapped))
+                        JumpButtonSetting.update(config.copy(bottomOffsetDp = snapped))
                     }
                 )
             }
@@ -138,14 +168,14 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
                 JumpSliderControl(
                     modifier = Modifier.searchableSetting(SettingsSection.CHAT_JUMP, L.settings.dialog.jumpButtonBackgroundOpacity),
                     label = L.settings.dialog.jumpButtonBackgroundOpacity,
-                    valueText = L.settings.shell.percent((config.defaultOpacity * 100).roundToInt()),
+                    format = { L.settings.shell.percent((it * 100).roundToInt()) },
                     value = config.defaultOpacity,
                     valueRange = 0.5f..1f,
                     steps = 9,
                     onValueChange = { v ->
                         previewIdle = false
                         val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.5f, 1f)
-                        ai.antigem.data.preferences.JumpButtonSetting.update(config.copy(defaultOpacity = snapped))
+                        JumpButtonSetting.update(config.copy(defaultOpacity = snapped))
                     }
                 )
 
@@ -154,33 +184,41 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
                 JumpSliderControl(
                     modifier = Modifier.searchableSetting(SettingsSection.CHAT_JUMP, L.settings.dialog.jumpButtonIdleOpacity),
                     label = L.settings.dialog.jumpButtonIdleOpacity,
-                    valueText = L.settings.shell.percent((config.idleOpacity * 100).roundToInt()),
+                    format = { L.settings.shell.percent((it * 100).roundToInt()) },
                     value = config.idleOpacity,
                     valueRange = 0.25f..1f,
                     steps = 14,
+                    onFinished = { dragStart = null },
                     onValueChange = { v ->
+                        if (dragStart == null) dragStart = config
                         val snapped = ((v * 20f).roundToInt() / 20f).coerceIn(0.25f, 1f)
                         previewIdle = snapped < 1f && config.idleDelayMs > 0L
-                        ai.antigem.data.preferences.JumpButtonSetting.update(config.copy(idleOpacity = snapped))
+                        JumpButtonSetting.update(config.copy(idleOpacity = snapped))
                     }
                 )
 
                 SettingsRule(0.dp)
                 // Fade after delay (0 = Never, 0.5s..10s in 0.5s steps)
-                if (config.idleOpacity >= 1f) Text(L.settings.alpha.fadeReason, style = MaterialTheme.typography.bodySmall)
+                if (talkBack || layout.idleOpacity >= 1f) Text(
+                    if (talkBack) L.settings.personal.noFadeTalkBack else L.settings.alpha.fadeReason,
+                    Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 val delayHalfSeconds = (config.idleDelayMs / 500L).toInt().coerceIn(0, 20)
                 JumpSliderControl(
                     modifier = Modifier.searchableSetting(SettingsSection.CHAT_JUMP, L.settings.dialog.jumpButtonFadeAfter),
                     label = L.settings.dialog.jumpButtonFadeAfter,
-                    valueText = formatJumpDelay(config.idleDelayMs),
+                    format = { formatJumpDelay(it.roundToInt() * 500L) },
                     value = delayHalfSeconds.toFloat(),
                     valueRange = 0f..20f,
                     steps = 19,
+                    onFinished = { dragStart = null },
                     onValueChange = { v ->
+                        if (dragStart == null) dragStart = config
                         val units = v.roundToInt().coerceIn(0, 20)
                         val ms = units * 500L
                         if (ms == 0L) previewIdle = false
-                        ai.antigem.data.preferences.JumpButtonSetting.update(config.copy(idleDelayMs = ms))
+                        JumpButtonSetting.update(config.copy(idleDelayMs = ms))
                     }
                 )
             }
@@ -198,7 +236,9 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
     // Pin only when there is room for both the example and the focused control.
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-        if (maxHeight >= 650.dp && maxWidth >= 320.dp && scale <= 1.3f) {
+        val system = WindowInsets.safeDrawing.asPaddingValues()
+        val height = maxHeight - system.calculateTopPadding() - system.calculateBottomPadding()
+        if (height >= 620.dp && maxWidth >= 320.dp && scale <= 1.3f) {
             Column(Modifier.fillMaxSize().padding(settingsPadding(scroll, true))) {
                 preview()
                 Spacer(Modifier.height(SettingsGap))
@@ -215,36 +255,72 @@ internal fun JumpButtonPage(onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-internal fun JumpDiagram(opacity: Float, handle: String? = null, edge: Boolean = false) {
-    val config by JumpButtonSetting.config.collectAsState()
-    val c = MaterialTheme.colorScheme
-    val label = when (config.position) {
-        JumpButtonPosition.LEFT -> L.settings.dialog.jumpButtonLeft
-        JumpButtonPosition.RIGHT -> L.settings.dialog.jumpButtonRight
+internal fun jumpDescription(config: JumpButtonConfig): String {
+    val position = when (config.position) {
+        JumpButtonPosition.LEFT -> L.settings.dialog.jumpButtonFromLeftEdge
+        JumpButtonPosition.RIGHT -> L.settings.dialog.jumpButtonFromRightEdge
         JumpButtonPosition.CENTER -> L.settings.dialog.jumpButtonCenter
     }
-    val description = L.chat.screen.jumpToBottom + " · " + label + " · " + L.settings.shell.distance(config.bottomOffsetDp)
-    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description }) {
+    return listOfNotNull(L.chat.screen.jumpToBottom, position,
+        if (config.position == JumpButtonPosition.CENTER) null else L.settings.shell.distance(config.sideOffsetDp),
+        L.settings.dialog.jumpButtonBottomGap + " " + L.settings.shell.distance(config.bottomOffsetDp),
+        L.settings.dialog.jumpButtonBackgroundOpacity + " " + L.settings.shell.percent((config.defaultOpacity * 100).roundToInt())
+    ).joinToString(", ")
+}
+
+@Composable
+internal fun JumpDiagram(
+    config: JumpButtonConfig, opacity: Float, live: Boolean = false,
+    overlay: @Composable BoxScope.() -> Unit = {}
+) {
+    val c = MaterialTheme.colorScheme
+    val description = jumpDescription(config)
+    var visible by remember { mutableStateOf(false) }
+    val track = if (live) Modifier.onGloballyPositioned { visible = !it.boundsInWindow().isEmpty } else Modifier
+    val page = if (live && visible && LocalSettingsReady.current && LocalUiSurfaceConfig.current.live)
+        rememberPane(c.surface) else null
+    Column(Modifier.fillMaxWidth().then(track).clip(RoundedCornerShape(14.dp)).background(c.surface)
+        .clearAndSetSemantics { contentDescription = description }) {
         Box(Modifier.fillMaxWidth().height(94.dp)) {
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                listOf(.65f, .87f, .42f, .74f).forEach {
-                    Spacer(Modifier.fillMaxWidth(it).height(6.dp).background(c.onSurface.copy(.14f), CircleShape))
+            // Only the silhouettes are sampled. The arrow must never sample itself or the Settings page.
+            ChatSilhouettes(Modifier.matchParentSize().capturePage(page))
+            CompositionLocalProvider(LocalChatPage provides page) {
+                Box(Modifier.align(Alignment.BottomStart).jumpPlacement(config)
+                    .padding(bottom = config.bottomOffsetDp.dp).size(40.dp).alpha(opacity)
+                    .chatGlass(CircleShape, ChatSurface.FLOATING, config.defaultOpacity),
+                    contentAlignment = Alignment.Center) {
+                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown), null, Modifier.size(18.dp),
+                        tint = c.onSurface.copy(alpha = .85f))
                 }
             }
-            Box(Modifier.align(Alignment.BottomStart).jumpPlacement(config)
-                .padding(bottom = config.bottomOffsetDp.dp).size(40.dp).alpha(opacity)
-                .background(c.surface.copy(config.defaultOpacity), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(chatSymbolVector(MiuixIcons.Symbol.ArrowDown), null, Modifier.size(18.dp))
-            }
-            if (handle != null) SavedHandle(handle, edge)
+            overlay()
         }
-        Spacer(Modifier.fillMaxWidth().height(16.dp).background(c.surface, CircleShape))
+        if (live) CompositionLocalProvider(LocalChatPage provides null) {
+            Spacer(Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 8.dp).height(18.dp)
+                .composerPanel(voice = false, cancelling = false))
+        }
     }
 }
 
 @Composable
-private fun JumpSliderControl(modifier: Modifier, label: String, valueText: String, value: Float,
-    valueRange: ClosedFloatingPointRange<Float>, steps: Int, onValueChange: (Float) -> Unit) {
-    Box(modifier) { SettingsSlider(label, value, valueRange, steps, { valueText }, onValueChange) }
+private fun JumpSliderControl(modifier: Modifier, label: String, format: (Float) -> String, value: Float,
+    valueRange: ClosedFloatingPointRange<Float>, steps: Int, onFinished: (() -> Unit)? = null,
+    onValueChange: (Float) -> Unit) {
+    Box(modifier) {
+        SettingsSlider(label, value, valueRange, steps, format, onValueChange, onFinished = onFinished,
+            adjustment = (valueRange.endInclusive - valueRange.start) / (steps + 1))
+    }
+}
+
+@Composable
+internal fun ChatSilhouettes(modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    Column(modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Spacer(Modifier.align(Alignment.End).fillMaxWidth(.45f).height(22.dp)
+            .background(c.surfaceContainerHigh, RoundedCornerShape(11.dp, 11.dp, 2.dp, 11.dp)))
+        listOf(.87f, .68f, .42f).forEach {
+            Spacer(Modifier.fillMaxWidth(it).height(6.dp).background(c.onSurface.copy(.15f), CircleShape))
+        }
+    }
 }

@@ -227,13 +227,14 @@ func (m *Manager) reapLoop() {
 
 // SessionState is what the app needs to know about a session's process.
 type SessionState struct {
-	ProcessID    string    `json:"process_id,omitempty"`
-	Turn         *liveTurn `json:"turn,omitempty"` // opt-in history only
-	Live         bool      `json:"live"`
-	Busy         bool      `json:"busy"`
-	PendingTurns int       `json:"pending_turns"`
-	BufferStart  int64     `json:"buffer_start_seq"`
-	NextSeq      int64     `json:"next_seq"`
+	ProcessID     string    `json:"process_id,omitempty"`
+	SideQuestions bool      `json:"side_questions,omitempty"`
+	Turn          *liveTurn `json:"turn,omitempty"` // opt-in history only
+	Live          bool      `json:"live"`
+	Busy          bool      `json:"busy"`
+	PendingTurns  int       `json:"pending_turns"`
+	BufferStart   int64     `json:"buffer_start_seq"`
+	NextSeq       int64     `json:"next_seq"`
 	// Legacy clients replay from the transcript size at process start.
 	HistoryOffset int64 `json:"history_offset"`
 }
@@ -241,14 +242,16 @@ type SessionState struct {
 // Session is one conversation and (when spawned) its claude process.
 type Session struct {
 	commands commands.Tracker
-	ID  string
-	mgr *Manager
+	ID       string
+	mgr      *Manager
 
 	mu            sync.Mutex
 	cmd           *exec.Cmd
 	stdin         io.WriteCloser
 	opts          SpawnOptions
 	processID     string
+	sideSupported bool
+	side          *sideQuestion
 	nextSeq       int64
 	historyOffset int64
 	// pendingTurns is the number of prompts written and not finished yet: len(openCommands) + anonTurns.
@@ -527,6 +530,7 @@ func (s *Session) spawnLocked() error {
 	s.stdin = stdin
 	s.crewKey = crewKeyOf(s.opts.Crew)
 	s.generation++
+	s.sideSupported = false
 	oldID := s.processID
 	s.processID = uuid.NewString()
 	c := &s.mgr.cache
@@ -588,6 +592,9 @@ func (s *Session) appendLine(line []byte, gen int) {
 
 func (s *Session) appendLocked(line, small []byte) {
 	head := s.trackTurnLocked(line)
+	if (head.Type == "system" || head.Type == "control_response") && s.sideLineLocked(line) {
+		return
+	}
 	if prompt := s.updateLiveLocked(head, small); prompt != nil {
 		s.publishPromptLocked(prompt)
 	}
@@ -712,6 +719,11 @@ func (s *Session) wait(cmd *exec.Cmd, gen int, drain func()) {
 	}
 	s.cmd = nil
 	s.stdin = nil
+	s.sideSupported = false
+	if s.side != nil {
+		close(s.side.reply)
+		s.side = nil
+	}
 	s.attnExitLocked(event == "restarted", code, errText)
 	s.resetTurnsLocked()
 	// A result can precede the transcript flush. Keep its bounded fallback
@@ -797,6 +809,7 @@ func (s *Session) stateWithCacheLocked() SessionState {
 		Busy:          s.pendingTurns > 0,
 		PendingTurns:  s.pendingTurns,
 		ProcessID:     s.processID,
+		SideQuestions: s.sideSupported,
 		BufferStart:   start,
 		NextSeq:       s.nextSeq,
 		HistoryOffset: s.historyOffset,

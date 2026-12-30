@@ -3,6 +3,7 @@
     <color name="miniapp_window_bg">#FFFBFE</color>
     <!-- Mini apps draw their own splash (icon + name in the app's color): no AntiGem logo, plain window -->
     <style name="Theme.AntiGem.MiniApp" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:popupMenuStyle">@style/Widget.AntiGem.PopupMenu</item>
         <item name="android:windowBackground">@color/miniapp_window_bg</item>
         <item name="android:windowSplashScreenBackground">@color/miniapp_window_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>

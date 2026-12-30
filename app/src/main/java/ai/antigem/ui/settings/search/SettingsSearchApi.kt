@@ -87,7 +87,7 @@ fun Modifier.searchTarget(section: SettingsSection, title: String, entity: Strin
     val focus = remember { FocusRequester() }
     val flash = remember(t.token) { Animatable(0f) }
     var height by remember(t.token) { mutableStateOf(0) }
-    val speak = ai.antigem.ui.components.rememberTalkBackOn()
+    val speak = ai.antigem.ui.components.LocalTalkBackOn.current
     val view = androidx.compose.ui.platform.LocalView.current
     val inset = LocalSearchInset.current
     val gap = with(LocalDensity.current) { 12.dp.toPx() }

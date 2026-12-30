@@ -51,7 +51,6 @@ class SettingsNavigationTest {
         }
         assertNull(SettingsRoute.fromSearch(CODEX_PAGE, "UNKNOWN"))
         assertNull(SettingsRoute.fromSearch(CLAUDE_PAGE, null))
-        assertNull(SettingsRoute.fromSearch(PET_EDIT, "missing"))
     }
 
     @Test fun oldNamesSelectTheirOwnDefaultsAndCanBeRequestedAgain() {
@@ -116,12 +115,10 @@ class SettingsNavigationTest {
     @Test fun aResultReturnsToTheOriginalEntityAndOnlyItsOwnSearch() {
         val other = navigation()
         for (origin in listOf(
-            SettingsRoute.LanguageTexts("translation"),
-            SettingsRoute.Ubuntu("/instance"),
-            SettingsRoute.Pet("pack:custom"),
+            SettingsRoute.of(TERMINAL),
+            SettingsRoute.Claude(ClaudeSettingsPage.MCP),
             SettingsRoute.Codex(CodexSettingsPage.PROVIDERS)
         )) {
-            // Exercise the chroot visit even on build variants without an Ubuntu runtime.
             val nav = navigation(origin, allowed = { true })
             nav.openSearch()
             nav.openResult(SettingsRoute.of(AGENT_MEMORY)) {
@@ -175,28 +172,28 @@ class SettingsNavigationTest {
     }
 
     @Test fun searchCrossLinksUnwindToResultAndThenOrigin() {
-        val nav = navigation(SettingsRoute.LanguageTexts("origin"))
+        val nav = navigation(SettingsRoute.of(TERMINAL))
         nav.openSearch()
         val result = SettingsRoute.Claude(ClaudeSettingsPage.MCP)
         nav.openResult(result) {}
-        nav.open(REA)
+        nav.open(ANDROID_AUTOMATION)
         nav.open(ADB_CONNECT)
         nav.back()
-        assertEquals(REA, nav.current.section)
+        assertEquals(ANDROID_AUTOMATION, nav.current.section)
         nav.back()
         assertEquals(result, nav.current)
         nav.back()
         assertTrue(nav.searchOpen)
         nav.back()
-        assertEquals(SettingsRoute.LanguageTexts("origin"), nav.current)
+        assertEquals(SettingsRoute.of(TERMINAL), nav.current)
     }
 
     @Test fun setupLinksCannotCreateALoop() {
         val nav = navigation()
-        nav.open(REA)
+        nav.open(ANDROID_AUTOMATION)
         val first = nav.visit
-        nav.open(REA_GROUPS)
-        nav.open(REA)
+        nav.open(ADB_CONNECT)
+        nav.open(ANDROID_AUTOMATION)
         assertEquals(first, nav.visit)
         nav.back()
         assertTrue(nav.atRoot)

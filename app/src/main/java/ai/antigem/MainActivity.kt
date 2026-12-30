@@ -192,7 +192,9 @@ class MainActivity : ComponentActivity() {
                     ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(true)
                     ai.antigem.data.attention.AttentionHub.setAppVisible(true)
                 }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> resumeJarvisTalk()
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    pendingJarvisTalk = false
                     ai.antigem.data.voice.VoiceCallLauncher.setAppVisible(false)
                     ai.antigem.data.attention.AttentionHub.setAppVisible(false)
                 }
@@ -1102,6 +1104,25 @@ class MainActivity : ComponentActivity() {
                                 incomingFiles?.let { items ->
                                     ai.antigem.ui.files.IncomingShareDialog(
                                         items = items,
+                                        vm = chatViewModel,
+                                        onChat = { agent, chat, prompt, selected ->
+                                            if (agent in chatViewModel.enabledAgents.value && chatViewModel.sharedDraft.value == null) {
+                                                if (chat == null) {
+                                                    nav.rememberMainChat()
+                                                    nav.open(AppViewMode.CHAT)
+                                                    nav.drawer.closeForChat()
+                                                    ai.antigem.ui.teams.TeamsNav.closeMainChat()
+                                                    chatViewModel.startNewChat(agent)
+                                                } else {
+                                                    nav.selectHistoryChat(chat.id, agent)
+                                                }
+                                                val id = chat?.id ?: chatViewModel.currentConversation.value?.takeIf { it.agent == agent }?.id
+                                                if (id != null) {
+                                                    chatViewModel.stageShare(agent, id, selected, prompt)
+                                                    ai.antigem.data.files.IncomingShare.clearIf(items)
+                                                }
+                                            } else ai.antigem.ui.components.AppToastHelper.showToast(L.capture.chatUnavailable, ai.antigem.ui.components.ChatToastType.INFO)
+                                        },
                                         onOpenInEditor = { item -> openIncomingInEditor(item) },
                                         onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
                                         onOpenSavedInIde = { path, name, size ->
@@ -1129,6 +1150,13 @@ class MainActivity : ComponentActivity() {
 
                                 // Floating Video Player Overlay for active background/in-app playback controls
                                 ai.antigem.ui.components.FloatingVideoPlayerOverlay()
+                                ai.antigem.ui.components.AudioOverlay()
+                                ai.antigem.ui.components.VoiceNoteLibrary()
+                                ai.antigem.ui.chat.PresetHost(chatViewModel) {
+                                    nav.open(AppViewMode.CHAT)
+                                    nav.drawer.closeForChat()
+                                    ai.antigem.ui.teams.TeamsNav.closeMainChat()
+                                }
 
                                 // Jarvis: voice orb (only when Jarvis is turned on in Settings)
                                 ai.antigem.ui.jarvis.JarvisOverlay()
@@ -1350,17 +1378,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The Jarvis Quick Settings tile opened the app: start listening once the window is in front. Only for an intent
-     * the app signed: this screen is exported, and another app must not switch the microphone on.
-     */
+    private var pendingJarvisTalk = false
+
+    /** Only a signed request can start the microphone on this exported screen. */
     private fun handleJarvisIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(ai.antigem.data.jarvis.JarvisTileService.EXTRA_TALK, false) != true) return
         intent.removeExtra(ai.antigem.data.jarvis.JarvisTileService.EXTRA_TALK)
         if (!ai.antigem.data.security.AppIntentKey.isTrusted(this, intent, ai.antigem.data.security.AppIntentKey.JARVIS_TALK)) return
-        window.decorView.postDelayed({
-            if (ai.antigem.data.jarvis.JarvisController.isAttached) ai.antigem.data.jarvis.JarvisController.startListening()
-        }, 700)
+        pendingJarvisTalk = true
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) resumeJarvisTalk()
+    }
+
+    /** Consume once on resume, after Jarvis attaches, even on a slow cold start. */
+    private fun resumeJarvisTalk() {
+        if (!pendingJarvisTalk) return
+        pendingJarvisTalk = false
+        ai.antigem.data.jarvis.JarvisLauncher.launch(this, inApp = true)
     }
 
     /** The Voice call tile or shortcut opened the app: the chat screen starts the call once the server is up (signed only). */
@@ -1388,6 +1421,7 @@ class MainActivity : ComponentActivity() {
         val uris = fileUris.filter { ai.antigem.data.files.IncomingUriGuard.allowed(this, intent, it) }
         if (uris.size < fileUris.size) ai.antigem.data.files.IncomingUriGuard.toastRefused(this)
         if (fileUris.isNotEmpty() && uris.isEmpty()) return
+        incomingFileJob?.cancel()
         if (uris.isEmpty()) {
             if (action == Intent.ACTION_SEND) {
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
@@ -1395,7 +1429,6 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        incomingFileJob?.cancel()
         incomingFileJob = lifecycleScope.launch {
             val items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 uris.map { share.describe(this@MainActivity, it, intent.type) }
@@ -1427,7 +1460,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            share.offer(items)
+            val caption = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() && action != Intent.ACTION_VIEW }
+            share.offer(if (caption == null) items else items + share.textItem(caption, null))
         }
     }
 

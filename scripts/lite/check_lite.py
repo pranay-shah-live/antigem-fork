@@ -31,7 +31,7 @@ REMOVED = [
 ]
 
 # A trailing method call after an L accessor (L.x.y.takeIf { ... }).
-METHOD_SUFFIXES = {"takeIf", "toByteArray", "replace", "let", "run", "also", "apply", "orEmpty", "trim", "ifBlank", "take", "drop"}
+METHOD_SUFFIXES = {"takeIf", "toByteArray", "replace", "let", "run", "also", "apply", "orEmpty", "trim", "ifBlank", "take", "drop", "lines"}
 
 errors = []
 

@@ -14,28 +14,23 @@ import ai.antigem.ui.settings.home.DirectoryLinks
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import ai.antigem.ui.settings.search.searchDependency
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.ui.Alignment
 import kotlin.math.roundToInt
 
 @Composable
 internal fun PausePreview() {
     val auto by P.autoSend.state.collectAsState()
+    val answers by P.answerSend.state.collectAsState()
     val silence by P.silenceMs.state.collectAsState()
     val mode by P.sendMode.state.collectAsState()
-    SettingsPreview {
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-            Text(L.settings.assistants.speech, Modifier.padding(12.dp))
-        }
-        if (auto) {
-            val duration = L.queue.seconds("%.1f".format(silence / 1000f))
-            Text(if (mode == "pause") L.settings.assistants.fixedExample(duration) else L.settings.assistants.smartExample(duration))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LinearProgressIndicator(progress = { silence.coerceIn(600, 4000) / 4000f }, modifier = Modifier.weight(1f))
-                Icon(Icons.AutoMirrored.Outlined.Send, null)
-            }
-        } else Text(L.jarvis.settings.manualSend)
+    val ms = silence.coerceIn(600, 4000)
+    val duration = L.queue.seconds("%.1f".format(ms / 1000f))
+    val pause = if (mode == "pause") L.settings.assistants.fixedExample(duration) else L.settings.assistants.smartExample(duration)
+    val hint = when {
+        auto -> pause
+        answers == "auto" -> "${L.jarvis.settings.manualSend} · ${L.jarvis.settings.answersToJarvisQuestions} · $pause"
+        else -> L.jarvis.settings.manualSend
     }
+    ScreenPreview(hint, pauseFraction = if (auto || answers == "auto") ms / 4000f else null)
 }
 
 @Composable
@@ -47,15 +42,16 @@ internal fun WhenToSend() {
     }
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.sendAutomaticallyWhenIPause, hint = L.jarvis.settings.offNothingIsSentWhileYou, keywords = "auto send silence", jarvis = "jarvis_auto_send") {
-            SettingsSwitch(L.jarvis.settings.sendAutomaticallyWhenIPause, P.autoSend.state.collectAsState().value, P.autoSend::set, hint = L.jarvis.settings.offNothingIsSentWhileYou)
+            SettingsSwitch(L.jarvis.settings.sendAutomaticallyWhenIPause, auto, P.autoSend::set, hint = L.jarvis.settings.offNothingIsSentWhileYou)
         }
         if (auto) {
+            val fixed = P.sendMode.state.collectAsState().value == "pause"
             SettingsRule()
             SearchableSetting(SettingsSection.JARVIS_SEND, L.settings.assistants.pauseType, jarvis = "jarvis_auto_send_style") {
-                SettingsChoice(L.settings.assistants.pauseType, if (P.sendMode.state.collectAsState().value == "pause") "pause" else "smart",
+                SettingsChoice(L.settings.assistants.pauseType, if (fixed) "pause" else "smart",
                     listOf("smart" to L.jarvis.settings.smartPause, "pause" to L.jarvis.settings.fixedPause), P.sendMode::set)
             }
-            JarvisHint(if (P.sendMode.state.collectAsState().value == "pause") L.jarvis.settings.sentAfterAFixedPauseA else L.jarvis.settings.jarvisWaitsLongerWhenYouSound)
+            JarvisHint(if (fixed) L.jarvis.settings.sentAfterAFixedPauseA else L.jarvis.settings.jarvisWaitsLongerWhenYouSound)
         }
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.pauseBeforeSending, keywords = "silence delay seconds", jarvis = "jarvis_pause_seconds") {
@@ -65,11 +61,12 @@ internal fun WhenToSend() {
             }
         }
         SettingsRule()
+        val answers by P.answerSend.state.collectAsState()
         SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.answersToJarvisQuestions, keywords = "reply send pause", jarvis = "jarvis_answer_send") {
-            SettingsChoice(L.jarvis.settings.answersToJarvisQuestions, P.answerSend.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.answersToJarvisQuestions, answers,
                 listOf("same" to L.jarvis.settings.likeEverythingElse, "auto" to L.jarvis.settings.sendOnPause), P.answerSend::set)
         }
-        JarvisHint(if (P.answerSend.state.collectAsState().value == "auto") L.jarvis.settings.whenJarvisJustAskedYouSomething else L.jarvis.settings.answersAreSentExactlyLikeEverything)
+        JarvisHint(if (answers == "auto") L.jarvis.settings.whenJarvisJustAskedYouSomething else L.jarvis.settings.answersAreSentExactlyLikeEverything)
     }
     SendPhrases()
 }
@@ -81,7 +78,7 @@ internal fun FollowUp() {
         L.jarvis.settings.afterJarvisSpeaksListenForYour) { it == "jarvis.settings.waitForAReply" }
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_FOLLOW_UP, L.jarvis.settings.afterJarvisSpeaksListenForYour, keywords = "follow up microphone reply", jarvis = "jarvis_listen_after") {
-            SettingsChoice(L.jarvis.settings.afterJarvisSpeaksListenForYour, P.listenAfter.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.afterJarvisSpeaksListenForYour, listenAfter,
                 listOf("auto" to L.jarvis.settings.whenItExpectsAnAnswer, "always" to L.common.always, "never" to L.common.never), P.listenAfter::set)
         }
         JarvisHint(when (listenAfter) {
@@ -107,11 +104,12 @@ internal fun FollowUp() {
         }
     }
     SettingsCardRow {
+        val sideTalk by P.sideTalk.state.collectAsState()
         SearchableSetting(SettingsSection.JARVIS_FOLLOW_UP, L.jarvis.settings.talkingToOtherPeopleNearby, keywords = "side talk ignore conversation", jarvis = "jarvis_side_talk") {
-            SettingsChoice(L.jarvis.settings.talkingToOtherPeopleNearby, P.sideTalk.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.talkingToOtherPeopleNearby, sideTalk,
                 listOf("off" to L.common.off, "smart" to L.jarvis.settings.smart, "strict" to L.jarvis.settings.strict), P.sideTalk::set)
         }
-        JarvisHint(when (P.sideTalk.state.collectAsState().value) {
+        JarvisHint(when (sideTalk) {
             "off" -> L.jarvis.settings.everythingHeardIsForJarvis
             "strict" -> L.jarvis.settings.duringFollowUpListeningJarvisOnly
             else -> L.jarvis.settings.duringFollowUpListeningJarvisIgnores
@@ -126,11 +124,12 @@ internal fun FollowUp() {
 @Composable
 internal fun Interruptions(open: (SettingsSection) -> Unit) {
     SettingsCardRow {
+        val busy by P.busyBehavior.state.collectAsState()
         SearchableSetting(SettingsSection.JARVIS_INTERRUPTIONS, L.jarvis.settings.speakingWhileJarvisIsStillWorking, keywords = "interrupt queue busy", jarvis = "jarvis_busy_behavior") {
-            SettingsChoice(L.jarvis.settings.speakingWhileJarvisIsStillWorking, P.busyBehavior.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.speakingWhileJarvisIsStillWorking, busy,
                 listOf("queue" to L.jarvis.settings.waitForIt, "interrupt" to L.jarvis.settings.alwaysInterrupt, "smart" to L.jarvis.settings.myInterruptPhrases), P.busyBehavior::set)
         }
-        if (P.busyBehavior.state.collectAsState().value == "smart") JarvisHint(L.jarvis.settings.onlyAMessageThatStartsWith)
+        if (busy == "smart") JarvisHint(L.jarvis.settings.onlyAMessageThatStartsWith)
     }
     DirectoryLinks(SettingsSection.JARVIS_SHORTCUTS to Icons.Outlined.KeyboardVoice, open = open)
 }

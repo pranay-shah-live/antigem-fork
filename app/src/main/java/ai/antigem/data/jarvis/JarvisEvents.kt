@@ -147,7 +147,7 @@ object JarvisEvents {
                 else -> "<task_reply>\n${inner(body)}\n</task_reply>\n"
             })
             "task_failed" -> append("<error>\n${inner(body.ifBlank { "unknown error" })}\n</error>\n")
-            "task_stalled" -> append("<error>No visible progress for ${JarvisPreferences.stallMinutes.value} minutes while still running.</error>\n")
+            "task_stalled" -> append("<error>No visible progress for ${JarvisPreferences.stallMinutes.value} minutes. The watcher is still active.</error>\n")
             "task_approval" -> append("<approval key=\"${attr(key)}\" risk=\"${attr(risk)}\">\nwants to ${inner(body)}\n</approval>\n")
             "task_question" -> append("<question>\n${inner(body)}\n</question>\n")
             "nudge" -> append("<nudge>\n${inner(body)}\n</nudge>\n")

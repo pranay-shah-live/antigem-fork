@@ -303,6 +303,7 @@ object FileExplorerApi {
         length: Long,
         targetPath: String,
         conflict: String = "rename",
+        expectedBridge: String? = null,
         onProgress: (Long) -> Unit = {}
     ): FsResult = withContext(Dispatchers.IO) {
         val job = coroutineContext[kotlinx.coroutines.Job]
@@ -325,7 +326,9 @@ object FileExplorerApi {
             }
         }
         try {
-            val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict").post(body).build()
+            val destination = expectedBridge ?: base
+            check(destination == base) { "Attachment host changed" }
+            val req = Request.Builder().url("$destination/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict").post(body).build()
             transferClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string()
                 val o = runCatching { JSONObject(raw ?: "") }.getOrNull()

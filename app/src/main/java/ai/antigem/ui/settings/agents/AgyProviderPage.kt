@@ -8,6 +8,8 @@ import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.homeValue
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -135,7 +137,7 @@ internal fun AgyProviderPage(backend: AgyChatBackend) {
         }
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text(title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (deleting) Text(L.agyProvider.deleteWarning)
                     if (replace) Text(L.agyProvider.replaceWarning)
                     if (deleting && state.enabled) Text(L.agyProvider.deleteActive)

@@ -8,6 +8,7 @@ import ai.antigem.ui.components.pageImeTarget
 import ai.antigem.ui.components.embeddedTabHeight
 import android.os.Build
 import android.view.RoundedCorner
+import ai.antigem.theme.ModernUi
 import ai.antigem.theme.chatWallpaper
 import ai.antigem.theme.hasChatWallpaper
 import ai.antigem.ui.components.LocalChatPage
@@ -65,6 +66,9 @@ internal fun floatingBarInsets(safe: WindowInsets): WindowInsets {
     }
 }
 
+// Previews outside ChatFrame have no aligned wallpaper under their controls.
+internal val LocalChatPaper = compositionLocalOf { false }
+
 private class LastViewport(var height: Dp)
 
 /** The list alone reaches behind both bars. Selection and prompt navigation
@@ -79,10 +83,33 @@ internal class ChatViewport(private val top: Dp, private val bottom: Dp, private
         val height = constraints.maxHeight
         val child = measurable.measure(Constraints.fixed(constraints.maxWidth, height + before + bottom.roundToPx()))
         layout(child.width, height) { child.place(0, -before) }
-    }.chatWallpaper(capture = Modifier.capturePage(LocalChatPage.current), footer = bottom)
+    }.chatWallpaper(capture = Modifier.capturePage(LocalChatPage.current), header = top, footer = bottom)
 
     @Composable
     fun emptyPageModifier(): Modifier = Modifier.fillMaxSize().then(listModifier()).padding(top = top, bottom = bottom)
+}
+
+// Keep the title and project legible over unblurred messages. A blank conversation
+// only needs a light wash over its wallpaper. The fade includes the band overhang.
+@Composable
+internal fun conversationHeaderFade(empty: Boolean = false): Brush {
+    val surface = MaterialTheme.colorScheme.surface
+    val paper = LocalChatPaper.current
+    val translucent = ModernUi.translucentHeader
+    return remember(surface, empty, paper, translucent) {
+        val tint = when {
+            !translucent -> 1f
+            paper -> if (empty) .26f else .40f
+            empty -> .52f
+            else -> .94f
+        }
+        Brush.verticalGradient(
+            0f to surface.copy(alpha = tint),
+            .68f to surface.copy(alpha = tint),
+            .82f to surface.copy(alpha = tint * .85f),
+            1f to surface.copy(alpha = 0f)
+        )
+    }
 }
 
 @Composable
@@ -96,8 +123,12 @@ internal fun ChatFrame(
     body: @Composable BoxScope.(ChatViewport) -> Unit
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    val fade = remember(surface) {
-        Brush.verticalGradient(
+    val dim = !expanded && (LocalChatPage.current == null || !ModernUi.translucentComposer)
+    val fade = remember(surface, dim) {
+        if (dim) Brush.verticalGradient(
+            0f to surface.copy(alpha = 0f), .10f to surface.copy(alpha = .96f),
+            .22f to surface, 1f to surface
+        ) else Brush.verticalGradient(
             0f to Color.Transparent, .26f to surface.copy(alpha = .86f),
             .55f to surface.copy(alpha = .98f), 1f to surface
         )
@@ -118,13 +149,21 @@ internal fun ChatFrame(
     // A visible tab row already has the same bottom clearance as the standalone bar.
     val inset = if (navigation > 0.dp || LocalEmbeddedNavigation.current != null) bottomInsets
         else floatingBarInsets(bottomInsets)
-    val footerPaint = if (hasChatWallpaper() && !expanded) Modifier else Modifier.background(fade)
+    val paper = !expanded && hasChatWallpaper()
+    val footerPaint = if (paper) Modifier else Modifier.background(fade)
     Box(Modifier.fillMaxSize().windowInsetsPadding(inset)) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = { Box(Modifier.onSizeChanged { headerHeight = it.height }.hiddenWhileOffscreen(chatExposed)) { header() } },
+            topBar = {
+                Box(Modifier.onSizeChanged { headerHeight = it.height }.hiddenWhileOffscreen(chatExposed)) {
+                    CompositionLocalProvider(
+                        LocalChatPaper provides paper,
+                        LocalChatPage provides if (ModernUi.translucentHeader) LocalChatPage.current else null
+                    ) { header() }
+                }
+            },
             bottomBar = {
                 Box(
                     Modifier.fillMaxWidth().onSizeChanged { footerHeight = it.height }
@@ -153,7 +192,7 @@ internal fun ChatFrame(
                                 layout(child.width, child.height) { child.place(0, 0) }
                             }) { suggestions(Modifier) }
                         }
-                        footer()
+                        CompositionLocalProvider(LocalChatPaper provides paper) { footer() }
                     }
                 }
             }

@@ -33,6 +33,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -94,7 +97,7 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                     NetcapCert.Trust.USER -> Triple(Icons.Outlined.Person, MaterialTheme.colorScheme.tertiary, C.statusUser)
                     NetcapCert.Trust.NONE -> Triple(Icons.Outlined.GppMaybe, MaterialTheme.colorScheme.error, C.statusNone)
                     NetcapCert.Trust.NO_CERT -> Triple(Icons.Outlined.HourglassEmpty, dim, C.statusNoCert)
-                    null -> Triple(Icons.Outlined.HourglassEmpty, dim, "…")
+                    null -> Triple(Icons.Outlined.HourglassEmpty, dim, L.common.checking)
                 }
                 Surface(shape = RoundedCornerShape(10.dp), color = color.copy(alpha = 0.10f)) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -123,7 +126,7 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                 Fact(C.worksFor, C.rootWorksFor, dim)
                 Fact(C.needs, C.rootNeeds, dim)
                 Fact(C.undo, C.rootUndo, dim)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActions {
                     Button(enabled = hasCert && !task.running, onClick = { NetcapCertTask.install(context) }) { Text(L.netcap.screen.installWithRoot) }
                     OutlinedButton(enabled = !task.running, onClick = { NetcapCertTask.remove(context) }) { Text(L.common.remove) }
                     TextButton(enabled = hasCert, onClick = { showCommands = NetcapCert.installScriptPreview(context) }) { Text(C.showCommands) }
@@ -164,9 +167,9 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                 HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .2f))
                 var forBrowsers by remember { mutableStateOf(false) }
                 if (LocalSettingsReady.current) LaunchedEffect(task.running, refreshKey) { forBrowsers = withContext(Dispatchers.IO) { NetcapCert.inUserStore(context) } }
-                Row(Modifier.searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.cert.browsersTitle, hint = L.netcap.cert.browsersWhat, keywords = "chrome chromium certificate"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(C.browsersTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                SettingsActions(Modifier.fillMaxWidth().searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.cert.browsersTitle, hint = L.netcap.cert.browsersWhat, keywords = "chrome chromium certificate"),
+                    Arrangement.SpaceBetween) {
+                    Text(C.browsersTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     if (forBrowsers) {
                         Surface(shape = RoundedCornerShape(50), color = QuotaGreen.copy(alpha = 0.14f)) {
                             Text(C.moduleInstalled, fontSize = 11.sp, color = QuotaGreen, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
@@ -175,7 +178,7 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                 }
                 Text(C.browsersWhat, fontSize = 12.sp, color = dim)
                 Text(C.browsersMaybe, fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActions {
                     OutlinedButton(enabled = hasCert && !task.running, onClick = { NetcapCertTask.installForBrowsers(context) }) {
                         Text(if (forBrowsers) C.moduleReinstall else C.browsersInstall)
                     }
@@ -185,9 +188,9 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                 // the same at every boot: a small root module
                 HorizontalDivider(thickness = .5.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .2f))
                 val moduleOn = remember(task.running, refreshKey) { NetcapCert.moduleInstalled(context) }
-                Row(Modifier.searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.cert.moduleTitle, hint = L.netcap.cert.moduleWhat, keywords = "magisk boot certificate"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(C.moduleTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                SettingsActions(Modifier.fillMaxWidth().searchableSetting(SettingsSection.NETWORK_INTERCEPTOR, L.netcap.cert.moduleTitle, hint = L.netcap.cert.moduleWhat, keywords = "magisk boot certificate"),
+                    Arrangement.SpaceBetween) {
+                    Text(C.moduleTitle, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     if (moduleOn) {
                         Surface(shape = RoundedCornerShape(50), color = QuotaGreen.copy(alpha = 0.14f)) {
                             Text(C.moduleInstalled, fontSize = 11.sp, color = QuotaGreen, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
@@ -195,7 +198,7 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                     }
                 }
                 Text(C.moduleWhat, fontSize = 12.sp, color = dim)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActions {
                     OutlinedButton(enabled = hasCert && !task.running, onClick = { NetcapCertTask.installModule(context) }) {
                         Text(if (moduleOn) C.moduleReinstall else C.moduleInstall)
                     }
@@ -206,7 +209,7 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
                     ai.antigem.ui.settings.components.SettingsSwitch(C.autoTitle, certAuto, {
                         certAuto = it
                         NetcapManager.Prefs.setCertAuto(context, it)
-                    }, hint = C.autoHint)
+                    }, hint = C.autoHint, horizontalPadding = 0.dp)
                 }
             }
         }
@@ -326,10 +329,12 @@ internal fun NetcapCertSection(cardBg: Color, cardBorder: BorderStroke, refreshK
 private fun WayCard(cardBg: Color, cardBorder: BorderStroke, icon: ImageVector, title: String, badge: String?, content: @Composable ColumnScope.() -> Unit) {
     SettingsCardRow {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                }
                 if (badge != null) {
                     Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)) {
                         Text(badge, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
@@ -344,10 +349,11 @@ private fun WayCard(cardBg: Color, cardBorder: BorderStroke, icon: ImageVector, 
 /** "Works for: …" with the label in bold. */
 @Composable
 private fun Fact(label: String, text: String, dim: Color) {
-    Row {
-        Text("$label ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Text(text, fontSize = 12.sp, color = dim)
-    }
+    Text(buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(label) }
+        append(" ")
+        withStyle(SpanStyle(color = dim)) { append(text) }
+    }, fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 @Composable

@@ -11,7 +11,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -22,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
@@ -417,8 +415,11 @@ private fun BoxScope.AnchoredMenu(
         (fullTransform || surfaceConfig.basicMenuMotion) &&
         (rememberCoroutineScope().coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor ?: 1f) > 0f
     val expandFromAnchor = motion && fullTransform
-    val paint = if (scene == null) Modifier.shadow(8.dp, shape).clip(shape).background(AppColors.card.copy(alpha = 1f))
-        else Modifier.uiGlassPanel(scene, shape, popup = true).clip(shape)
+    val paint = if (scene == null) {
+        Modifier.solidDropdown(shape, AppColors.card.copy(alpha = 1f))
+    } else {
+        Modifier.uiGlassPanel(scene, shape, popup = true).clip(shape)
+    }
     AnimatedVisibility(
         visible = entry.shown,
         enter = EnterTransition.None,

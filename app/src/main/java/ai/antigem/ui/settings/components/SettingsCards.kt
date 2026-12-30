@@ -66,7 +66,7 @@ internal fun SettingsActions(
 @Composable
 internal fun SettingsDetailRow(
     label: String, value: String, modifier: Modifier = Modifier,
-    valueColor: Color = MaterialTheme.colorScheme.onSurface
+    valueColor: Color = MaterialTheme.colorScheme.onSurface, monospace: Boolean = true
 ) {
     FlowRow(
         modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
@@ -76,21 +76,31 @@ internal fun SettingsDetailRow(
         Text(label, Modifier.padding(end = 12.dp), fontSize = 12.5.sp, lineHeight = 17.sp,
             letterSpacing = 0.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp,
-            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, color = valueColor)
+            fontFamily = if (monospace) FontFamily.Monospace else null, fontWeight = FontWeight.Medium, color = valueColor)
     }
 }
 
 @Composable
 internal fun SettingsPreview(
     description: String? = null, label: String = ai.antigem.i18n.L.settings.alpha.preview,
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     SettingsCardRow {
-        SettingsGroupLabel(label)
-        val semantics = if (description == null) Modifier.semantics(mergeDescendants = true) {}
-            else Modifier.clearAndSetSemantics { contentDescription = description }
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).then(semantics),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        // Keep a trial beside the heading so expanding the sample never moves its button.
+        if (actions != null) SettingsActions(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.SpaceBetween) {
+            SettingsGroupLabel(label)
+            actions()
+        }
+        // Static examples are one stop. Keep trial actions outside the cleared subtree.
+        val sample = if (description != null) Modifier.clearAndSetSemantics {
+            contentDescription = if (actions == null) "$label. $description" else description
+        } else Modifier.semantics(mergeDescendants = true) {}
+        Column(Modifier.fillMaxWidth().then(sample)) {
+            if (actions == null) SettingsGroupLabel(label)
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
     }
 }
 

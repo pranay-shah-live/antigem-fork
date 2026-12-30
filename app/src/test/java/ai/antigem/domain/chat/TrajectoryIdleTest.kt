@@ -143,6 +143,41 @@ class TrajectoryIdleTest {
         assertEquals(0, engine.receivedStepsLength)
     }
 
+    @Test fun sparseEarlierPromptAnchorsAnEditedTailWithoutReorderingOrDuplication() {
+        for (idle in listOf(true, false)) {
+            val engine = TrajectoryEngine()
+            engine.ingestAgentStateUpdate(frame(idle, 8, reply("draft", 1, 1)), initialPage = true)
+            engine.ingestAgentStateUpdate(frame(idle, 8, reply("edited", 2, 2)))
+            val earlier = frame(idle, 0).copy(main_trajectory_update = TrajectoryUpdate(steps_update =
+                StepsUpdate(indices = listOf(0, 1, 4), steps = listOf(prompt, reply("first", 1, 1), prompt), total_length = 9)))
+            repeat(2) {
+                engine.ingestAgentStateUpdate(earlier)
+                val rows = engine.toChatMessages()
+                assertEquals(listOf("Start", "first", "Start", "edited"), rows.map { it.content })
+                assertEquals("test_5", rows.last().id)
+                assertEquals(!idle, rows.last().isStreaming)
+            }
+        }
+    }
+
+    @Test fun aNewPromptAfterAPromptlessPageKeepsItsPrecedingReply() {
+        val engine = TrajectoryEngine()
+        engine.ingestAgentStateUpdate(frame(true, 8, reply("previous", 1, 1)), initialPage = true)
+        engine.ingestAgentStateUpdate(frame(true, 9, prompt, reply("next", 1, 2)))
+        assertEquals(listOf("previous", "Start", "next"), engine.toChatMessages().map { it.content })
+    }
+
+    @Test fun checkpointAppearsOnlyWhenItsSummaryArrives() {
+        val engine = TrajectoryEngine()
+        val checkpoint = Step(type = CortexStepType.CORTEX_STEP_TYPE_CHECKPOINT, status = done,
+            checkpoint = CortexStepCheckpoint())
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, checkpoint))
+        assertFalse(engine.toChatMessages().any { it.role == MessageRole.SUMMARY })
+        assertEquals(listOf(1), engine.takeCheckpointsToLoad())
+        engine.applyCheckpointDetails(1, CortexStepCheckpoint(session_summary = "Summary"))
+        assertEquals("Summary", engine.toChatMessages().single { it.role == MessageRole.SUMMARY }.content)
+    }
+
     @Test fun sparseReplayOfFirstPromptPreservesLatestReplyAndItsIdentity() {
         val engine = TrajectoryEngine()
         val answer = "Result\n\n| Test | Status |\n| --- | --- |\n| A | OK |\n\nDone"
@@ -258,5 +293,41 @@ class TrajectoryIdleTest {
         val opened = engine.toChatMessages().last().toolCalls.single()
         assertFalse(opened.detailPending)
         assertEquals(text, opened.output)
+    }
+
+    @Test fun cloudWakeCannotReplaceAConfirmedPromptWithOlderOrPartialContent() {
+        val engine = TrajectoryEngine()
+        val old = frame(true, 0, prompt, reply("original", 1, 1)).copy(trajectory_id = "old")
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        engine.submitUserPrompt("follow up", convId = "test", clientMessageId = "new", cloud = true)
+        val echo = prompt.copy(user_input = CortexStepUserInput(query = "follow", client_message_id = "new"))
+        engine.ingestAgentStateUpdate(frame(false, 2, echo).copy(trajectory_id = "new"))
+        fun checkPrompt() {
+            val mine = engine.toChatMessages().single { it.clientMessageId == "new" }
+            assertEquals("follow up", mine.content)
+            assertEquals(2, mine.stepIndex)
+            assertTrue(engine.isRunning)
+        }
+        checkPrompt()
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        checkPrompt()
+        engine.ingestAgentStateUpdate(frame(true, 0, prompt, reply("old", 1, 1), prompt), initialPage = true)
+        checkPrompt()
+        engine.ingestAgentStateUpdate(frame(false, 2, echo))
+        checkPrompt()
+        engine.ingestAgentStateUpdate(frame(true, 3, reply("finished", 1, 2)))
+        assertEquals("finished", engine.toChatMessages().last().content)
+        engine.allowRewind()
+        engine.ingestAgentStateUpdate(old, initialPage = true)
+        assertFalse(engine.toChatMessages().any { it.clientMessageId == "new" })
+    }
+
+    @Test fun truncatedPromptlessTailDoesNotAttachOldStepsToTheNextPrompt() {
+        val engine = TrajectoryEngine()
+        engine.ingestAgentStateUpdate(frame(true, 100, reply("discarded", 1, 1)), initialPage = true)
+        engine.ingestAgentStateUpdate(frame(true, 2, reply("earlier", 1, 2)))
+        engine.ingestAgentStateUpdate(frame(false, 3, prompt))
+        engine.ingestAgentStateUpdate(frame(true, 4, reply("new", 1, 3)))
+        assertEquals("new", engine.toChatMessages().last().content)
     }
 }

@@ -12,6 +12,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,9 +32,10 @@ import ai.antigem.ui.settings.search.searchableSetting
 fun CustomSlashCommandsScreen() {
     val context = LocalContext.current
     val ready = LocalSettingsReady.current
-    var loaded by remember { mutableStateOf(false) }
+    val commands = CustomSlashCommands.commands
+    var loaded by remember { mutableStateOf(commands.isNotEmpty()) }
     LaunchedEffect(ready) {
-        if (ready) {
+        if (ready && !loaded) {
             CustomSlashCommands.init(context)
             loaded = true
         }
@@ -39,7 +47,6 @@ fun CustomSlashCommandsScreen() {
         "settings.customSlashCommands.plugin", "settings.customSlashCommands.skill")) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var restore by rememberSaveable { mutableStateOf(false) }
-    val commands = CustomSlashCommands.commands
     SettingsList {
         item("actions") {
             SettingsCardRow {
@@ -53,14 +60,14 @@ fun CustomSlashCommandsScreen() {
             }
             Spacer(Modifier.height(SettingsGap))
         }
-        if (commands.isEmpty()) item("empty") {
-            SettingsCardRow { Text(if (loaded) L.settings.customSlashCommands.noCustomCommandsYet else L.common.loading, Modifier.padding(16.dp)) }
+        if (loaded && commands.isEmpty()) item("empty") {
+            SettingsCardRow { Text(L.settings.customSlashCommands.noCustomCommandsYet, Modifier.padding(16.dp)) }
         }
         itemsIndexed(commands, key = { _, command -> "/" + command.name }) { i, command ->
             SettingsCardRow(i, commands.size) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text("/${command.name}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                    SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        Text("/${command.name}", Modifier.padding(end = 8.dp), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
                         Text(if (CustomSlashCommands.isDefault(command.name)) L.common.builtIn else L.settings.extensions.personal, style = MaterialTheme.typography.labelSmall)
                     }
                     Text(command.description.ifBlank { command.expansion }, style = MaterialTheme.typography.bodySmall, maxLines = 2,
@@ -68,8 +75,12 @@ fun CustomSlashCommandsScreen() {
                     if (command.pluginId.isNotBlank()) Text(listOf(command.pluginId, command.skill).filter { it.isNotBlank() }.joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall)
                     SettingsActions(Modifier.fillMaxWidth(), Arrangement.End) {
-                        TextButton({ editing = command.name }) { Text(L.common.edit) }
-                        TextButton({ deleting = command.name }) { Text(L.common.delete, color = MaterialTheme.colorScheme.error) }
+                        TextButton({ editing = command.name }, Modifier.semantics {
+                            contentDescription = L.settings.customSlashCommands.editName(command.name)
+                        }) { Text(L.common.edit, Modifier.clearAndSetSemantics {}) }
+                        TextButton({ deleting = command.name }, Modifier.semantics {
+                            contentDescription = L.common.delete + " /" + command.name
+                        }) { Text(L.common.delete, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -77,7 +88,7 @@ fun CustomSlashCommandsScreen() {
     }
     if (!LocalSettingsPresented.current || !loaded) return
     if (restore) AlertDialog(onDismissRequest = { restore = false }, title = { Text(L.settings.customSlashCommands.restoreDefaults) },
-        text = { Text(L.settings.alpha.restore) },
+        text = { SettingsDialogText(L.settings.alpha.restore) },
         confirmButton = { TextButton({ restore = false; CustomSlashCommands.restoreDefaults() }) { Text(L.settings.customSlashCommands.restoreDefaults) } },
         dismissButton = { TextButton({ restore = false }) { Text(L.common.cancel) } })
     val edit = commands.firstOrNull { it.name == editing }
@@ -120,14 +131,19 @@ private fun CustomSlashCommandDialog(initial: CustomSlashCommand?, onDismiss: ()
                 OutlinedTextField(modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.SLASH_COMMANDS, L.settings.customSlashCommands.expandsTo), value = expansion, onValueChange = { expansion = it }, label = { Text(L.settings.customSlashCommands.expandsTo) },
                     placeholder = { Text(L.settings.customSlashCommands.eGReviewArgumentsForBugs) }, minLines = 4, maxLines = 10)
                 Text(L.settings.customSlashCommands.useArgumentsInTheExpansionTo, style = MaterialTheme.typography.bodySmall)
-                SettingsGroupLabel(L.settings.alpha.preview)
-                val args = L.settings.alpha.exampleFile
                 val template = expansion.trim()
-                Text("/" + name + " " + args, fontFamily = FontFamily.Monospace)
-                if (template.isNotBlank() || pluginId.isNotBlank()) Text(
-                    ai.antigem.data.remote.PromptExpansion.commandPreview(template, args),
-                    style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                if (plugin != null) Text(listOf(plugin.name, skill).filter { it.isNotBlank() }.joinToString(" · "))
+                if (name.isNotBlank() && (template.isNotEmpty() || pluginId.isNotBlank())) {
+                    val args = L.settings.alpha.exampleFile
+                    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(L.settings.alpha.preview, style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("/$name $args", fontFamily = FontFamily.Monospace)
+                        Text(ai.antigem.data.remote.PromptExpansion.commandPreview(template, args),
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        if (plugin != null) Text(listOf(plugin.name, skill).filter { it.isNotBlank() }.joinToString(" · "))
+                    }
+                }
                 SettingsRule(0.dp)
                 SearchableSetting(SettingsSection.SLASH_COMMANDS, L.settings.customSlashCommands.plugin) {
                     Choice(L.settings.customSlashCommands.plugin, plugin?.let { "${it.folderName} (${it.name})" } ?: pluginId.ifBlank { L.settings.customSlashCommands.none },
@@ -152,13 +168,21 @@ private fun CustomSlashCommandDialog(initial: CustomSlashCommand?, onDismiss: ()
 private fun Choice(label: String, current: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium)
         Box {
-            TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            TextButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = label
+                stateDescription = current
+            }) {
+                Text(current, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).clearAndSetSemantics {})
             }
             AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEach { (value, text) -> DropdownMenuItem(text = { Text(text) }, trailingIcon = { RadioButton(current == text, null) }, onClick = { onPick(value); open = false }) }
+                options.forEach { (value, text) ->
+                    DropdownMenuItem(text = { Text(text) }, trailingIcon = { RadioButton(current == text, null) },
+                        modifier = Modifier.semantics { role = Role.RadioButton; selected = current == text },
+                        onClick = { onPick(value); open = false })
+                }
             }
         }
     }

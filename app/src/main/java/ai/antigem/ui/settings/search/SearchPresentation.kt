@@ -2,7 +2,7 @@ package ai.antigem.ui.settings.search
 
 import ai.antigem.i18n.L
 import ai.antigem.ui.components.moveTalkBackFocus
-import ai.antigem.ui.components.rememberTalkBackOn
+import ai.antigem.ui.components.LocalTalkBackOn
 import ai.antigem.ui.settings.navigation.SettingsNavigation
 import ai.antigem.ui.settings.navigation.SettingsRoute
 import android.widget.Toast
@@ -24,11 +24,11 @@ internal fun SearchReturnFocus(
 ) {
     val id = nav.visit.id
     val searching = nav.searchOpen
-    val talkBack = rememberTalkBackOn()
+    val talkBack = LocalTalkBackOn.current
     val view = LocalView.current
     var caller by rememberSaveable { mutableStateOf<Long?>(null) }
     val visit = nav.search.titleVisit
-    LaunchedEffect(id, searching, presented, settled, visit, nav.confirmingLeave) {
+    LaunchedEffect(id, searching, presented, settled, visit, nav.confirmingLeave, talkBack) {
         if (!presented || nav.confirmingLeave) return@LaunchedEffect
         if (searching) {
             caller = id
@@ -49,8 +49,7 @@ internal fun SearchReturnFocus(
             }
             nav.search.titleVisit = null
         } else if (caller == id) {
-            button.requestFocus()
-            if (talkBack) moveTalkBackFocus(view, SettingsSearchNav.SEARCH_MARK)
+            if (!talkBack || !moveTalkBackFocus(view, SettingsSearchNav.SEARCH_MARK)) button.requestFocus()
         }
         caller = null
     }
@@ -59,11 +58,10 @@ internal fun SearchReturnFocus(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsSearchOverlay(
-    nav: SettingsNavigation, state: SettingsSearchState, load: IndexLoad, settled: Boolean, retry: () -> Unit
+    nav: SettingsNavigation, state: SettingsSearchState, load: IndexLoad, settled: Boolean,
+    retry: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val petPrefs = remember(context) { ai.antigem.data.preferences.AuthPreferences(context) }
-    val petJson by petPrefs.petSettingsJson.collectAsState(initial = "")
     val keyboard = LocalSoftwareKeyboardController.current
     val ime = WindowInsets.isImeVisible
     val id = nav.visit.id

@@ -105,6 +105,8 @@ class OpenCodeChatBackend(
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
     private val _queueTurn = MutableStateFlow<QueueTurn?>(null)
+    private val _compactingChat = MutableStateFlow<String?>(null)
+    internal val compactingChat = _compactingChat.asStateFlow()
     override val queueTurn: StateFlow<QueueTurn?> = _queueTurn.asStateFlow()
     override val runningCommands = bridgeCommands(backendScope, client::commands)
     private val _isLoadingConversation = MutableStateFlow(false)
@@ -440,6 +442,7 @@ class OpenCodeChatBackend(
         emitJob?.cancel()
         emitJob = null
         _queueTurn.value = null
+        _compactingChat.value = null
         watchdogJob?.cancel()
         watchdogJob = null
         attachedId = id
@@ -1377,6 +1380,9 @@ class OpenCodeChatBackend(
         }
     }
 
+    internal suspend fun exportPages(id: String, emit: (List<ChatMessage>) -> Unit) =
+        exportOpenCodePages(id, emit, client::messagePage)
+
     /** Newest page first. Discard each transcript once memory has extracted its text. */
     internal suspend fun memoryPages(id: String, tailOnly: Boolean, consume: (List<ChatMessage>) -> Boolean) {
         var limit = if (tailOnly) 32 else 100
@@ -1415,7 +1421,7 @@ class OpenCodeChatBackend(
     }
 
     /**
-     * Messages of a chat that is not open (export / share from the sidebar). Paged like [reload]: OpenCode rejects a
+     * Messages for sharing and other list readers. File exports use [exportPages]. OpenCode rejects a
      * `limit` above 200. Throws when OpenCode can not be reached or refuses, so callers show the real error.
      */
     suspend fun loadMessages(id: String): List<ChatMessage> {
@@ -1880,6 +1886,7 @@ class OpenCodeChatBackend(
         _messages.value = messages
         _pendingPermissions.value = transcript.pendingPermissions.values.toList()
         _isStreaming.value = transcript.isTurnActive
+        _compactingChat.value = id.takeIf { transcript.compacting }
         _queueTurn.value = activeTurns[id]?.takeIf {
             transcript.isTurnActive && !transcript.compacting && transcript.pendingForms.isEmpty() &&
                 synchronized(created) { id in created }

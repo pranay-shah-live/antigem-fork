@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -32,6 +34,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +49,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.i18n.L
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -65,7 +70,8 @@ fun QueuedMessagesCard(
     messages: List<QueuedMessage>,
     onSendNow: (String) -> Unit,
     onDelete: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    agy: Boolean = false
 ) {
     val talkBackOn = rememberTalkBackOn()
     AnimatedVisibility(
@@ -101,7 +107,12 @@ fun QueuedMessagesCard(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = L.components.queuedMessagesCard.sendsWhenTheAgentIsDone,
+                        text = when {
+                            messages.any { it.needsRemoval } -> L.queue.removeCopy
+                            agy && messages.any { it.canSendNow } -> L.queue.agySteerHint
+                            agy -> L.queue.sending
+                            else -> L.components.queuedMessagesCard.sendsWhenTheAgentIsDone
+                        },
                         fontSize = 12.sp,
                         color = AppColors.textSecondary,
                         maxLines = 1,
@@ -110,7 +121,7 @@ fun QueuedMessagesCard(
                 }
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 148.dp)) {
                     items(messages, key = { it.id }) { msg ->
-                        QueuedRow(msg, talkBackOn, onSendNow, onDelete)
+                        QueuedRow(msg, talkBackOn, agy, onSendNow, onDelete)
                     }
                 }
             }
@@ -119,7 +130,20 @@ fun QueuedMessagesCard(
 }
 
 @Composable
-private fun QueuedRow(msg: QueuedMessage, talkBackOn: Boolean, onSendNow: (String) -> Unit, onDelete: (String) -> Unit) {
+private fun QueuedRow(msg: QueuedMessage, talkBackOn: Boolean, agy: Boolean, onSendNow: (String) -> Unit, onDelete: (String) -> Unit) {
+    var explain by remember(msg.id, msg.canSendNow) { mutableStateOf(false) }
+    if (explain) {
+        QueueWaitDialog(
+            message = when {
+                msg.needsRemoval -> L.queue.removeOriginal
+                msg.isPending -> L.queue.promotionPending
+                else -> L.queue.alreadyDelivering
+            },
+            onDismiss = { explain = false },
+            action = L.queue.removeCopy.takeIf { msg.needsRemoval && msg.canDelete },
+            onAction = { explain = false; onDelete(msg.id) }
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -142,29 +166,25 @@ private fun QueuedRow(msg: QueuedMessage, talkBackOn: Boolean, onSendNow: (Strin
                 .weight(1f)
                 .padding(vertical = 4.dp)
         )
-        if (msg.isPending) {
-            // sent from here, not confirmed by the agent yet
-            CircularProgressIndicator(
+        IconButton(
+            onClick = { if (msg.canSendNow) onSendNow(msg.id) else explain = true },
+            modifier = Modifier.a11yMinTouchTarget(talkBackOn).size(36.dp)
+        ) {
+            if (msg.isPending) CircularProgressIndicator(
                 strokeWidth = 1.5.dp,
                 color = AppColors.textSecondary,
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .size(14.dp)
-                    .clearAndSetSemantics { contentDescription = L.common.loading }
+                modifier = Modifier.size(28.dp).clearAndSetSemantics {}
             )
-        }
-        if (msg.canSendNow) {
-            IconButton(
-                onClick = { onSendNow(msg.id) },
-                modifier = Modifier.a11yMinTouchTarget(talkBackOn).size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = L.components.queuedMessagesCard.sendNowValue(cleanLabel.take(60)),
-                    tint = AppColors.warning,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.ArrowUpward,
+                contentDescription = when {
+                    !msg.canSendNow -> L.queue.explainSend(cleanLabel.take(60))
+                    agy -> L.queue.agySteerNow(cleanLabel.take(60))
+                    else -> L.components.queuedMessagesCard.sendNowValue(cleanLabel.take(60))
+                },
+                tint = if (msg.canSendNow) AppColors.warning else AppColors.textSecondary,
+                modifier = Modifier.size(18.dp)
+            )
         }
         if (msg.canDelete) {
             IconButton(
@@ -180,4 +200,22 @@ private fun QueuedRow(msg: QueuedMessage, talkBackOn: Boolean, onSendNow: (Strin
             }
         }
     }
+}
+
+/** Why a message the agent holds can't go yet. */
+@Composable
+private fun QueueWaitDialog(message: String, onDismiss: () -> Unit, action: String? = null, onAction: () -> Unit = {}) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Schedule, null) },
+        title = { Text(L.queue.whyWaiting) },
+        text = { Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) },
+        confirmButton = {
+            if (action != null) TextButton(onClick = onAction) { Text(action) }
+            else TextButton(onClick = onDismiss) { Text(L.queue.backToQueue) }
+        },
+        dismissButton = {
+            if (action != null) TextButton(onClick = onDismiss) { Text(L.common.close) }
+        }
+    )
 }

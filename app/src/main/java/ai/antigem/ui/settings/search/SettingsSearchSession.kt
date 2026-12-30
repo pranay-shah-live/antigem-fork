@@ -25,6 +25,8 @@ internal class SettingsSearchState(
     var query by queryState
     var lastOpenedId by selected
     var recents by mutableStateOf<Pair<List<String>, List<String>>?>(null)
+    // Retain the last complete query for Back. An index change invalidates the entire snapshot.
+    var matches by mutableStateOf<SearchMatches?>(null)
 
     fun record(context: Context, id: String) {
         val text = query.text
@@ -37,10 +39,13 @@ internal class SettingsSearchState(
     fun reset() {
         query = TextFieldValue()
         lastOpenedId = null
+        matches = null
         recents = null
         list.requestScrollToItem(0)
     }
 }
+
+internal class SearchMatches(val index: SettingsSearchIndex, val query: String, val hits: List<SettingsHit>)
 
 @Composable
 internal fun rememberSettingsSearchState(): SettingsSearchState {
@@ -81,36 +86,37 @@ internal fun rememberSettingsIndex(
     val version = LanguageManager.version
     val languages = LanguageManager.languages
     val servers = if (access.allows(SettingsSection.MCP)) names() else emptyList()
-    // Keep one published index for this open search. Input changes restart only the
-    // producer so typing can still use the last successful index during a refresh.
-    return produceState(IndexLoad(), language, version, languages, access, servers, retry) {
-        if (value.failed) value = IndexLoad()
-        try {
-            val input = withContext(Dispatchers.IO) {
-                val installed = languages.ifEmpty { LanguageManager.refreshList() }
-                IndexInputs(language, version, installed, access, servers, false,
-                    ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(app))
+    // Retain matches while typing, but retire actionable rows immediately if availability changes.
+    return key(language, version, access, servers) {
+        produceState(IndexLoad(), languages, retry) {
+            if (value.failed) value = IndexLoad()
+            try {
+                val input = withContext(Dispatchers.IO) {
+                    val installed = languages.ifEmpty { LanguageManager.refreshList() }
+                    IndexInputs(language, version, installed, access, servers, false,
+                        ai.antigem.data.local.LocalEnvironmentManager.isTermuxInstalled(app))
+                }
+                val index = cache?.takeIf { it.first == input }?.second ?: withContext(Dispatchers.Default) {
+                    val data = SettingsSearchData.dynamic(servers, input.languages)
+                    SettingsSearchData.build({ section ->
+                        access.allows(section) && when (section) {
+                            SettingsSection.AGY_PROVIDER -> false // Hidden in AgentDirectory, including all search rows.
+                            SettingsSection.APP_RESET -> input.termux
+                            SettingsSection.BACKUPS -> input.termux || input.chroot
+                            else -> true
+                        }
+                    }, data, input.chroot, access.pcActive,
+                        localTermux = input.termux && !input.chroot && !access.remote && !access.pcActive)
+                }
+                cache = input to index
+                value = IndexLoad(index)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                value = IndexLoad(failed = true)
             }
-            val index = cache?.takeIf { it.first == input }?.second ?: withContext(Dispatchers.Default) {
-                val data = SettingsSearchData.dynamic(servers, input.languages)
-                SettingsSearchData.build({ section ->
-                    access.allows(section) && when (section) {
-                        SettingsSection.AGY_PROVIDER -> false // Hidden in AgentDirectory, including all search rows.
-                        SettingsSection.APP_RESET -> input.termux
-                        SettingsSection.BACKUPS -> input.termux || input.chroot
-                        else -> true
-                    }
-                }, data, input.chroot, access.pcActive,
-                    localTermux = input.termux && !input.chroot && !access.remote && !access.pcActive)
-            }
-            cache = input to index
-            value = IndexLoad(index)
-        } catch (cancel: kotlinx.coroutines.CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            if (value.index == null) value = IndexLoad(failed = true)
-        }
-    }.value
+        }.value
+    }
 }
 
 /** Recent searches and recently opened results, kept on the phone. */

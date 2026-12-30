@@ -110,12 +110,13 @@ internal fun AgentIconRow(
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
     val itemCount = visibleAgents.size + (if (onNewJarvisChat != null) 1 else 0) + (if (onOpenTeams != null) 1 else 0)
+    val navigation = if (onSelect == null && onNewJarvisChat == null && onOpenTeams == null) Modifier
+        else Modifier.bouncyHorizontalScroll(rememberScrollState()).selectableGroup()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .bouncyHorizontalScroll(rememberScrollState())
-            .padding(horizontal = 2.dp)
-            .selectableGroup(),
+            .then(navigation)
+            .padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(if (itemCount >= 6) 2.dp else 6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.Top
     ) {

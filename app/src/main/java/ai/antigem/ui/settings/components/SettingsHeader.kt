@@ -108,7 +108,7 @@ internal fun SettingsHeader(
             }
         )
     }
-    if (custom) ChatHeaderBand(bar) else bar(page)
+    if (custom) ChatHeaderBand(content = bar) else bar(page)
 }
 
 @Composable

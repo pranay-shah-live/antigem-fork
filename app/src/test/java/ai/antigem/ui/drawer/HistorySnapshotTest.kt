@@ -4,6 +4,8 @@ import ai.antigem.data.teams.ChatKind
 import ai.antigem.data.teams.TeamChat
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ChatFolder
+import ai.antigem.domain.model.ChatFolderIndex
 import ai.antigem.ui.chat.mergeAgentConversations
 import java.util.Calendar
 import org.junit.Assert.*
@@ -14,6 +16,34 @@ class HistorySnapshotTest {
         id = "c$i", sessionId = "s$i", title = "Chat $i", updatedAt = 100_000L - i,
         workspaceUri = "/workspace/${i % 4}"
     )
+
+    @Test fun categoryAndProjectIntersectWithoutRewritingSessionOrHidingPinnedChildren() {
+        val folder = ChatFolder("58aacd35-fe11-41ba-8fc9-803b610a77dd", "Research")
+        val first = chat(0).copy(isRunning = true)
+        val child = chat(1).copy(parentConversationId = first.id, workspaceUri = "")
+        val second = chat(2).copy(agent = AgentKind.CODEX)
+        val general = chat(4)
+        val chats = listOf(first, child, second, general)
+        val index = ChatFolderIndex(listOf(folder), mapOf(
+            first.agent to mapOf(first.id to folder.id), second.agent to mapOf(second.id to folder.id)
+        ))
+        val options = HistoryOptions(groupByCategory = true, categories = index, parents = setOf(first.id))
+        fun build(o: HistoryOptions, previous: HistorySnapshot? = null) =
+            HistorySnapshot.build(HistoryInput(chats, pinned = setOf(second.id), options = o), previous)
+        val all = build(options)
+        assertEquals(listOf(PINNED_GROUP, folder.id, NO_FOLDER),
+            all.rows.items.filterIsInstance<HistoryRow.Workspace>().map { it.folder })
+        assertEquals(1, all.rows.items.filterIsInstance<HistoryRow.Workspace>().single { it.custom && it.folder == folder.id }.running)
+        val filtered = build(options.copy(filter = HistoryFilter(category = folder.id, folder = all.catalog.folders.key(first))), all)
+        assertEquals(listOf(first, child), filtered.candidates)
+        assertSame(first, (filtered.rows[first.id] as HistoryRow.Session).chat)
+        val folded = build(options.copy(collapsed = setOf(folder.id)), all)
+        assertEquals(-1, folded.rows.index(first.id))
+        assertEquals(folder.id, folded.navigation.hiddenGroup(first.id))
+        assertTrue(folded.rows.index(second.id) >= 0)
+        val moved = build(filtered.input.options.copy(categories = ChatFolderIndex.Empty), filtered)
+        assertTrue(moved.candidates.isEmpty())
+    }
 
     @Test fun sixAgentsMergeInStableOrderWithDuplicateAndUnsortedEntries() {
         val lists = List(6) { agent ->

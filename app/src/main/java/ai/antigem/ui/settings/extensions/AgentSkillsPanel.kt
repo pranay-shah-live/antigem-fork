@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.settings.components.SettingsDialogText
 import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.ui.settings.components.SettingsActions
 import androidx.compose.foundation.layout.Arrangement
@@ -64,9 +65,11 @@ import ai.antigem.theme.QuotaAmber
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.settingsToggle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.settings.components.SettingsRule
@@ -104,6 +107,16 @@ private fun pluginHint(agent: AgentKind, kinds: List<String>): String? {
  */
 @Composable
 fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = { _, _ -> }) {
+    SettingsRecords { endpoint ->
+        androidx.compose.runtime.key(agent) { AgentSkillsContent(endpoint, agent, onEditing) }
+    }
+}
+
+@Composable
+private fun AgentSkillsContent(
+    endpoint: ai.antigem.data.files.storage.StorageEndpoint, agent: AgentKind,
+    onEditing: (Boolean, Boolean) -> Unit
+) {
     val accent = MaterialTheme.colorScheme.primary
     var details by remember { mutableStateOf<AgentSkillDto?>(null) }
     var filter by rememberSaveable { mutableStateOf(0) }
@@ -136,18 +149,28 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
 
     suspend fun reload() {
         loading = true
-        AgentSkillsClient.list(agent)
-            .onSuccess { skills = it.skills; dir = it.dir; loadError = null }
-            .onFailure { loadError = it.message ?: L.settings.agentSkills.couldNotListTheSkills }
-        loading = false
+        try {
+            val result = endpoint.forCurrentHost { AgentSkillsClient.list(agent) }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            result.onSuccess { skills = it.skills; dir = it.dir; loadError = null }
+                .onFailure { loadError = it.message ?: L.settings.agentSkills.couldNotListTheSkills }
+        } finally {
+            loading = false
+        }
     }
-    if (LocalSettingsReady.current) LaunchedEffect(agent) { reload() }
+    var listed by remember { mutableStateOf(false) }
+    if (LocalSettingsReady.current) LaunchedEffect(endpoint) {
+        if (!listed) {
+            reload()
+            listed = true
+        }
+    }
 
     // turn a skill off (the agent stops loading it) or on again, the agent's own way (the bridge knows it)
     fun toggle(s: AgentSkillDto, on: Boolean) {
         busy[s.id] = "toggle"
         scope.launch {
-            AgentSkillsClient.setEnabled(agent, s.id, on)
+            endpoint.forCurrentHost { AgentSkillsClient.setEnabled(agent, s.id, on) }
                 .onSuccess {
                     toast(if (on) L.settings.agentSkills.nameTurnedOnStartANew(s.name) else L.settings.agentSkills.nameTurnedOffNewChatsWont(s.name))
                     reload()
@@ -164,7 +187,7 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
         found = null
         findError = null
         scope.launch {
-            AgentSkillsClient.inspect(agent, text)
+            endpoint.forCurrentHost { AgentSkillsClient.inspect(agent, text) }
                 .onSuccess { res ->
                     found = res
                     picked.clear()
@@ -242,13 +265,12 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                 }
                 res.skills.forEach { s ->
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    Row(verticalAlignment = Alignment.Top, modifier = Modifier.toggleRowSemantics(picked[s.path] == true, { picked[s.path] = it }, role = Role.Checkbox, enabled = !installing)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().settingsToggle(picked[s.path] == true, { picked[s.path] = it }, role = Role.Checkbox, enabled = !installing)) {
                         Checkbox(
                             checked = picked[s.path] == true, onCheckedChange = null, enabled = !installing,
-                            colors = CheckboxDefaults.colors(checkedColor = accent),
-                            modifier = Modifier.mergedIntoRow()
+                            colors = CheckboxDefaults.colors(checkedColor = accent)
                         )
-                        Column(Modifier.weight(1f).padding(top = 10.dp)) {
+                        Column(Modifier.weight(1f).padding(start = 10.dp, top = 4.dp, bottom = 4.dp)) {
                             Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             if (s.description.isNotBlank()) Text(s.description, fontSize = 11.5.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
@@ -271,19 +293,20 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                             val apply: () -> Unit = {
                                 installing = true
                                 scope.launch {
-                                    AgentSkillsClient.install(agent, selectedSource, paths, replace = collision || res.skills.any { it.path in paths && it.sameSource })
-                                        .onSuccess { r ->
-                                            val updated = r.replaced.size
-                                            toast(buildString {
-                                                append(L.settings.agentSkills.addedSkills(r.installed.size))
-                                                if (updated > 0) append(L.settings.agentSkills.countReplaced(updated))
-                                                append(L.settings.agentSkills.startANewChatToUseThem)
-                                            })
-                                            found = null
-                                            source = ""
-                                            reload()
-                                        }
-                                        .onFailure { e ->
+                                    endpoint.forCurrentHost {
+                                        AgentSkillsClient.install(agent, selectedSource, paths,
+                                            replace = collision || res.skills.any { it.path in paths && it.sameSource })
+                                    }.onSuccess { r ->
+                                        val updated = r.replaced.size
+                                        toast(buildString {
+                                            append(L.settings.agentSkills.addedSkills(r.installed.size))
+                                            if (updated > 0) append(L.settings.agentSkills.countReplaced(updated))
+                                            append(L.settings.agentSkills.startANewChatToUseThem)
+                                        })
+                                        found = null
+                                        source = ""
+                                        reload()
+                                    }.onFailure { e ->
                                         toast(e.message ?: L.settings.agentSkills.couldNotAddTheSkills, ok = false)
                                         aiSetup = source.trim() to (e.message ?: L.settings.agentSkills.addingTheSkillsFailed)
                                     }
@@ -309,13 +332,13 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
     replace?.let { install ->
         AlertDialog(onDismissRequest = { replace = null },
             title = { Text(L.settings.extensions.replace) },
-            text = { Text(L.settings.extensions.replaceWarning) },
+            text = { SettingsDialogText(L.settings.extensions.replaceWarning) },
             confirmButton = { TextButton({ replace = null; install() }) { Text(L.settings.extensions.replace) } },
             dismissButton = { TextButton({ replace = null }) { Text(L.common.cancel) } })
     }
     ClaudeCard(filterTag) {
         Text(L.settings.extensions.filter, style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsActions(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
             listOf(L.settings.skillsAndPlugins.all, L.common.on, L.common.off).forEachIndexed { i, title ->
                 FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(title) })
             }
@@ -338,13 +361,12 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
             SettingsRule(0.dp)
             val op = busy[s.id]
             // TalkBack: name, description and the box are one item; Update / Remove stay their own
-            Row(Modifier.toggleRowSemantics(s.enabled, { toggle(s, it) }, role = Role.Checkbox, enabled = op == null), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().settingsToggle(s.enabled, { toggle(s, it) }, role = Role.Checkbox, enabled = op == null), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = s.enabled, onCheckedChange = null, enabled = op == null,
-                    colors = CheckboxDefaults.colors(checkedColor = accent),
-                    modifier = Modifier.mergedIntoRow()
+                    colors = CheckboxDefaults.colors(checkedColor = accent)
                 )
-                Column(Modifier.weight(1f).alpha(if (s.enabled) 1f else 0.55f)) {
+                Column(Modifier.weight(1f).padding(start = 10.dp, top = 6.dp, bottom = 6.dp).alpha(if (s.enabled) 1f else 0.72f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         if (!s.enabled) {
@@ -369,8 +391,8 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                TextButton({ details = s }) { Text(L.common.details) }
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.End) {
+                TextButton({ details = s }, Modifier.semantics { contentDescription = L.common.details + " · " + s.name }) { Text(L.common.details) }
                 if (op != null) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = accent)
                     Spacer(Modifier.width(6.dp))
@@ -379,13 +401,13 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
                     if (s.source != null) IconButton(onClick = {
                         busy[s.id] = "update"
                         scope.launch {
-                            AgentSkillsClient.update(agent, s.id)
+                            endpoint.forCurrentHost { AgentSkillsClient.update(agent, s.id) }
                                 .onSuccess { toast(L.settings.agentSkills.nameUpdatedStartANewChat(s.name)); reload() }
                                 .onFailure { toast(it.message ?: L.settings.agentSkills.couldNotUpdateName(s.name), ok = false) }
                             busy.remove(s.id)
                         }
-                    }) { Icon(Icons.Outlined.Refresh, L.settings.agentSkills.updateFromGithub, tint = accent) }
-                    IconButton(onClick = { confirmRemove = s }) { Icon(Icons.Outlined.Delete, L.common.remove, tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)) }
+                    }) { Icon(Icons.Outlined.Refresh, L.settings.agentSkills.updateFromGithub + " · " + s.name, tint = accent) }
+                    IconButton(onClick = { confirmRemove = s }) { Icon(Icons.Outlined.Delete, L.settings.agentSkills.removeName(s.name), tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f)) }
                 }
             }
         }
@@ -403,13 +425,13 @@ fun AgentSkillsPanel(agent: AgentKind, onEditing: (Boolean, Boolean) -> Unit = {
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
             title = { Text(L.settings.agentSkills.removeName(s.name)) },
-            text = { Text(if (s.source == null) L.settings.agentSkills.thisDeletesTheFolderPathIt(s.path) else L.settings.agentSkills.thisDeletesTheFolderPath(s.path)) },
+            text = { SettingsDialogText(if (s.source == null) L.settings.agentSkills.thisDeletesTheFolderPathIt(s.path) else L.settings.agentSkills.thisDeletesTheFolderPath(s.path)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = null
                     busy[s.id] = "remove"
                     scope.launch {
-                        AgentSkillsClient.remove(agent, s.id)
+                        endpoint.forCurrentHost { AgentSkillsClient.remove(agent, s.id) }
                             .onSuccess { toast(L.settings.extensions.removed(s.name)); reload() }
                             .onFailure { toast(it.message ?: L.settings.agentSkills.couldNotRemoveName(s.name), ok = false) }
                         busy.remove(s.id)

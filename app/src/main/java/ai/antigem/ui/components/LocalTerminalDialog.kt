@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.terminalWallpaper
+import ai.antigem.ui.foundation.UiDropdownMenu
+import ai.antigem.ui.foundation.dropdownOutline
 import android.content.Context
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -1081,7 +1083,7 @@ fun LocalTerminalContent(
                     }
 
                     // Floating Sessions Dropdown Menu
-                    DropdownMenu(
+                    UiDropdownMenu(
                         expanded = isVisible && isTabsMenuExpanded,
                         onDismissRequest = { isTabsMenuExpanded = false },
                         properties = PopupProperties(
@@ -1089,7 +1091,8 @@ fun LocalTerminalContent(
                             dismissOnClickOutside = true,
                             dismissOnBackPress = true
                         ),
-                        modifier = Modifier.background(ai.antigem.theme.AppColors.editorPanel)
+                        containerColor = AppColors.editorPanel,
+                        border = dropdownOutline(AppColors.editorText)
                     ) {
                         sessions.forEach { sess ->
                             val isSelected = sess.id == activeSession.id

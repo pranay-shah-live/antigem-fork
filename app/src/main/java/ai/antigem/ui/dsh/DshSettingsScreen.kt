@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Cloud
@@ -31,8 +32,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -129,12 +128,13 @@ private fun DshServerPage(backend: DshChatBackend) {
         backend.refreshCliJob()
         reload()
     }
-    if (ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
+    // The backend already updates status and configuration after CLI changes.
     fun done(okText: String): (String?) -> Unit = { err ->
         busy = false
         ai.antigem.ui.components.AppToastHelper.showToast(err ?: okText,
             if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
-        scope.launch { reload() }
+        // Both restart and stop refresh status before delivering the callback.
+        scope.launch { backend.settings.load() }
     }
 
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -248,7 +248,7 @@ private fun DshServerPage(backend: DshChatBackend) {
             Text(L.dsh.settings.stopWhenIdle, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Muted(L.dsh.settings.deepseekHarnessUsesAbout300Mb)
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
                 listOf(10, 30, 120, 0).forEach { m ->
                     FilterChip(
                         selected = cfg.idle_stop_minutes == m,
@@ -302,11 +302,8 @@ private fun DshServerPage(backend: DshChatBackend) {
 
 @Composable
 private fun Fact(label: String, value: String, ok: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 12.5.sp, color = if (ok) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f) else MaterialTheme.colorScheme.error,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+    SettingsDetailRow(label, value, Modifier.padding(vertical = 2.dp),
+        valueColor = if (ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
 }
 
 /** Browser access on / off, and the link. */
@@ -362,7 +359,7 @@ private fun DshPermissionsPage(backend: DshChatBackend) {
     val approvals by backend.approvals.collectAsState()
     if (ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(Unit) { backend.refreshApprovals() }
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ClaudeCard {
+        ClaudeCard(Modifier.selectableGroup()) {
             Muted(L.settings.agents.projectHint)
             Text(
                 L.dsh.settings.newChatsStartWith, fontWeight = FontWeight.Bold, fontSize = 14.sp,

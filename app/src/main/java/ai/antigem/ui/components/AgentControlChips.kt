@@ -38,6 +38,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -137,15 +138,20 @@ internal fun ChipChoice(
     }
 }
 
-/** A local Claude example with no chat, editor, microphone, or popup listeners. */
+/** A local Claude example with no chat, editor, microphone or popup listeners. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ControlChipsPreview(enabled: Boolean) {
     val colors = MaterialTheme.colorScheme
     val agent = AgentKind.CLAUDE
-    CompositionLocalProvider(LocalChatPage provides null, LocalComposerChoices provides null) {
+    CompositionLocalProvider(LocalChatPage provides null) {
         Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(14.dp))
             .padding(vertical = 10.dp)) {
-            if (enabled) ControlChipRow {
+            // Show as many whole chips as fit instead of adding another scrollable control.
+            if (enabled) FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                maxLines = 1, horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 AgentControlChip(ChipOrder.Effort, Icons.Outlined.Speed,
                     "${L.claude.chatControls.effort} · ${L.models.modelSelectorBottom.high}")
                 AgentControlChip(ChipOrder.Toggle, Icons.Outlined.Lightbulb, L.common.thinking,
@@ -153,28 +159,40 @@ internal fun ControlChipsPreview(enabled: Boolean) {
                 AgentControlChip(ChipOrder.Context, Icons.Outlined.DataUsage, "${L.local.chatUi.context} 38%")
                 AgentControlChip(ChipOrder.Mode, Icons.Outlined.Shield, L.common.default)
             }
-            if (!enabled) Spacer(Modifier.height(14.dp))
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-                .composerPanel(voice = false, cancelling = false).padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(L.components.chatInputBar.replyToValue(agent.label()),
-                    Modifier.heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 5.dp),
-                    style = ChatType.editor, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val wide = maxWidth >= 248.dp
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Add), null, Modifier.size(40.dp).padding(8.dp),
-                            tint = colors.onSurface)
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                            Sliders(ControlsButtonState(agent, null, null))
-                        }
-                        Box(Modifier.weight(1f)) { ComposerModelLabel("Sonnet 4.5", null, agent.accent()) }
-                        if (wide) Icon(Icons.Rounded.GraphicEq, null, Modifier.size(40.dp).padding(8.dp),
+            ComposerPreview()
+        }
+    }
+}
+
+/** The same read-only editor on the chip and wallpaper pages. The caller owns its backdrop. */
+@Composable
+internal fun ComposerPreview() {
+    val colors = MaterialTheme.colorScheme
+    val agent = AgentKind.CLAUDE
+    CompositionLocalProvider(LocalComposerChoices provides null) {
+        Column(Modifier.fillMaxWidth().clearAndSetSemantics {}.padding(horizontal = 14.dp)
+            .composerPanel(voice = false, cancelling = false).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(L.components.chatInputBar.replyToValue(agent.label()),
+                Modifier.heightIn(min = ai.antigem.ui.chat.ComposerMinEditorHeight)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                style = ChatType.editor, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val slot = if (maxWidth < 196.dp) 32.dp else 40.dp
+                val showSliders = maxWidth >= 128.dp
+                val wide = maxWidth >= 248.dp
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Add), null, Modifier.size(slot).padding((slot - 24.dp) / 2),
+                        tint = colors.onSurface)
+                    if (showSliders) Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
+                        Sliders(ControlsButtonState(agent, null, null))
+                    }
+                    Box(Modifier.weight(1f)) { ComposerModelLabel(L.settings.personal.sampleModel, null, agent.accent()) }
+                    if (wide) Icon(Icons.Rounded.GraphicEq, null, Modifier.size(40.dp).padding(8.dp),
+                        tint = colors.onSurfaceVariant)
+                    Box(Modifier.size(32.dp).background(colors.onSurface.copy(alpha = .09f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Send), null, Modifier.size(17.dp),
                             tint = colors.onSurfaceVariant)
-                        Box(Modifier.size(32.dp).background(colors.onSurface.copy(alpha = .09f), CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Send), null, Modifier.size(17.dp),
-                                tint = colors.onSurfaceVariant)
-                        }
                     }
                 }
             }

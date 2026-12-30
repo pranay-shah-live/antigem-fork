@@ -104,7 +104,7 @@ class FileLinkOpener internal constructor(private val context: Context, private 
 
     /** Archive contents and extraction run on the bridge, which cannot see a file only this phone has. */
     internal fun canPreview(f: FileProbe.Result.Found): Boolean =
-        f.textual || FileKinds.of(f.name) == FileKind.MARKDOWN || FileKinds.of(f.name) == FileKind.VIDEO || FileKinds.of(f.name) == FileKind.IMAGE ||
+        f.textual || FileKinds.of(f.name) == FileKind.AUDIO || FileKinds.of(f.name) == FileKind.PDF || FileKinds.of(f.name) == FileKind.MARKDOWN || FileKinds.of(f.name) == FileKind.VIDEO || FileKinds.of(f.name) == FileKind.IMAGE ||
             !f.local || !AuthPreferences.isRemoteEndpoint()
 
     internal fun perform(f: FileProbe.Result.Found, choice: OpenChoice) = launchJob { performNow(f, choice) }
@@ -117,6 +117,15 @@ class FileLinkOpener internal constructor(private val context: Context, private 
             OpenChoice.SHARE -> share(f)
             OpenChoice.PREVIEW -> when (FileKinds.of(f.name)) {
                 FileKind.MARKDOWN -> onPreviewMarkdown(f.path)
+                FileKind.PDF, FileKind.AUDIO -> {
+                    busy = "Opening ${f.name}…"
+                    val uri = try { uriOf(f) } finally { busy = null }
+                    uri.onSuccess {
+                        if (FileKinds.of(f.name) == FileKind.AUDIO) ai.antigem.data.audio.AudioPlayback.open(context, it, f.name)
+                        else ai.antigem.ui.reader.PdfActivity.open(context, it, f.name)
+                    }
+                        .onFailure { toast(it.message ?: L.capture.previewFailed) }
+                }
                 FileKind.VIDEO -> FullscreenVideo.play(context, f.path, f.name)
                 FileKind.IMAGE -> image = f
                 else -> archive = f

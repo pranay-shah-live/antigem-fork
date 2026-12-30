@@ -16,6 +16,7 @@ internal class HistoryListState(
     var parents by mutableStateOf(emptySet<String>())
     var groups by mutableStateOf(emptySet<String>())
     var query by mutableStateOf("")
+    var categoryGrouping by mutableStateOf<Boolean?>(null)
     var groupedOverride by mutableStateOf<Boolean?>(null)
     var archiveOverride by mutableStateOf<Boolean?>(null)
     var jump by mutableIntStateOf(0)

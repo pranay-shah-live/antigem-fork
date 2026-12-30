@@ -22,12 +22,16 @@ import android.Manifest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,8 +42,14 @@ private fun resumeCount(): Int {
     val owner = LocalLifecycleOwner.current
     var count by remember { mutableIntStateOf(0) }
     DisposableEffect(owner) {
-        val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) count++ }
+        // The first composition already triggers a check. addObserver also replays
+        // ON_RESUME synchronously when this activity is already in the foreground.
+        var registering = true
+        val listener = LifecycleEventObserver { _, event ->
+            if (!registering && event == Lifecycle.Event.ON_RESUME) count++
+        }
         owner.lifecycle.addObserver(listener)
+        registering = false
         onDispose { owner.lifecycle.removeObserver(listener) }
     }
     return count
@@ -167,9 +177,13 @@ internal fun JarvisSetup(checks: MutableMap<AgentKind, Boolean>, open: (Settings
 @Composable
 private fun Step(title: String, status: String, action: String, enabled: Boolean, click: () -> Unit) {
     JarvisInset {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
-        if (enabled) TextButton(onClick = click) { Text(action) }
+        Column(Modifier.semantics(mergeDescendants = true) {}) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(status, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (enabled) TextButton(onClick = click, modifier = Modifier.semantics {
+            contentDescription = "$action · $title"
+        }) { Text(action, Modifier.clearAndSetSemantics {}) }
     }
 }
 
@@ -182,6 +196,7 @@ private fun ToolConnection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val name = AndroidLocalBridgeServer.JARVIS_MCP_NAME
+    val codex = remember(agent, vm) { if (agent == AgentKind.CODEX) vm.codexBackend.mcpSettings() else null }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf(false) }
@@ -199,10 +214,12 @@ private fun ToolConnection(
                 found = server != null
                 status = server?.error ?: server?.status
             }.onFailure { error = it.message ?: L.settings.dialog.pageUnavailable }
-            AgentKind.CODEX -> vm.codexBackend.mcpList().onSuccess { servers ->
-                val server = servers.find { it.name == name }
+            AgentKind.CODEX -> checkNotNull(codex).list(only = name).onSuccess { inventory ->
+                val server = inventory.servers.find { it.name == name }
                 found = server != null
-                status = server?.error ?: server?.status
+                status = server?.status
+                error = server?.error ?: if (server != null && server.status == null)
+                    inventory.statusFailure?.message ?: L.codex.mcp.statusUnavailable else null
             }.onFailure { error = it.message ?: L.settings.dialog.pageUnavailable }
             AgentKind.LOCAL -> Unit
         }
@@ -274,10 +291,13 @@ private fun ToolConnection(
                         AgentKind.CODEX, AgentKind.OPENCODE -> {
                             busy = true
                             scope.launch {
-                                val result = if (agent == AgentKind.CODEX) vm.codexBackend.addRemoteMcp(name, url, headers)
+                                val result = if (agent == AgentKind.CODEX) checkNotNull(codex).remote(name, url, headers)
                                     else vm.openCodeBackend.client.addRemoteMcp(name, url, headers)
                                 result.onSuccess { retry() }.onFailure {
-                                    Toast.makeText(context, it.message ?: L.jarvis.settings.couldNotAddIt, Toast.LENGTH_LONG).show()
+                                    if (it is ai.antigem.data.agent.codex.CodexMcpSettings.ReloadFailed) {
+                                        Toast.makeText(context, L.codex.mcp.reloadFailed, Toast.LENGTH_LONG).show()
+                                        retry()
+                                    } else Toast.makeText(context, it.message ?: L.jarvis.settings.couldNotAddIt, Toast.LENGTH_LONG).show()
                                 }
                                 busy = false
                             }

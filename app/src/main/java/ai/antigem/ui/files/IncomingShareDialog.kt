@@ -1,12 +1,15 @@
 package ai.antigem.ui.files
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,6 +39,7 @@ private const val MAX_EDITOR_TEXT = 20L * 1024 * 1024
 private const val MAX_EDITOR_BINARY = 2L * 1024 * 1024
 
 private sealed class ShareStep {
+    object Chat : ShareStep()
     object Choose : ShareStep()
     object ConfirmBinary : ShareStep()
     object PickFolder : ShareStep()
@@ -50,6 +54,8 @@ private sealed class ShareStep {
 @Composable
 fun IncomingShareDialog(
     items: List<IncomingItem>,
+    vm: ai.antigem.ui.chat.ChatViewModel,
+    onChat: (ai.antigem.domain.model.AgentKind, ai.antigem.domain.model.Conversation?, String, List<IncomingItem>) -> Unit,
     onOpenInEditor: (IncomingItem) -> Unit,
     onPreviewMarkdown: (IncomingItem) -> Unit,
     onOpenSavedInIde: (path: String, name: String, size: Long) -> Unit,
@@ -58,7 +64,7 @@ fun IncomingShareDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf<ShareStep>(ShareStep.Choose) }
+    var step by remember(items) { mutableStateOf<ShareStep>(ShareStep.Choose) }
     val single = items.singleOrNull()
     val totalSize = items.sumOf { it.size.coerceAtLeast(0) }
 
@@ -86,6 +92,7 @@ fun IncomingShareDialog(
     }
 
     when (val s = step) {
+        ShareStep.Chat -> ShareToChat(vm, items, { step = ShareStep.Choose }, onChat)
         ShareStep.PickFolder -> {
             if (single != null) {
                 FileExplorerDialog(
@@ -206,7 +213,7 @@ fun IncomingShareDialog(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp)
             ) {
-                Column(Modifier.padding(20.dp)) {
+                Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
                     Text(
                         if (single != null) L.files.incomingShare.fileReceived else L.files.incomingShare.itemscountFilesReceived(items.size),
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() }
@@ -216,10 +223,17 @@ fun IncomingShareDialog(
                         fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(14.dp))
-                    LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(items) { IncomingPreview(it) }
+                    if (single?.uri != null && single.mime.startsWith("image/")) {
+                        ShareImage(single)
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 220.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(items) { IncomingPreview(it) }
+                        }
                     }
                     Spacer(Modifier.height(14.dp))
+                    ShareOption(Icons.AutoMirrored.Outlined.Chat, L.capture.addToChat, L.capture.shareHint, recommended = true) {
+                        step = ShareStep.Chat
+                    }
                     if (single != null) {
                         val k = single.kind
                         when {
@@ -233,6 +247,16 @@ fun IncomingShareDialog(
                                     ShareOption(Icons.Outlined.Visibility, L.common.preview, L.files.incomingShare.renderedMarkdown) { onPreviewMarkdown(single); onDismiss() }
                                 }
                             }
+                            (k == FileKind.AUDIO || single.mime.startsWith("audio/")) && single.uri != null ->
+                                ShareOption(Icons.Outlined.MusicNote, L.files.explorerDialogs.playInAntigem, L.capture.background) {
+                                    ai.antigem.data.audio.AudioPlayback.open(context, single.uri, single.name)
+                                    onDismiss()
+                                }
+                            (k == FileKind.PDF || single.mime == "application/pdf") && single.uri != null ->
+                                ShareOption(Icons.Outlined.PictureAsPdf, L.files.explorerDialogs.viewInAntigem, L.capture.previewPdf) {
+                                    ai.antigem.ui.reader.PdfActivity.open(context, single.uri, single.name)
+                                    onDismiss()
+                                }
                             k == FileKind.IMAGE -> ShareOption(Icons.Outlined.Image, L.files.incomingShare.viewInIde, L.files.incomingShare.imageViewerWithZoom) {
                                 if (single.size > MAX_EDITOR_TEXT) step = ShareStep.ConfirmBinary else { onOpenInEditor(single); onDismiss() }
                             }

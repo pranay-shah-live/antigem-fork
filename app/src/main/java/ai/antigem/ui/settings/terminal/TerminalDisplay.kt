@@ -7,7 +7,6 @@ import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.connections.ConnectionCard
-import ai.antigem.ui.settings.connections.ConnectionColumn
 import ai.antigem.ui.settings.home.DirectoryLinks
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.layout.*
@@ -26,11 +25,17 @@ import ai.antigem.theme.CustomFonts
 import ai.antigem.theme.FontOption
 import ai.antigem.theme.FontTarget
 import android.graphics.Paint
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -39,6 +44,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.termux.terminal.TerminalColors
 import com.termux.terminal.TextStyle
@@ -49,52 +57,88 @@ private fun cursors() = listOf(
     "BAR" to L.settings.shell.barCursor
 )
 
-/** Only pixels and synthetic text. Match LocalTerminalContent's px clamp and the renderer's
- * quarter-cell caret. Read the resolved palette including colors.properties. */
+private fun cursorStyle(stored: String) =
+    stored.uppercase().takeIf { it == "BAR" || it == "UNDERLINE" } ?: "BLOCK"
+
 @Composable
-internal fun ShellPreview(prefs: AuthPreferences, size: Int? = null, pill: Boolean? = null, warning: String? = null) {
+internal fun ShellPreview(prefs: AuthPreferences, pill: Boolean? = null, warning: String? = null) {
     val font by prefs.terminalFontSize.collectAsState(initial = prefs.getTerminalFontSizeSync())
     val stored by prefs.terminalCursorStyle.collectAsState(initial = prefs.getTerminalCursorStyleSync())
-    val cursor = stored.uppercase().takeIf { it == "BAR" || it == "UNDERLINE" } ?: "BLOCK"
-    val face = CustomFonts.terminalFace
+    ShellSample(font, cursorStyle(stored), pill, warning)
+}
+
+@Composable
+private fun ShellSample(
+    font: Int, cursor: String, pill: Boolean? = null, warning: String? = null, adjustable: Boolean = false
+) {
     val sample = L.settings.terminal.sample
-    val lines = sample.lines().take(3)
-    val style = cursors().firstOrNull { it.first == cursor }?.second ?: L.settings.shell.barCursor
-    val description = L.settings.terminal.readout(sample, size ?: font, style)
-    val palette = remember(ThemeTerminal.version) { TerminalColors.COLOR_SCHEME.mDefaultColors.copyOf() }
-    val px = ((size ?: font) * LocalDensity.current.density).roundToInt().coerceIn(16, 60)
-    val paint = remember(face, px) { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = px.toFloat() } }
+    val style = cursors().first { it.first == cursor }.second
+    val description = L.settings.terminal.readout(sample, font, style)
     SettingsPreview(when (pill) {
         true -> L.settings.terminal.pillOn
         false -> L.settings.terminal.pillOff
         null -> if (warning != null) "$description. $warning" else description
     }) {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ThemeTerminal.bg)) {
-            Canvas(Modifier.fillMaxWidth().height(116.dp).padding(12.dp)) {
-                val step = kotlin.math.ceil(paint.fontSpacing)
-                val cell = paint.measureText("X")
-                val top = ((this.size.height - step * lines.size) / 2).coerceAtLeast(0f)
-                lines.forEachIndexed { i, line ->
-                    val y = top + step * i
-                    paint.color = palette[TextStyle.COLOR_INDEX_FOREGROUND]
-                    drawContext.canvas.nativeCanvas.drawText(line, 0f, y - paint.ascent(), paint)
-                    if (i == lines.lastIndex) {
-                        val h = if (cursor == "UNDERLINE") step / 4 else step
-                        drawRect(Color(palette[TextStyle.COLOR_INDEX_CURSOR]),
-                            Offset(paint.measureText(line), y + step - h),
-                            Size(if (cursor == "BAR") cell / 4 else cell, h))
-                    }
-                }
-            }
-            if (pill == true) Surface(Modifier.align(Alignment.TopEnd).padding(10.dp),
-                shape = RoundedCornerShape(20.dp), color = AppColors.editorPanel.copy(.95f)) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(L.settings.terminal.session, color = AppColors.editorText, fontSize = 12.sp)
-                    Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(16.dp), tint = AppColors.editorText)
-                }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(ThemeTerminal.bg)
+            .padding(horizontal = 10.dp, vertical = 8.dp)) {
+            // Reserve the same top line on both sides of the switch. It must not cover the prompt,
+            // even when Android puts the end-aligned switcher on the left.
+            if (pill != null) SessionPill(Modifier.align(Alignment.End).alpha(if (pill) 1f else 0f))
+            ShellTranscript(font, cursor, sample.lines().takeLast(if (pill == null) 3 else 2), adjustable)
+        }
+        if (warning != null) Text(warning, color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Default)
+    }
+}
+
+/** Mirrors LocalTerminalContent's switcher with an invented title and no focus or session actions. */
+@Composable
+private fun SessionPill(modifier: Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(20.dp), color = AppColors.editorPanel.copy(alpha = .95f),
+        border = BorderStroke(1.dp, AppColors.editorText.copy(alpha = .22f)), shadowElevation = 8.dp) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(L.settings.terminal.session, Modifier.weight(1f, fill = false), color = Color.White,
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(16.dp), tint = Color.LightGray)
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Outlined.Close, null, Modifier.size(24.dp).padding(5.dp), tint = Color.White)
+        }
+    }
+}
+
+/** Only pixels and synthetic text. Use LocalTerminalContent's pixel clamp and TerminalRenderer's
+ * line spacing and quarter-cell caret, including the colors.properties palette. */
+@Composable
+private fun ShellTranscript(font: Int, cursor: String, lines: List<String>, adjustable: Boolean = false) {
+    val face = CustomFonts.terminalFace
+    val palette = remember(ThemeTerminal.version) { TerminalColors.COLOR_SCHEME.mDefaultColors.copyOf() }
+    val density = LocalDensity.current
+    fun pixels(size: Int) = (size * density.density).roundToInt().coerceIn(16, 60).toFloat()
+    val px = pixels(font)
+    val paint = remember(face, px) { TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = px } }
+    // Measure the maximum *only* for the size editor. Dragging must not move the slider.
+    val reserve = if (adjustable) pixels(24) else px
+    val lineHeight = remember(face, reserve) {
+        kotlin.math.ceil(Paint().apply { typeface = face; textSize = reserve }.fontSpacing)
+    }
+    Canvas(Modifier.fillMaxWidth().height(with(density) { (lineHeight * lines.size).toDp() })) {
+        val step = kotlin.math.ceil(paint.fontSpacing)
+        val cell = paint.measureText("X")
+        val top = ((size.height - step * lines.size) / 2).coerceAtLeast(0f)
+        paint.color = palette[TextStyle.COLOR_INDEX_FOREGROUND]
+        lines.forEachIndexed { i, line ->
+            val y = top + step * i
+            val prompt = i == lines.lastIndex
+            val room = (size.width - if (prompt) cell else 0f).coerceAtLeast(0f)
+            val visible = TextUtils.ellipsize(line, paint, room, TextUtils.TruncateAt.END).toString()
+            drawContext.canvas.nativeCanvas.drawText(visible, 0f, y - kotlin.math.ceil(paint.ascent()), paint)
+            if (prompt) {
+                val h = if (cursor == "UNDERLINE") step / 4 else step
+                drawRect(Color(palette[TextStyle.COLOR_INDEX_CURSOR]), Offset(paint.measureText(visible), y + step - h),
+                    Size(if (cursor == "BAR") cell / 4 else cell, h))
             }
         }
-        if (warning != null) Text(warning, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -102,17 +146,23 @@ internal fun ShellPreview(prefs: AuthPreferences, size: Int? = null, pill: Boole
 internal fun TextAndCursor(prefs: AuthPreferences, writes: CoroutineScope, open: (SettingsSection) -> Unit) {
     val font by prefs.terminalFontSize.collectAsState(initial = prefs.getTerminalFontSizeSync())
     val stored by prefs.terminalCursorStyle.collectAsState(initial = prefs.getTerminalCursorStyleSync())
-    val cursor = stored.uppercase().takeIf { it == "BAR" || it == "UNDERLINE" } ?: "BLOCK"
+    val cursor = cursorStyle(stored)
     var adjusting by remember { mutableStateOf<Int?>(null) }
-    ShellPreview(prefs, adjusting)
+    var selected by remember(font) { mutableIntStateOf(font) }
+    fun select(value: Int) {
+        selected = value
+        writes.launch { prefs.changeTerminalDisplay(size = value) }
+    }
+    val shown = adjusting ?: selected
+    ShellSample(shown, cursor, adjustable = true)
     SettingsCardRow {
         SearchableSetting(SettingsSection.TERMINAL_TEXT, L.settings.dialog.fontSize, keywords = "text zoom bigger smaller") {
             Box(Modifier.padding(16.dp)) {
-                SettingsSlider(L.settings.dialog.fontSize, (adjusting ?: font).toFloat(), 10f..24f, 13,
+                SettingsSlider(L.settings.dialog.fontSize, shown.toFloat(), 10f..24f, 13,
                     { L.settings.shell.points(it.roundToInt()) }, { adjusting = it.roundToInt() },
-                    onReset = { adjusting = null; writes.launch { prefs.changeTerminalDisplay(size = 14) } },
+                    onReset = { adjusting = null; select(14) },
                     onFinished = {
-                        adjusting?.let { value -> writes.launch { prefs.changeTerminalDisplay(size = value) } }
+                        adjusting?.let(::select)
                         adjusting = null
                     }, adjustment = 1f)
             }
@@ -207,14 +257,19 @@ internal fun GesturePreferences(prefs: AuthPreferences, writes: CoroutineScope, 
     val options = listOf("TOP" to L.settings.dialog.top, "MIDDLE" to L.settings.dialog.middle, "BOTTOM" to L.settings.dialog.bottom)
     val zone = options.firstOrNull { it.first == area.uppercase() } ?: options.first()
     var expanded by remember(zone, show) { mutableStateOf(false) }
-    val accent = MaterialTheme.colorScheme.primary
+    val font by prefs.terminalFontSize.collectAsState(initial = prefs.getTerminalFontSizeSync())
+    val stored by prefs.terminalCursorStyle.collectAsState(initial = prefs.getTerminalCursorStyleSync())
     val description = L.settings.terminal.edge(zone.second, if (show) L.settings.terminal.marked else L.settings.terminal.unmarked)
-    ConnectionCard {
-        Text(L.settings.alpha.preview)
-        // Physical left edge, including RTL. A 1:5 diagram of the 200 dp Android exclusion.
-        Canvas(Modifier.fillMaxWidth().height(144.dp).clip(RoundedCornerShape(10.dp)).background(ThemeTerminal.bg)
-            .clearAndSetSemantics { contentDescription = description }
-            .pointerInput(zone) {
+    SettingsCardRow {
+        SettingsGroupLabel(L.settings.alpha.preview)
+        // Keep the physical left edge in RTL. Only this local example responds to swipes.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(10.dp)).background(ThemeTerminal.bg)
+            .clearAndSetSemantics {
+                contentDescription = description
+                stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed
+            }
+            .pointerInput(zone, show) {
                 var travel = 0f
                 var inside = false
                 detectHorizontalDragGestures(onDragStart = { point ->
@@ -226,25 +281,32 @@ internal fun GesturePreferences(prefs: AuthPreferences, writes: CoroutineScope, 
                     else if (inside && travel > 24.dp.toPx()) expanded = true
                 }) { _, delta -> travel += delta }
             }) {
-            val (top, bottom) = terminalSwipeBand(zone.first, size.height, 0f, 40.dp.toPx())
-            val middle = (top + bottom) / 2
+            Box(Modifier.fillMaxWidth().heightIn(min = 120.dp)
+                .absolutePadding(left = 52.dp, right = 8.dp, top = 8.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center) {
+                ShellTranscript(font, cursorStyle(stored), L.settings.terminal.sample.lines().takeLast(3))
+            }
             if (expanded) {
-                drawRect(accent, size = Size(size.width * .58f, size.height))
-                repeat(3) { i ->
-                    drawLine(ThemeTerminal.bg, Offset(12.dp.toPx(), (24 + i * 32).dp.toPx()),
-                        Offset(size.width * .45f, (24 + i * 32).dp.toPx()), 3.dp.toPx())
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .5f)),
+                    contentAlignment = AbsoluteAlignment.CenterLeft) {
+                    DrawerSample()
                 }
-            } else {
-                drawRect(accent.copy(.35f), Offset(0f, top), Size(48.dp.toPx(), bottom - top))
-                if (show) drawRect(Color.Gray.copy(.7f), Offset(2.dp.toPx(), middle - 5.dp.toPx()), Size(3.dp.toPx(), 10.dp.toPx()))
+            } else Canvas(Modifier.matchParentSize()) {
+                val (top, bottom) = terminalSwipeBand(zone.first, size.height, 0f, 40.dp.toPx())
+                val middle = (top + bottom) / 2
                 val ink = ThemeTerminal.on(Color.White)
+                drawRect(ink.copy(alpha = .10f), Offset(0f, top), Size(48.dp.toPx(), bottom - top))
+                if (show) drawRoundRect(Color.Gray.copy(alpha = .45f), Offset(1.dp.toPx(), middle - 10.dp.toPx()),
+                    Size(3.dp.toPx(), 20.dp.toPx()), CornerRadius(1.5.dp.toPx()))
                 val tip = Offset(40.dp.toPx(), middle)
                 drawLine(ink, Offset(12.dp.toPx(), middle), tip, 2.dp.toPx())
                 for (sign in listOf(-1, 1)) drawLine(ink, tip, Offset(33.dp.toPx(), middle + (sign * 7).dp.toPx()), 2.dp.toPx())
             }
         }
         SearchableSetting(SettingsSection.TERMINAL_GESTURES, L.settings.terminal.tryDrawer) {
-            TextButton({ expanded = !expanded }) { Text(if (expanded) L.settings.terminal.hideDrawer else L.settings.terminal.tryDrawer) }
+            TextButton({ expanded = !expanded }, Modifier.padding(horizontal = 8.dp)) {
+                Text(if (expanded) L.settings.terminal.hideDrawer else L.settings.terminal.tryDrawer)
+            }
         }
     }
     SettingsCardRow {
@@ -260,4 +322,27 @@ internal fun GesturePreferences(prefs: AuthPreferences, writes: CoroutineScope, 
         Box(Modifier.padding(16.dp)) { Hint(L.settings.dialog.withGestureNavigationASwipeFrom) }
     }
     DirectoryLinks(HOME_TERMINAL to Icons.Outlined.Terminal, open = open)
+}
+
+@Composable
+private fun DrawerSample() {
+    val active = ai.antigem.theme.ClaudeTerracotta
+    Column(Modifier.widthIn(max = 320.dp).fillMaxWidth(.75f).fillMaxHeight().background(AppColors.editorPanel),
+        verticalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().background(active.copy(alpha = .18f)).padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(L.settings.terminal.session, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                color = active, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp), tint = AppColors.editorText.copy(alpha = .75f))
+            Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp), tint = AppColors.danger.copy(alpha = .85f))
+        }
+        Column {
+            HorizontalDivider(thickness = .5.dp, color = AppColors.editorText.copy(alpha = .15f))
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Icon(Icons.Outlined.Keyboard, null, Modifier.size(20.dp), tint = active)
+                Icon(Icons.Outlined.Add, null, Modifier.size(20.dp), tint = active)
+                Icon(Icons.Outlined.StopCircle, null, Modifier.size(20.dp), tint = AppColors.danger)
+            }
+        }
+    }
 }

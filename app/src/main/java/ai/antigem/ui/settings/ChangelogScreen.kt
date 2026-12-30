@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -192,7 +195,7 @@ private fun HeroCard(releases: Int, changes: Int, since: String?, latest: Change
 
 /** Draws the timeline rail in the gutter: from [from] to [to] (the row's top/bottom when null). */
 private fun Modifier.rail(color: Color, from: Dp? = null, to: Dp? = null) = drawBehind {
-    val x = RailX.toPx()
+    val x = if (layoutDirection == LayoutDirection.Rtl) size.width - RailX.toPx() else RailX.toPx()
     val start = from?.toPx() ?: 0f
     val end = to?.toPx() ?: size.height
     if (end > start) drawLine(color, Offset(x, start), Offset(x, end), LineWidth.toPx(), StrokeCap.Round)
@@ -201,7 +204,8 @@ private fun Modifier.rail(color: Color, from: Dp? = null, to: Dp? = null) = draw
 @Composable
 private fun MonthMarker(label: String, isFirst: Boolean, railColor: Color) {
     Row(
-        Modifier.fillMaxWidth().height(40.dp).rail(railColor, from = if (isFirst) 20.dp else null),
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).rail(railColor, from = if (isFirst) 20.dp else null)
+            .semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.width(RailWidth)) {
@@ -266,6 +270,7 @@ private fun TimelineDot(version: ChangelogVersion, modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VersionCard(
     version: ChangelogVersion,
@@ -278,42 +283,45 @@ private fun VersionCard(
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(220), label = "chevron")
 
     Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = cardBg) {
-        Column(Modifier.clickable(onClick = onToggle).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("v${version.versionName}", fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(8.dp))
-                if (version.isLatest) VersionBadge(L.settings.changelog.latest, primary)
-                if (version.isInstalled) {
-                    if (version.isLatest) Spacer(Modifier.width(6.dp))
-                    VersionBadge(L.common.installed, AppColors.success)
+        Column {
+            Column(Modifier.fillMaxWidth().clickable(role = Role.Button,
+                onClickLabel = if (expanded) L.common.collapse else L.common.expand, onClick = onToggle)
+                .semantics { stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed }
+                .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(Modifier.weight(1f).padding(end = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text("v${version.versionName}", fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+                        if (version.isLatest) VersionBadge(L.settings.changelog.latest, primary)
+                        if (version.isInstalled) VersionBadge(L.common.installed, AppColors.success)
+                    }
+                    Icon(
+                        Icons.Outlined.ExpandMore, null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(chevron)
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    Icons.Outlined.ExpandMore, if (expanded) L.common.collapse else L.common.expand,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(chevron)
-                )
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CalendarToday, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        when {
+                            version.dateLabel == null -> L.settings.changelog.notReleasedYet
+                            version.relativeLabel == null -> version.dateLabel
+                            else -> "${version.dateLabel}  ·  ${version.relativeLabel}"
+                        },
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(9.dp))
+                KindSummary(version)
             }
-            Spacer(Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CalendarToday, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    when {
-                        version.dateLabel == null -> L.settings.changelog.notReleasedYet
-                        version.relativeLabel == null -> version.dateLabel
-                        else -> "${version.dateLabel}  ·  ${version.relativeLabel}"
-                    },
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(9.dp))
-            KindSummary(version)
             AnimatedVisibility(
                 visible = expanded,
                 enter = expandVertically(tween(240)) + fadeIn(tween(240)),
                 exit = shrinkVertically(tween(200)) + fadeOut(tween(160))
             ) {
-                Column(Modifier.padding(top = 12.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
                     version.lines.forEach { line -> ChangeRow(line.text, line.kind) }
                 }
@@ -333,7 +341,7 @@ private fun VersionBadge(text: String, color: Color) {
 /** "2 New · 1 Fixed" as small coloured chips. */
 @Composable
 private fun KindSummary(version: ChangelogVersion) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    ai.antigem.ui.settings.components.SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ChangeKind.entries.forEach { kind ->
             val n = version.counts[kind] ?: return@forEach
             Row(
@@ -366,7 +374,7 @@ private fun ChangeRow(text: String, kind: ChangeKind) {
 @Composable
 private fun OriginMarker(firstDate: String?, railColor: Color) {
     Row(
-        Modifier.fillMaxWidth().height(52.dp).rail(railColor, to = 18.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).rail(railColor, to = 18.dp),
         verticalAlignment = Alignment.Top
     ) {
         Box(Modifier.width(RailWidth)) {

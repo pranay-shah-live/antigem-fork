@@ -3,6 +3,15 @@ package ai.antigem.ui.codex
 import ai.antigem.ui.components.RefreshIconButton
 import ai.antigem.ui.settings.McpEnvironmentPicker
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.data.agent.codex.CodexMcpSettings
+import ai.antigem.data.agent.codex.startupSeconds
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import ai.antigem.data.agent.codex.validStartupSeconds
+import kotlinx.serialization.json.JsonObject
+import ai.antigem.data.agent.opencode.a
+import ai.antigem.data.agent.opencode.o
+import ai.antigem.data.agent.opencode.str
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import ai.antigem.ui.settings.components.*
@@ -84,9 +93,20 @@ private data class McpDraft(
     val headers: String = "",
     val command: String = "",
     val env: String = "",
-    val isNew: Boolean = true,
+    val previous: JsonObject? = null,
+    val timeout: String = previous.startupSeconds(),
     val refreshDeviceId: Boolean = false
 )
+
+private fun statusLabel(status: String?, count: Int): String = when (status) {
+    "connected" -> if (count > 0) L.codex.mcp.connectedToolcountTools(count) else L.codex.mcp.connected
+    "failed", "cancelled" -> L.common.failed
+    "disabled" -> L.common.disabled
+    "authenticationRequired" -> L.common.needsSignIn
+    "starting" -> L.common.connecting
+    "notStarted" -> L.codex.mcp.connectsWithTheNextChat
+    else -> L.codex.mcp.statusUnavailable
+}
 
 private class CodexMcpPreset(val tag: Modifier, val name: String, val subtitle: String, val icon: ImageVector, val draft: McpDraft?)
 
@@ -124,8 +144,15 @@ private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): M
  */
 @Composable
 fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenReaGroups: () -> Unit = {}) {
+    androidx.compose.runtime.key(backend) {
+        CodexMcpContent(remember(backend) { backend.mcpSettings() }, onOpenRea, onOpenReaGroups)
+    }
+}
+
+@Composable
+private fun CodexMcpContent(mcp: CodexMcpSettings, onOpenRea: () -> Unit, onOpenReaGroups: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var servers by remember { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
+    var servers by remember { mutableStateOf<List<CodexMcpSettings.Server>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
@@ -134,11 +161,66 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
 
     var pendingRemove by remember { mutableStateOf<String?>(null) }
     var loadedServers by remember { mutableStateOf(false) }
-    suspend fun reload() {
+    var reloadError by remember { mutableStateOf<String?>(null) }
+    var focusServer by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf<String?>(null) }
+    suspend fun reload(only: String? = null, showProgress: Boolean = true) {
         loading = true
-        backend.mcpList().onSuccess { servers = it; error = null }.onFailure { error = it.message ?: L.settings.shell.unavailable }
-        loadedServers = error == null
-        loading = false
+        checking = only.takeIf { showProgress }
+        try {
+            mcp.list(only, servers).onSuccess { inventory ->
+                servers = inventory.servers
+                loadedServers = true
+                error = inventory.statusFailure?.let {
+                    listOfNotNull(L.codex.mcp.statusUnavailable, it.message).distinct().joinToString(" · ")
+                }
+            }.onFailure {
+                loadedServers = false
+                error = it.message ?: L.settings.shell.unavailable
+            }
+        } finally {
+            checking = null
+            loading = false
+        }
+    }
+
+    suspend fun finish(name: String, result: Result<Unit>, message: String,
+                       failed: (String) -> String, checkStatus: Boolean = true, committed: () -> Unit = {}) {
+        val failure = result.exceptionOrNull()
+        if (failure != null && failure !is CodexMcpSettings.ReloadFailed) {
+            AppToastHelper.showToast(failed(failure.message.orEmpty()), ChatToastType.ERROR)
+            return
+        }
+        committed()
+        reloadError = failure?.let { listOfNotNull(L.codex.mcp.reloadFailed, it.message).joinToString(" · ") }
+        if (failure != null) AppToastHelper.showToast(L.codex.mcp.reloadFailed, ChatToastType.ERROR)
+        else if (checkStatus) AppToastHelper.showToast("$message · ${L.common.checking}", ChatToastType.INFO)
+        else AppToastHelper.showToast(message, ChatToastType.SUCCESS)
+        reload(only = name, showProgress = checkStatus)
+        if (checkStatus) {
+            val server = servers.find { it.name == name }
+            focusServer = server?.name
+            if (failure != null) return
+            val state = server?.status.takeIf { loadedServers }
+            val type = when (state) {
+                "connected", "disabled" -> ChatToastType.SUCCESS
+                "starting", "notStarted" -> ChatToastType.INFO
+                else -> ChatToastType.ERROR
+            }
+            AppToastHelper.showToast("$message · ${statusLabel(state, server?.toolCount ?: 0)}", type)
+        }
+    }
+    fun retry(reloadConfig: Boolean, only: String? = null) {
+        if (loading) return
+        scope.launch {
+            loading = true
+            if (reloadConfig) {
+                reloadError = mcp.reload().exceptionOrNull()?.let {
+                    listOfNotNull(L.codex.mcp.reloadFailed, it.message).joinToString(" · ")
+                }
+            }
+            reload(only)
+        }
     }
     if (ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(Unit) { reload() }
 
@@ -174,6 +256,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
             L.common.stitch, L.codex.mcp.googleStitchUiDesignApiKey, Icons.Outlined.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: ")),
         CodexMcpPreset(Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.codex.mcp.customServer, page = "MCP")
+            .searchTarget(SettingsSection.CODEX_PAGE, L.codex.mcp.startupTimeout, page = "MCP")
             .searchTarget(SettingsSection.CODEX_PAGE, L.settings.environment.pick, page = "MCP")
             .searchTarget(SettingsSection.CODEX_PAGE, L.settings.environment.bearer, page = "MCP")
             .searchTarget(SettingsSection.CODEX_PAGE, L.settings.environment.headerName, page = "MCP"),
@@ -199,7 +282,7 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                         fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
-                RefreshIconButton(loading) { scope.launch { reload() } }
+                RefreshIconButton(loading) { retry(reloadConfig = false) }
             }
             Spacer(Modifier.height(10.dp))
             ai.antigem.ui.settings.McpPresets(presets, servers.size, serverList, L.common.quickPresets,
@@ -221,6 +304,15 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
 
         ClaudeCard {
             Text(L.codex.mcp.serversCount(servers.size), Modifier.bringIntoViewRequester(serverList), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            checking?.takeIf { name -> servers.none { it.name == name } }?.let { name ->
+                Text("$name · ${L.common.checking}", style = MaterialTheme.typography.bodySmall)
+            }
+            reloadError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { retry(reloadConfig = true) }, enabled = !loading,
+                    modifier = Modifier.searchableSetting(SettingsSection.CODEX_PAGE, L.codex.mcp.retryReload, page = "MCP")
+                ) { Text(L.codex.mcp.retryReload) }
+            }
             error?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
             if (loadedServers && !loading && servers.isEmpty() && error == null) {
                 Text(L.codex.mcp.noneYetAddOneFromThe, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.padding(top = 4.dp))
@@ -233,46 +325,64 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 val deviceIdOutdated = c.o("env_http_headers").orEmpty().keys.none(McpDeviceId::isHeader) &&
                     McpDeviceId.needsUpdate(url, headers, deviceId)
                 val status = if (deviceIdOutdated && srv.status != "disabled") "failed" else srv.status
-                val (label, color) = when (status) {
-                    "connected" -> (if (srv.toolCount > 0) L.codex.mcp.connectedToolcountTools(srv.toolCount) else L.codex.mcp.connected) to MaterialTheme.colorScheme.primary
-                    "failed" -> L.common.failed to MaterialTheme.colorScheme.error
-                    "disabled" -> L.common.disabled to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    "authenticationRequired" -> L.common.needsSignIn to MaterialTheme.colorScheme.tertiary
-                    "starting", "notStarted" -> L.common.connecting to MaterialTheme.colorScheme.tertiary
-                    null -> L.codex.mcp.connectsWithTheNextChat to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    else -> status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                val label = when {
+                    checking == srv.name -> L.common.checking
+                    !loadedServers -> L.codex.mcp.statusUnavailable
+                    else -> statusLabel(status, srv.toolCount)
+                }
+                val color = when (status) {
+                    "connected" -> MaterialTheme.colorScheme.primary
+                    "failed", "cancelled" -> MaterialTheme.colorScheme.error
+                    "authenticationRequired", "starting" -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val row = remember(srv.name) { BringIntoViewRequester() }
+                LaunchedEffect(focusServer, srv.name) {
+                    if (focusServer == srv.name) {
+                        row.bringIntoView()
+                        focusServer = null
+                    }
                 }
                 val where = url ?: listOfNotNull(c.str("command"))
                     .plus(c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() }).joinToString(" ").ifBlank { null }
-                ai.antigem.ui.settings.ConfiguredServer(
-                    srv.name, url == null, srv.status != "disabled", label, color,
-                    where, srv.error, toggling == srv.name, toggling == null && !loading, { on ->
-                        toggling = srv.name
-                        scope.launch {
-                            backend.setMcpEnabled(srv.name, on)
-                                .onSuccess { AppToastHelper.showToast(if (on) L.codex.mcp.nameTurnedOnNewChatsStart(srv.name) else L.codex.mcp.nameTurnedOffNewChatsWont(srv.name), ChatToastType.SUCCESS) }
-                                .onFailure { AppToastHelper.showToast(L.codex.mcp.couldNotChangeNameError(srv.name, it.message.orEmpty()), ChatToastType.ERROR) }
-                            reload()
-                            toggling = null
+                Column(Modifier.bringIntoViewRequester(row)) {
+                    ai.antigem.ui.settings.ConfiguredServer(
+                        srv.name, url == null, srv.status != "disabled", label, color,
+                        where, srv.error.takeUnless { checking == srv.name },
+                        toggling == srv.name || checking == srv.name, loadedServers && toggling == null && !loading, { on ->
+                            toggling = srv.name
+                            scope.launch {
+                                loading = true
+                                finish(srv.name, mcp.setEnabled(srv.name, on),
+                                    if (on) L.codex.mcp.nameTurnedOnNewChatsStart(srv.name) else L.codex.mcp.nameTurnedOffNewChatsWont(srv.name),
+                                    { L.codex.mcp.couldNotChangeNameError(srv.name, it) }, checkStatus = on)
+                                loading = false
+                                toggling = null
+                            }
                         }
+                    ) {
+                        if (status != "connected" && status != "disabled" && !deviceIdOutdated) {
+                            TextButton(onClick = { retry(reloadConfig = reloadError != null, only = srv.name) }, enabled = !loading) {
+                                Text(L.common.retry)
+                            }
+                        }
+                        TextButton(enabled = loadedServers && !loading, onClick = {
+                            draft = if (url == null) McpDraft(
+                                name = srv.name, remote = false,
+                                command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
+                                    .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
+                                env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
+                                previous = c
+                            ) else McpDraft(
+                                name = srv.name, url = url,
+                                headers = lines(if (deviceIdOutdated) McpDeviceId.withCurrentHeader(headers, deviceId) else headers),
+                                previous = c, refreshDeviceId = deviceIdOutdated
+                            )
+                        }) { Text(L.common.edit) }
+                        IconButton(enabled = loadedServers && !loading, onClick = { pendingRemove = srv.name }) { Icon(Icons.Outlined.Delete, L.common.remove, tint = MaterialTheme.colorScheme.error) }
                     }
-                ) {
-                    TextButton(onClick = {
-                        draft = if (url == null) McpDraft(
-                            name = srv.name, remote = false,
-                            command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
-                                .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
-                            env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
-                            isNew = false
-                        ) else McpDraft(
-                            name = srv.name, url = url,
-                            headers = lines(if (deviceIdOutdated) McpDeviceId.withCurrentHeader(headers, deviceId) else headers),
-                            isNew = false, refreshDeviceId = deviceIdOutdated
-                        )
-                    }) { Text(L.common.edit) }
-                    IconButton(onClick = { pendingRemove = srv.name }) { Icon(Icons.Outlined.Delete, L.common.remove, tint = MaterialTheme.colorScheme.error) }
+                    if (deviceIdOutdated) McpDeviceIdWarning(Modifier.padding(top = 4.dp))
                 }
-                if (deviceIdOutdated) McpDeviceIdWarning(Modifier.padding(top = 4.dp))
             }
         }
         ai.antigem.ui.settings.McpSetupLinks()
@@ -282,10 +392,10 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
         ai.antigem.ui.settings.ConfirmToolRemoval(name, L.settings.extensions.disconnect(name), { pendingRemove = null }) {
             pendingRemove = null
             scope.launch {
-                backend.removeMcp(name)
-                    .onSuccess { AppToastHelper.showToast(L.settings.extensions.removed(name), ChatToastType.SUCCESS) }
-                    .onFailure { AppToastHelper.showToast(L.codex.mcp.couldNotRemoveMessage(it.message), ChatToastType.ERROR) }
-                reload()
+                loading = true
+                finish(name, mcp.remove(name), L.settings.extensions.removed(name),
+                    { L.codex.mcp.couldNotRemoveMessage(it) }, checkStatus = false)
+                loading = false
             }
         }
     }
@@ -296,16 +406,28 @@ fun CodexMcpPage(backend: CodexChatBackend, onOpenRea: () -> Unit = {}, onOpenRe
                 val name = saved.name.trim()
                 val r = if (saved.remote) {
                     val url = saved.url.trim()
-                    val entered = parsePairs(saved.headers, ':')
-                    val headers = if (d.refreshDeviceId) McpDeviceId.editedHeaders(url, entered, deviceId) else entered
-                    if (d.refreshDeviceId && url == d.url.trim()) backend.updateMcpHeaders(name, d.url, headers)
-                    else backend.addRemoteMcp(name, url, headers)
-                } else backend.addLocalMcp(name, splitCommand(saved.command), parsePairs(saved.env, '='))
-                r.onSuccess {
-                    AppToastHelper.showToast(L.settings.agents.saved(saved.name.trim()), ChatToastType.SUCCESS)
+                    val entered = if (d.remote && !d.refreshDeviceId && d.previous != null && saved.headers == d.headers)
+                        stringsOf(d.previous, "http_headers") else parsePairs(saved.headers, ':')
+                    val headers = when {
+                        d.refreshDeviceId -> McpDeviceId.editedHeaders(url, entered, deviceId)
+                        McpDeviceId.isAppEndpoint(d.url) && !McpDeviceId.isAppEndpoint(url) ->
+                            entered.filterKeys { !McpDeviceId.isHeader(it) }
+                        else -> entered
+                    }
+                    mcp.remote(name, url, headers, d.previous, saved.timeout, d.refreshDeviceId && url == d.url.trim())
+                } else {
+                    // Editing just the timeout must not reparse quoted or empty arguments.
+                    val previous = d.previous
+                    val command = if (!d.remote && previous != null && d.command == saved.command) {
+                        listOfNotNull(previous.str("command")) + previous.a("args").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+                    } else splitCommand(saved.command)
+                    val env = if (!d.remote && previous != null && d.env == saved.env) stringsOf(previous, "env")
+                        else parsePairs(saved.env, '=')
+                    mcp.local(name, command, env, previous, saved.timeout)
+                }
+                finish(name, r, L.settings.agents.saved(name), { L.codex.mcp.couldNotSaveMessage(it) }) {
                     draft = null
-                    reload()
-                }.onFailure { AppToastHelper.showToast(L.codex.mcp.couldNotSaveMessage(it.message), ChatToastType.ERROR) }
+                }
                 done()
             }
         }
@@ -317,18 +439,19 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
     var d by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     val nameOk = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$").matches(d.name.trim())
-    val ok = nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
+    val timeoutOk = d.timeout == initial.timeout || validStartupSeconds(d.timeout)
+    val ok = timeoutOk && nameOk && if (d.remote) d.url.trim().let { it.startsWith("http://") || it.startsWith("https://") } else splitCommand(d.command).isNotEmpty()
     val dismiss = ai.antigem.ui.settings.toolDismiss(d != initial, saving, onDismiss)
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(if (initial.isNew) L.codex.mcp.addAnMcpServer else L.codex.mcp.editName(initial.name), fontWeight = FontWeight.Bold) },
+        title = { Text(if (initial.previous == null) L.codex.mcp.addAnMcpServer else L.codex.mcp.editName(initial.name), fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (initial.refreshDeviceId && d.remote && McpDeviceId.isAppEndpoint(d.url)) {
                     Text(L.settings.mcpDeviceId.saveHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp))
                 }
                 OutlinedTextField(
-                    d.name, { d = d.copy(name = it) }, label = { Text(L.common.name) }, singleLine = true, enabled = initial.isNew,
+                    d.name, { d = d.copy(name = it) }, label = { Text(L.common.name) }, singleLine = true, enabled = initial.previous == null,
                     isError = d.name.isNotBlank() && !nameOk, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
@@ -357,6 +480,17 @@ private fun McpServerDialog(initial: McpDraft, onDismiss: () -> Unit, onSave: (M
                             hint = L.settings.environment.pickHint, page = "MCP")) { d = d.copy(env = it) }
                     Text(L.codex.mcp.itRunsOnTheServerIn, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = d.timeout, onValueChange = { d = d.copy(timeout = it.trim()) },
+                    label = { Text(L.codex.mcp.startupTimeout) },
+                    supportingText = { Text(if (timeoutOk) L.codex.mcp.startupHint else L.codex.mcp.invalidTimeout) },
+                    isError = !timeoutOk, singleLine = true, enabled = !saving,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().searchableSetting(SettingsSection.CODEX_PAGE,
+                        L.codex.mcp.startupTimeout, hint = L.codex.mcp.startupHint,
+                        keywords = "startup_timeout_sec connection slow", page = "MCP")
+                )
             }
         },
         confirmButton = {

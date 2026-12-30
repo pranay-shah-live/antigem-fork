@@ -39,6 +39,7 @@ var upgrader = websocket.Upgrader{
 //	                                            ?live_turn=1: saved page plus a turn at state.next_seq;
 //	                                            ?media=refs: pictures as files, not base64, see history_media.go)
 //	POST   /api/claude/sessions/{id}/title      {"title": "..."}
+//	POST   /api/claude/sessions/{id}/side-question   private control request on the live process
 //	POST   /api/claude/sessions/{id}/archive    {"archived": true|false} (kept by the bridge, see archive.go)
 //	POST   /api/claude/sessions/{id}/kill       stop the process
 //	POST   /api/claude/sessions/{id}/rewind     {"before": "<prompt uuid>"} edit an earlier prompt in place
@@ -138,6 +139,8 @@ func (m *Manager) handleSessionREST(w http.ResponseWriter, r *http.Request, rest
 		return
 	}
 	switch {
+	case action == "side-question" && len(parts) == 2 && r.Method == http.MethodPost:
+		m.sideQuestion(w, r, id)
 	case action == "restart" && r.Method == http.MethodPost:
 		// stops the chat's process; the next message starts a new one with the current settings (history is kept)
 		s := m.Existing(id)

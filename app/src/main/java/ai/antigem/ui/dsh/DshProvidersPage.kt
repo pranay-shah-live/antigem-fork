@@ -45,8 +45,6 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,8 +56,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -78,10 +74,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -112,16 +104,17 @@ import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.DshAccent
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.agents.ProviderModelChoices
+import ai.antigem.ui.agents.ProviderModelEditorRow
+import ai.antigem.ui.settings.components.SettingsSwitch
+import ai.antigem.ui.settings.components.settingsFocusRing
+import androidx.compose.foundation.selection.selectable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import ai.antigem.ui.components.LocalTalkBackOn
-import ai.antigem.ui.components.a11yMinTouchTarget
 
 private fun providersToast(msg: String, ok: Boolean = true) =
     AppToastHelper.showToast(msg, if (ok) ChatToastType.SUCCESS else ChatToastType.ERROR)
@@ -551,22 +544,12 @@ private fun ProvDefaultModelCard(cfg: DshConfig, models: List<DshModel>, setting
             }
         }
 
-        Row(
-            Modifier.searchableSetting(
+        SettingsSwitch(L.dsh.providers.chatTitlesByTheModel, titles, ::setTitles,
+            hint = L.dsh.providers.oneSmallExtraRequestPerChat, compact = true, horizontalPadding = 0.dp,
+            modifier = Modifier.searchableSetting(
                 SettingsSection.DSH_PAGE, L.dsh.providers.chatTitlesByTheModel, hint = L.dsh.providers.oneSmallExtraRequestPerChat,
                 keywords = "name rename automatic", page = "PROVIDERS"
-            ).fillMaxWidth().padding(top = 4.dp).toggleRowSemantics(titles, { setTitles(it) }),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(L.dsh.providers.chatTitlesByTheModel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text(L.dsh.providers.oneSmallExtraRequestPerChat, fontSize = 11.sp, color = muted)
-            }
-            Switch(
-                checked = titles, onCheckedChange = { setTitles(it) },
-                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow()
-            )
-        }
+            ))
     }
 }
 
@@ -593,7 +576,9 @@ private fun ProvDefaultModelSheet(
     var query by remember { mutableStateOf("") }
     var typed by remember { mutableStateOf("") }
     val all = listed[provider].orEmpty()
-    val shown = all.filter { query.isBlank() || it.id.contains(query, true) || it.name.contains(query, true) }.distinctBy { it.id }
+    val shown = remember(all, query) {
+        all.filter { query.isBlank() || it.id.contains(query, true) || it.name.contains(query, true) }.distinctBy { it.id }
+    }
 
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -601,77 +586,85 @@ private fun ProvDefaultModelSheet(
         containerColor = MaterialTheme.colorScheme.background,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp).navigationBarsPadding().imePadding(),
+        // A fixed-height list used to push manual entry under the keyboard. Keep the
+        // fields in the same viewport, ahead of potentially hundreds of model rows.
+        LazyColumn(
+            Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(L.dsh.providers.defaultModel, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                RefreshIconButton(refreshing, onClick = onRefresh)
-            }
-            if (ids.isEmpty()) Text(L.dsh.providers.addAKeyToAProvider, fontSize = 12.5.sp, color = muted)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ids.forEach { id ->
-                    FilterChip(
-                        selected = provider == id, onClick = { provider = id; query = "" }, colors = chipColors,
-                        label = { Text(providerDisplayName(cfg, id, models)) }
-                    )
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(L.dsh.providers.defaultModel, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    RefreshIconButton(refreshing, onClick = onRefresh)
                 }
             }
-            if (all.size > 8) {
-                OutlinedTextField(
-                    query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                    placeholder = { Text(L.common.search) }
-                )
+            item {
+                if (ids.isEmpty()) Text(L.dsh.providers.addAKeyToAProvider, fontSize = 12.5.sp, color = muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ids.forEach { id ->
+                        FilterChip(
+                            selected = provider == id, onClick = { provider = id; query = "" }, colors = chipColors,
+                            label = { Text(providerDisplayName(cfg, id, models)) }
+                        )
+                    }
+                }
             }
-            errors[provider]?.let { e -> Text(L.dsh.providers.itsModelsCouldNotBeListed(e), fontSize = 11.5.sp, color = QuotaAmber) }
-            if (all.isEmpty() && provider.isNotBlank()) {
+            errors[provider]?.let { e ->
+                item { Text(L.dsh.providers.itsModelsCouldNotBeListed(e), fontSize = 11.5.sp, color = QuotaAmber) }
+            }
+            if (all.isEmpty() && provider.isNotBlank()) item {
                 Text(
                     if (models.isEmpty()) L.dsh.providers.theModelListIsKnownWhile
                     else L.dsh.providers.noModelsListedForThisProvider,
                     fontSize = 12.sp, color = muted
                 )
             }
-            if (shown.isNotEmpty()) {
-                // a lazy list of its own height: a provider can have hundreds of models (OpenRouter has over 400)
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
-                    items(shown, key = { it.id }) { m ->
-                        val selected = m.provider == cfg.provider && m.id == cfg.model
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                .clickable { onPick(m.provider.ifBlank { provider }, m.id, m.efforts) }
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    m.name.ifBlank { m.id }, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                                Text(liveModelDetails(m), fontSize = 10.5.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (selected) Icon(Icons.Outlined.CheckCircle, null, tint = DshAccent, modifier = Modifier.size(18.dp))
-                        }
+            if (provider.isNotBlank()) item {
+                val providerName = providerDisplayName(cfg, provider, models)
+                val example = cfg.providers.firstOrNull { it.id == provider }?.default_model.orEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    Text(L.dsh.providers.orTypeAModelIdOf(providerName), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            typed, { typed = it.trim() }, singleLine = true, modifier = Modifier.weight(1f),
+                            label = { Text(L.dsh.providers.modelId) },
+                            placeholder = { Text(example.ifBlank { L.dsh.providers.modelId }) },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                        )
+                        TextButton(enabled = typed.isNotBlank(), onClick = {
+                            val known = cfg.custom_providers.firstOrNull { it.id == provider }?.models?.firstOrNull { it.id == typed }?.efforts
+                                ?: listed[provider]?.firstOrNull { it.id == typed }?.efforts
+                            onPick(provider, typed, known.orEmpty())
+                        }) { Text(L.dsh.providers.use) }
                     }
                 }
             }
-            if (provider.isNotBlank()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                val providerName = providerDisplayName(cfg, provider, models)
-                Text(L.dsh.providers.orTypeAModelIdOf(providerName), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                val example = cfg.providers.firstOrNull { it.id == provider }?.default_model.orEmpty()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        typed, { typed = it.trim() }, singleLine = true, modifier = Modifier.weight(1f),
-                        placeholder = { Text(example.ifBlank { L.dsh.providers.modelId }) },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                    TextButton(enabled = typed.isNotBlank(), onClick = {
-                        val known = cfg.custom_providers.firstOrNull { it.id == provider }?.models?.firstOrNull { it.id == typed }?.efforts
-                            ?: listed[provider]?.firstOrNull { it.id == typed }?.efforts
-                        onPick(provider, typed, known.orEmpty())
-                    }) { Text(L.dsh.providers.use, color = DshAccent) }
+            if (all.size > 8) item {
+                OutlinedTextField(
+                    query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
+                    label = { Text(L.common.search) }
+                )
+            }
+            if (all.isNotEmpty() && shown.isEmpty()) item {
+                Text(L.models.modelSelectorBottom.noMatches, style = MaterialTheme.typography.bodySmall)
+            }
+            items(shown, key = { it.id }) { m ->
+                val selected = m.provider == cfg.provider && m.id == cfg.model
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).settingsFocusRing()
+                        .selectable(selected, role = Role.RadioButton) { onPick(m.provider.ifBlank { provider }, m.id, m.efforts) }
+                        .heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(m.name.ifBlank { m.id }, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(liveModelDetails(m), fontSize = 10.5.sp, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (selected) Icon(Icons.Outlined.CheckCircle, null, tint = DshAccent, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -950,7 +943,6 @@ private fun ProvEditor(
     val isNew = initial.id.isBlank()
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     val chipColors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-    val switchColors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary)
 
     var name by remember { mutableStateOf(initial.name) }
     var api by remember { mutableStateOf(initial.apiType) }
@@ -1139,23 +1131,9 @@ private fun ProvEditor(
                                 shape = RoundedCornerShape(12.dp), color = DshAccent.copy(alpha = 0.08f),
                                 border = BorderStroke(1.dp, DshAccent.copy(alpha = 0.35f)), modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    Modifier.padding(12.dp).toggleRowSemantics(adaptive, { setCompat(DshCustomProvider.COMPAT_ADAPTIVE_THINKING, if (it) true else null) }),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(L.dsh.providers.adaptiveThinking, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                        Text(
-                                            L.dsh.providers.newerClaudeModelsNeedItWithout,
-                                            fontSize = 11.5.sp, lineHeight = 15.sp, color = muted
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                    Switch(
-                                        checked = adaptive, onCheckedChange = { setCompat(DshCustomProvider.COMPAT_ADAPTIVE_THINKING, if (it) true else null) },
-                                        colors = switchColors, modifier = Modifier.mergedIntoRow()
-                                    )
-                                }
+                                SettingsSwitch(L.dsh.providers.adaptiveThinking, adaptive, {
+                                    setCompat(DshCustomProvider.COMPAT_ADAPTIVE_THINKING, if (it) true else null)
+                                }, hint = L.dsh.providers.newerClaudeModelsNeedItWithout, compact = true, horizontalPadding = 12.dp)
                             }
                             Text(
                                 L.dsh.providers.forAnthropicsOwnApiUseThe,
@@ -1202,13 +1180,12 @@ private fun ProvEditor(
                             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), modifier = Modifier.fillMaxWidth()
                         )
                         val testTarget = models.firstOrNull()?.id ?: newModel.trim()
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsActions {
                             OutlinedButton(enabled = !testing && baseUrl.isNotBlank() && testTarget.isNotBlank(), onClick = { runTest(testTarget) }) {
                                 Icon(Icons.Outlined.NetworkCheck, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(L.dsh.providers.test)
                             }
-                            Spacer(Modifier.width(10.dp))
                             if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = DshAccent)
                         }
                         Text(
@@ -1223,13 +1200,12 @@ private fun ProvEditor(
                         L.settings.agents.modelsFound(modelCount),
                         L.dsh.providers.theChatsModelPickerShowsThese
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsActions {
                             OutlinedButton(enabled = !fetching && baseUrl.isNotBlank(), onClick = { runFetch() }) {
                                 Icon(Icons.Outlined.CloudDownload, null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(L.dsh.providers.fetchModels)
                             }
-                            Spacer(Modifier.width(10.dp))
                             if (fetching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = DshAccent)
                         }
                         fetchError?.let { msg ->
@@ -1244,25 +1220,12 @@ private fun ProvEditor(
                             }
                         }
                         models.forEach { m ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { editingModel = m }.padding(vertical = 4.dp)) {
-                                    Text(m.name.ifBlank { m.id }, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        customModelDetails(m), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                TextButton(
-                                    enabled = !testing && baseUrl.isNotBlank(), onClick = { runTest(m.id) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp)
-                                ) { Text(L.dsh.providers.test, color = DshAccent, fontSize = 12.sp) }
-                                IconButton(onClick = { editingModel = m }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) {
-                                    Icon(Icons.Outlined.Edit, L.common.edit, Modifier.size(16.dp))
-                                }
-                                IconButton(onClick = { models = models.filter { it.id != m.id } }, modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(32.dp)) {
-                                    Icon(Icons.Outlined.Close, L.common.remove, Modifier.size(16.dp))
-                                }
-                            }
+                            ProviderModelEditorRow(
+                                m.name.ifBlank { m.id }, customModelDetails(m), muted,
+                                L.common.edit, L.dsh.providers.test, L.common.remove,
+                                canTest = !testing && baseUrl.isNotBlank(), onEdit = { editingModel = m },
+                                onTest = { runTest(m.id) }, onRemove = { models = models.filter { it.id != m.id } }
+                            )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
@@ -1289,10 +1252,8 @@ private fun ProvEditor(
                             defMax, { defMax = it }, label = { Text(L.dsh.providers.maxOutputTokens) }, singleLine = true,
                             isError = parseTokenCount(defMax) == null, placeholder = { Text("32k") }, modifier = Modifier.fillMaxWidth()
                         )
-                        Row(Modifier.fillMaxWidth().toggleRowSemantics(defImages, { defImages = it }), verticalAlignment = Alignment.CenterVertically) {
-                            Text(L.dsh.providers.readsImages, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            Switch(checked = defImages, onCheckedChange = { defImages = it }, colors = switchColors, modifier = Modifier.mergedIntoRow())
-                        }
+                        SettingsSwitch(L.dsh.providers.readsImages, defImages, { defImages = it },
+                            compact = true, horizontalPadding = 0.dp)
                     }
 
                     // ---- requests
@@ -1390,7 +1351,8 @@ private fun ProvModelDialog(model: DshCustomModel, onDismiss: () -> Unit, onSave
     val ordered = DshSettings.THINKING_LEVELS.filter { it in efforts }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace) },
+        title = { Text(model.id, fontWeight = FontWeight.Bold, fontSize = 15.sp, fontFamily = FontFamily.Monospace,
+            maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(L.dsh.providers.displayNameOptional) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1403,13 +1365,7 @@ private fun ProvModelDialog(model: DshCustomModel, onDismiss: () -> Unit, onSave
                     out, { out = it }, label = { Text(L.dsh.providers.maxOutputTokens) }, singleLine = true, isError = outValue == null,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(Modifier.fillMaxWidth().toggleRowSemantics(images, { images = it }), verticalAlignment = Alignment.CenterVertically) {
-                    Text(L.dsh.providers.readsImages, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = images, onCheckedChange = { images = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary), modifier = Modifier.mergedIntoRow()
-                    )
-                }
+                SettingsSwitch(L.dsh.providers.readsImages, images, { images = it }, compact = true, horizontalPadding = 0.dp)
                 Text(L.dsh.providers.reasoningEfforts, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(L.dsh.providers.theLevelsThisModelTakesNone, fontSize = 11.sp, color = muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1462,49 +1418,16 @@ private fun ProvFetchedDialog(
 ) {
     val existing = remember(current) { current.map { it.id }.toSet() }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    var query by remember { mutableStateOf("") }
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-    val shown = models.filter { query.isBlank() || it.id.contains(query, true) || it.name.contains(query, true) }.distinctBy { it.id }
-    val count = models.size
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L.settings.agents.foundModels(providerName, count), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(L.settings.agents.foundModels(providerName, models.size), fontWeight = FontWeight.Bold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (models.size > 8) {
-                    OutlinedTextField(query, { query = it }, placeholder = { Text(L.common.search) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                }
-                SettingsActions {
-                    TextButton(onClick = { picked = picked + shown.map { it.id }.filter { it !in existing } }) { Text(L.common.selectAll) }
-                    TextButton(onClick = { picked = picked - shown.map { it.id }.toSet() }) { Text(L.common.clear) }
-                }
-                LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                    items(shown, key = { it.id }) { m ->
-                        val added = m.id in existing
-                        val checked = added || m.id in picked
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id }
-                                .semantics { role = Role.Checkbox; toggleableState = ToggleableState(checked) },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked, onCheckedChange = null, enabled = !added,
-                                colors = CheckboxDefaults.colors(checkedColor = DshAccent), modifier = Modifier.mergedIntoRow()
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                Text(m.name.ifBlank { m.id }, fontSize = 13.sp)
-                                Text(fetchedDetails(m, added), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted)
-                                if (m.no_tools) Text(L.dsh.providers.cannotCallToolsWhichDeepseekHarness, fontSize = 10.5.sp, color = QuotaAmber)
-                                if (m.detected.isNotBlank()) {
-                                    val from = m.detected
-                                    Text(L.dsh.providers.knownFromFrom(from), fontSize = 10.sp, color = muted)
-                                }
-                            }
-                        }
-                    }
-                }
+            ProviderModelChoices(models, { it.id }, { it.name }, existing, picked, { picked = it }, L.common.clear) { m, added ->
+                Text(fetchedDetails(m, added), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = muted)
+                if (m.no_tools) Text(L.dsh.providers.cannotCallToolsWhichDeepseekHarness, fontSize = 10.5.sp, color = QuotaAmber)
+                if (m.detected.isNotBlank()) Text(L.dsh.providers.knownFromFrom(m.detected), fontSize = 10.sp, color = muted)
             }
         },
         confirmButton = {

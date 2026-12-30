@@ -1,338 +1,115 @@
 package ai.antigem.ui.components
 
-import android.media.MediaPlayer
-import android.net.Uri
-import android.util.Base64
-import android.util.Log
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import ai.antigem.i18n.L
+import ai.antigem.data.audio.AudioPlayback
+import ai.antigem.data.files.FileOpener
+import ai.antigem.data.files.IncomingShare
+import ai.antigem.domain.model.ChatAttachment
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.domain.model.ChatAttachment
-import ai.antigem.theme.ClaudeTerracotta
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import android.os.Build
-import androidx.annotation.RequiresApi
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import ai.antigem.i18n.L
 
-@RequiresApi(Build.VERSION_CODES.M)
-private class InMemoryMediaDataSource(private val data: ByteArray) : android.media.MediaDataSource() {
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position >= data.size) return -1
-        val remaining = data.size - position
-        val bytesToRead = minOf(size.toLong(), remaining).toInt()
-        System.arraycopy(data, position.toInt(), buffer, offset, bytesToRead)
-        return bytesToRead
+fun formatAudioDuration(seconds: Int) = String.format("%d:%02d", seconds / 60, seconds % 60)
+fun formatAudioMs(ms: Int) = formatAudioDuration(ms.coerceAtLeast(0) / 1000)
+
+@Composable
+fun ChatAudioPlayer(attachment: ChatAttachment, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val active by remember(attachment.id) {
+        AudioPlayback.state.map { it?.takeIf { row -> row.id == attachment.id }?.playing }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+    Surface(onClick = {
+        if (active == null) AudioPlayback.play(context, attachment) else AudioPlayback.command("toggle")
+    }, modifier = modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(if (active == true) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (active == true) L.common.pause else L.common.play)
+            Text(attachment.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (attachment.durationSeconds > 0) Text(formatAudioDuration(attachment.durationSeconds))
+        }
     }
-
-    override fun getSize(): Long = data.size.toLong()
-
-    override fun close() {}
-}
-
-fun formatAudioDuration(seconds: Int): String {
-    val mins = seconds / 60
-    val secs = seconds % 60
-    return String.format("%d:%02d", mins, secs)
-}
-
-fun formatAudioMs(ms: Int): String {
-    return formatAudioDuration((ms / 1000).coerceAtLeast(0))
 }
 
 @Composable
-fun ChatAudioPlayer(
-    attachment: ChatAttachment,
-    modifier: Modifier = Modifier
-) {
+fun AudioOverlay() {
+    val s by AudioPlayback.state.collectAsState()
+    val audio = s ?: return
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    // keyed on the attachment: the DisposableEffect below releases the player when the id changes, so a new
-    // attachment in this slot gets a new player and fresh state
-    var isPlaying by remember(attachment.id) { mutableStateOf(false) }
-    var isBuffering by remember(attachment.id) { mutableStateOf(false) }
-    var currentPositionMs by remember(attachment.id) { mutableStateOf(0) }
-    var durationMs by remember(attachment.id) { mutableStateOf((attachment.durationSeconds * 1000).coerceAtLeast(1000)) }
-    var isPrepared by remember(attachment.id) { mutableStateOf(false) }
-    var hasError by remember(attachment.id) { mutableStateOf(false) }
-
-    val mediaPlayer = remember(attachment.id) {
-        MediaPlayer().apply {
-            setOnCompletionListener {
-                isPlaying = false
-                currentPositionMs = 0
-            }
-            setOnErrorListener { _, what, extra ->
-                Log.e("ChatAudioPlayer", "MediaPlayer error: what=$what, extra=$extra")
-                hasError = true
-                isPlaying = false
-                isBuffering = false
-                true
-            }
-        }
-    }
-
-    DisposableEffect(attachment.id) {
-        onDispose {
-            try {
-                if (mediaPlayer.isPlaying) {
-                    mediaPlayer.stop()
-                }
-                mediaPlayer.release()
-            } catch (e: Exception) {
-                Log.w("ChatAudioPlayer", "Error releasing MediaPlayer: ${e.message}")
-            }
-        }
-    }
-
-    fun playOrPauseAudio() {
-        if (hasError) return
-        if (isPlaying) {
-            try {
-                mediaPlayer.pause()
-                isPlaying = false
-            } catch (e: Exception) {
-                Log.w("ChatAudioPlayer", "Pause failed: ${e.message}")
-            }
-            return
-        }
-
-        if (isPrepared) {
-            try {
-                mediaPlayer.start()
-                isPlaying = true
-            } catch (e: Exception) {
-                Log.w("ChatAudioPlayer", "Start failed: ${e.message}")
-            }
-            return
-        }
-
-        coroutineScope.launch {
-            isBuffering = true
-            hasError = false
-            try {
-                withContext(Dispatchers.IO) {
-                    mediaPlayer.reset()
-
-                    val localUri = attachment.localUri
-                    val audioData = attachment.base64
-                    val attachmentUrl = attachment.url
-                    // 1. Direct local file if already available (e.g. freshly recorded)
-                    val directLocalFile = when {
-                        attachment.path.isNotBlank() && File(attachment.path).exists() -> File(attachment.path)
-                        !localUri.isNullOrBlank() && File(Uri.parse(localUri).path ?: "").exists() -> {
-                            File(Uri.parse(localUri).path ?: "")
-                        }
-                        else -> null
+    val scope = rememberCoroutineScope()
+    var expanded by remember(audio.id) { mutableStateOf(false) }
+    var y by remember { mutableFloatStateOf(0f) }
+    var seeking by remember(audio.id) { mutableStateOf<Float?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize().zIndex(119f).safeDrawingPadding().padding(12.dp)) {
+        val limit = constraints.maxHeight
+        Surface(onClick = { expanded = !expanded },
+            modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, y.toInt().coerceIn(0, (limit - (if (expanded) 168.dp else 52.dp).roundToPx()).coerceAtLeast(0))) }
+                .widthIn(max = if (expanded) 390.dp else 196.dp)
+                .pointerInput(limit) { detectDragGestures { change, delta ->
+                    change.consume()
+                    y = (y + delta.y).coerceIn(0f, (limit - 56.dp.toPx()).coerceAtLeast(0f))
+                } },
+            color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge, shadowElevation = 6.dp) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (audio.loading) CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp))
+                    else IconButton({ AudioPlayback.command("toggle") }) {
+                        Icon(if (audio.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (audio.playing) L.common.pause else L.common.play)
                     }
-
-                    if (directLocalFile != null && directLocalFile.exists()) {
-                        mediaPlayer.setDataSource(directLocalFile.absolutePath)
-                        mediaPlayer.prepare()
-                    } else if (!audioData.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        // 2. In-memory playback for base64 without writing files to disk
-                        val bytes = Base64.decode(audioData, Base64.DEFAULT)
-                        if (bytes.isNotEmpty()) {
-                            mediaPlayer.setDataSource(InMemoryMediaDataSource(bytes))
-                            mediaPlayer.prepare()
-                        } else {
-                            throw IllegalStateException("Empty base64 audio data")
-                        }
-                    } else {
-                        // 3. Direct HTTP streaming from host without caching to local disk
-                        val streamUrl = when {
-                            !attachmentUrl.isNullOrBlank() && (attachmentUrl.startsWith("http://") || attachmentUrl.startsWith("https://")) -> {
-                                AuthPreferences.rebaseBridgeUrl(attachmentUrl)
-                            }
-                            attachment.path.isNotBlank() && (attachment.path.startsWith("http://") || attachment.path.startsWith("https://")) -> {
-                                attachment.path
-                            }
-                            attachment.path.isNotBlank() -> {
-                                val bridgeBase = AuthPreferences.currentBridgeHttpUrl.removeSuffix("/")
-                                "$bridgeBase/api/file/read?path=" + java.net.URLEncoder.encode(attachment.path, "UTF-8")
-                            }
-                            else -> null
-                        }
-
-                        if (!streamUrl.isNullOrBlank()) {
-                            // files on the bridge need the security header; MediaPlayer cannot set it by itself
-                            val onBridge = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').let { streamUrl.startsWith(it) }
-                            if (onBridge) {
-                                mediaPlayer.setDataSource(
-                                    context, android.net.Uri.parse(streamUrl),
-                                    buildMap {
-                                        put(AuthPreferences.currentFramedHeader, "true")
-                                        AuthPreferences.edgeHeader()?.let { (n, v) -> put(n, v) }
+                    Text(audio.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    IconButton({ AudioPlayback.command("close") }) { Icon(Icons.Rounded.Close, L.capture.closePlayer) }
+                }
+                if (expanded && !audio.loading) {
+                    val time = seeking ?: audio.position.toFloat()
+                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(formatAudioMs(time.toInt()), style = MaterialTheme.typography.labelSmall)
+                        Slider(time.coerceAtMost(audio.duration.toFloat()), { seeking = it }, Modifier.weight(1f),
+                            enabled = audio.duration > 0, valueRange = 0f..audio.duration.coerceAtLeast(1).toFloat(),
+                            onValueChangeFinished = { seeking?.let { AudioPlayback.command("seek", it.toInt()) }; seeking = null })
+                        Text(formatAudioMs(audio.duration), style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton({ AudioPlayback.command("back") }) { Text("−10 s") }
+                        TextButton({ AudioPlayback.command("forward") }) { Text("+10 s") }
+                        TextButton({ AudioPlayback.command("speed") }, enabled = audio.playing) { Text("${audio.speed}×") }
+                        audio.uri?.let { uri ->
+                            fun share(prompt: String) {
+                                scope.launch {
+                                    val item = withContext(Dispatchers.IO) { IncomingShare.describe(context, uri, "audio/*") }
+                                    val files = if (prompt.isEmpty()) listOf(item) else listOf(item, IncomingShare.textItem(prompt, null))
+                                    if (!IncomingShare.offerIfFree(files)) {
+                                        AppToastHelper.showToast(L.capture.pendingShare, ChatToastType.INFO)
+                                        return@launch
                                     }
-                                )
-                            } else {
-                                mediaPlayer.setDataSource(streamUrl)
+                                    context.startActivity(android.content.Intent(context, ai.antigem.MainActivity::class.java))
+                                }
                             }
-                            mediaPlayer.prepare()
-                        } else {
-                            throw IllegalStateException("No audio source available for ${attachment.name}")
-                        }
-                    }
-                }
-
-                isPrepared = true
-                isBuffering = false
-                val d = mediaPlayer.duration
-                if (d > 0) durationMs = d
-                mediaPlayer.start()
-                isPlaying = true
-            } catch (e: Exception) {
-                Log.e("ChatAudioPlayer", "Failed to prepare/play audio player: ${e.message}", e)
-                isBuffering = false
-                hasError = true
-                isPlaying = false
-            }
-        }
-    }
-
-    // Playback ticker
-    LaunchedEffect(isPlaying) {
-        while (isPlaying && isActive) {
-            try {
-                if (mediaPlayer.isPlaying) {
-                    currentPositionMs = mediaPlayer.currentPosition
-                }
-            } catch (_: Exception) {
-                break
-            }
-            delay(80)
-        }
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Play / Pause Circle Button
-            Surface(
-                onClick = { playOrPauseAudio() },
-                shape = CircleShape,
-                color = ClaudeTerracotta,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isBuffering) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        AnimatedContent(
-                            targetState = isPlaying,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "playPauseIcon"
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (playing) L.common.pause else L.components.chatAudioPlayer.play,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            TextButton({ share("") }) { Text(L.capture.askAi) }
+                            TextButton({ share("Transcribe this audio. Mark unclear passages and include timestamps.") }) { Text(L.components.chatInputBar.transcribe) }
+                            TextButton({ FileOpener.view(context, uri, audio.name, true)?.let {
+                                AppToastHelper.showToast(it, ChatToastType.ERROR)
+                            } }) { Text(L.capture.openExternal) }
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // Progress & Track Meta
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = null,
-                            tint = ClaudeTerracotta,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (attachment.name.isNotBlank()) attachment.name else L.components.chatAudioPlayer.voiceNote,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Text(
-                        text = "${formatAudioMs(currentPositionMs)} / ${formatAudioMs(durationMs)}",
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Progress Indicator
-                val progress = if (durationMs > 0) (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = ClaudeTerracotta,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            // Audio Waveform Decorative Icon
-            Icon(
-                imageVector = Icons.Rounded.GraphicEq,
-                contentDescription = null,
-                tint = if (isPlaying) ClaudeTerracotta else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }

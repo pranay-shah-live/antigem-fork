@@ -2,6 +2,7 @@ package ai.antigem.data.jarvis
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,12 +38,53 @@ internal class SpeechRetries(private val wakePhrase: Boolean) {
     }
 }
 
-/** Android's recognizer ends after each sentence. Only the current session may open it again. */
+/** Per capture. Some services accept the extras but still return an ordinary full-session result. */
+internal class SpeechSegments(minimumMs: Int) {
+    var minimumMs = minimumMs
+        private set
+    var delivered = false
+        private set
+
+    fun begin() { delivered = false }
+
+    fun segment(text: String, partial: String): String {
+        if (minimumMs == 0) return ""
+        val utterance = text.ifBlank { partial }
+        if (utterance.isNotBlank()) delivered = true
+        return utterance
+    }
+
+    fun fullResult(text: String, partial: String): String {
+        // onResults covers the whole request. Never append already committed segments a second time.
+        minimumMs = 0
+        return if (delivered) partial else text.ifBlank { partial }
+    }
+
+    fun ended(elapsedMs: Long) {
+        // A recognizer timing out on the first short silence ignored the request.
+        if (!delivered && elapsedMs < minimumMs) minimumMs = 0
+    }
+
+    fun fallBack(): Boolean {
+        if (minimumMs == 0 || delivered) return false
+        minimumMs = 0
+        return true
+    }
+}
+
+/** Only the current session may open the recognizer. Chat and explicit dictation stay one-shot. */
 class AndroidSpeechTranscriber(
     context: Context,
-    private val wakePhrase: Boolean = false,
+    private val mode: Mode = Mode.DICTATION,
     private val language: (() -> String)? = null
 ) : SpeechTranscriber {
+    // These are recognizer hints. Jarvis still owns the reply timeout, stop and microphone release.
+    enum class Mode(private val minimumMs: Int) {
+        DICTATION(0), WAKE_PHRASE(300_000), FOLLOW_UP(30_000);
+
+        internal fun segmentLengthMs(sdk: Int): Int = if (sdk >= 33) minimumMs else 0
+    }
+
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val _amp = MutableStateFlow(0.08f)
@@ -77,7 +119,8 @@ class AndroidSpeechTranscriber(
     ) {
         var paused = false
         var lastPartial = ""
-        private val retries = SpeechRetries(wakePhrase)
+        private val retries = SpeechRetries(mode == Mode.WAKE_PHRASE)
+        private val segments = SpeechSegments(mode.segmentLengthMs(Build.VERSION.SDK_INT))
         private var tag = speechLanguageTag(language?.invoke() ?: Locale.getDefault().toLanguageTag())
         private var recognizer: SpeechRecognizer? = null
         private var listening = false
@@ -116,18 +159,28 @@ class AndroidSpeechTranscriber(
                     recognizer = sr
                     sr.setRecognitionListener(listener(sr))
                 }
+                segments.begin()
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     if (tag.isNotBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
                     putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                    if (Build.VERSION.SDK_INT >= 33 && segments.minimumMs > 0) {
+                        putExtra(
+                            RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                            RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS
+                        )
+                        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, segments.minimumMs)
+                    }
                 }
                 listening = true
                 startedAt = SystemClock.elapsedRealtime()
                 recognizer?.startListening(intent)
             } catch (_: SecurityException) {
                 fail(L.components.chatInputBar.microphonePermissionRequiredForSpeech)
+            } catch (_: IllegalArgumentException) {
+                retryWithoutSegments()
             } catch (_: RuntimeException) {
                 fail(L.components.chatInputBar.speechServiceUnavailable)
             }
@@ -139,12 +192,30 @@ class AndroidSpeechTranscriber(
             main.postDelayed(listen, delay)
         }
 
-        private fun finishUtterance(text: String) {
+        private fun retryWithoutSegments() {
+            // Only retry a rejected request. A client error after speech started is not a capability probe.
+            if (lastPartial.isNotBlank() || !segments.fallBack()) {
+                fail(L.components.chatInputBar.speechServiceUnavailable)
+                return
+            }
+            release()
+            schedule(250)
+        }
+
+        private fun finishRequest(result: String? = null) {
             listening = false
+            // A late end/error from a segmented request must not terminate the replacement request.
+            if (segments.minimumMs > 0) release()
+            val text = if (result != null) {
+                segments.fullResult(result, lastPartial)
+            } else {
+                segments.ended(SystemClock.elapsedRealtime() - startedAt)
+                lastPartial
+            }
             lastPartial = ""
-            if (text.isNotBlank()) {
+            if (text.isNotBlank() || segments.delivered) {
                 retries.reset()
-                onFinal(text)
+                if (text.isNotBlank()) onFinal(text)
                 schedule(150)
             } else {
                 retry(busy = false)
@@ -185,8 +256,22 @@ class AndroidSpeechTranscriber(
                 }
             }
 
+            override fun onSegmentResults(segmentResults: Bundle) {
+                if (!current()) return
+                val utterance = segments.segment(text(segmentResults), lastPartial)
+                if (utterance.isBlank()) return
+                lastPartial = ""
+                retries.reset()
+                onFinal(utterance)
+                // The same request is still recording. Starting again here replays the system sound.
+            }
+
+            override fun onEndOfSegmentedSession() {
+                if (current() && segments.minimumMs > 0) finishRequest()
+            }
+
             override fun onResults(results: Bundle?) {
-                if (current()) finishUtterance(text(results).ifBlank { lastPartial })
+                if (current()) finishRequest(text(results))
             }
 
             override fun onError(error: Int) {
@@ -194,7 +279,8 @@ class AndroidSpeechTranscriber(
                 listening = false
                 val strings = L.components.chatInputBar
                 when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> finishUtterance(lastPartial)
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> finishRequest()
+                    SpeechRecognizer.ERROR_CLIENT -> retryWithoutSegments()
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> retry(busy = true)
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
                         // Let the recognizer choose its default once for chat. Respect Jarvis' explicit language.

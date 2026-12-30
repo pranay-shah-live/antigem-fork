@@ -21,6 +21,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import coil.compose.AsyncImage
@@ -58,15 +61,22 @@ import coil.compose.AsyncImage
  * account's repositories (clone one to open it as a project). Supports `gitlab.com` and self-hosted GitLab instances.
  */
 @Composable
-internal fun GitLabScreen(section: SettingsSection, open: (SettingsSection) -> Unit, onOpenProject: (ProjectItem) -> Unit) {
+internal fun GitLabScreen(
+    section: SettingsSection, open: (SettingsSection) -> Unit,
+    fromOverview: Boolean = false, onOpenProject: (ProjectItem) -> Unit
+) {
     val context = LocalContext.current
     val state by GitLabManager.state.collectAsState()
     val ready = LocalSettingsReady.current
     var initialized by rememberSaveable { mutableStateOf(false) }
     if (ready) LaunchedEffect(Unit) {
         GitLabManager.init(context)
-        if (!initialized && !state.refreshing && !state.installing && state.login is Login.Idle) GitLabManager.refresh()
-        else if (!state.refreshing && !state.installing && state.login is Login.Idle) GitLabManager.refreshIfStale()
+        // Child visits share the overview's manager. Direct entries still probe the current
+        // target, as does a child reached before the overview could start its first probe.
+        if (!state.refreshing && !state.installing && state.login is Login.Idle) {
+            if ((!initialized && !fromOverview) || state.glabInstalled == null) GitLabManager.refresh()
+            else GitLabManager.refreshIfStale()
+        }
         initialized = true
     }
     val clones = androidx.lifecycle.viewmodel.compose.viewModel<SettingsClones>()
@@ -106,13 +116,7 @@ internal fun GitLabScreen(section: SettingsSection, open: (SettingsSection) -> U
             }
         }
         when {
-            state.glabInstalled == null -> ConnectionCard {
-                Hint(when {
-                    GitLabManager.remote -> L.settings.gitLab.checkingTheServerForTheGitlab
-                    GitLabManager.chroot -> L.settings.gitLab.checkingUbuntuForTheGitlab
-                    else -> L.settings.gitLab.checkingTheTerminalForTheGitlab
-                })
-            }
+            state.glabInstalled == null -> Unit // Status card already names the active check.
             state.glabInstalled == false || state.installing -> {
                 InstallCard(state, bg, border)
                 if (GitLabManager.remote) DirectoryLinks(SERVERS to Icons.Outlined.Dns, open = open)
@@ -143,7 +147,7 @@ internal fun GitLabScreen(section: SettingsSection, open: (SettingsSection) -> U
 @Composable
 private fun GitLabStatusCard(state: GitLabManager.State, cardBg: Color) {
     val account = state.account
-    val onSurfaceDim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+    val onSurfaceDim = MaterialTheme.colorScheme.onSurfaceVariant
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = cardBg), border = null) {
         Text(runtimeName(), Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), fontWeight = FontWeight.Medium)
         Text(L.settings.connections.gitlabCli, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -151,7 +155,7 @@ private fun GitLabStatusCard(state: GitLabManager.State, cardBg: Color) {
             if (account?.avatarUrl != null) {
                 AsyncImage(
                     model = account.avatarUrl,
-                    contentDescription = L.settings.gitLab.loginSAvatar(account.login),
+                    contentDescription = null,
                     modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                 )
             } else {
@@ -171,7 +175,8 @@ private fun GitLabStatusCard(state: GitLabManager.State, cardBg: Color) {
                     state.glabInstalled == true -> L.settings.gitLab.notSignedIn
                     else -> L.settings.shell.gitlab
                 }
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+                Text(title, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() })
                 val subtitle = when {
                     account != null -> "@${account.login}"
                     state.signedIn -> state.accountError ?: L.settings.gitLab.loadingAccount
@@ -181,10 +186,12 @@ private fun GitLabStatusCard(state: GitLabManager.State, cardBg: Color) {
                         else -> L.settings.gitLab.installItBelowToGetStarted
                     }
                     state.glabInstalled == true -> L.settings.gitLab.signInBelow
-                    else -> L.common.checking
+                    GitLabManager.remote -> L.settings.gitLab.checkingTheServerForTheGitlab
+                    GitLabManager.chroot -> L.settings.gitLab.checkingUbuntuForTheGitlab
+                    else -> L.settings.gitLab.checkingTheTerminalForTheGitlab
                 }
-                Text(subtitle, fontSize = 12.sp, color = onSurfaceDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = onSurfaceDim)
+                SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (GitLabManager.remote) Pill(L.common.server, MaterialTheme.colorScheme.primary)
                     if (state.host != GitLabManager.DEFAULT_HOST) Pill(state.host, MaterialTheme.colorScheme.primary)
                 }
@@ -298,7 +305,8 @@ private fun SignInCard(state: GitLabManager.State, cardBg: Color, cardBorder: Bo
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)) {
                         Text(
                             login.code, fontFamily = FontFamily.Monospace, fontSize = 28.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = 4.sp, color = MaterialTheme.colorScheme.primary,
+                            letterSpacing = .08.em, lineHeight = 1.25.em, color = MaterialTheme.colorScheme.primary,
+                            style = LocalTextStyle.current.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
@@ -430,10 +438,7 @@ private fun AccountCard(state: GitLabManager.State, cardBg: Color) {
 @Composable
 private fun DetailRow(label: String, value: String?, mono: Boolean = false) {
     if (value.isNullOrBlank()) return
-    Row(Modifier.semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.Top) {
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.width(110.dp))
-        Text(value, fontSize = 12.5.sp, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
-    }
+    SettingsDetailRow(label, value, monospace = mono)
 }
 
 @Composable
@@ -572,15 +577,17 @@ private fun RepoRow(repo: GitLabManager.Repo, ownLogin: String?, onClone: () -> 
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     Box {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { menu = true }.padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).settingsFocusRing()
+            .clickable(role = Role.Button) { menu = true }.heightIn(min = 48.dp).padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(if (repo.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
-                Text(
-                    if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
-                    fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-                )
+            SettingsActions(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(if (repo.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Book, null, tint = dim, modifier = Modifier.size(15.dp))
+                    Text(if (repo.owner.equals(ownLogin, true)) repo.name else repo.fullName,
+                        fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 if (repo.isPrivate) Pill(L.common.private, Amber)
                 if (repo.isInternal) Pill(L.settings.gitLab.internalRepo, MaterialTheme.colorScheme.primary)
                 if (repo.isFork) Pill(L.settings.gitHub.fork, MaterialTheme.colorScheme.primary)
@@ -591,23 +598,25 @@ private fun RepoRow(repo: GitLabManager.Repo, ownLogin: String?, onClone: () -> 
             if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), fontSize = 11.sp, color = dim)
         }
         if (menu && LocalSettingsPresented.current) SettingsSheet(onDismiss = { menu = false }) {
-            Text(repo.fullName, Modifier.padding(16.dp), fontWeight = FontWeight.Medium)
-            repo.description?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
-            DropdownMenuItem(
-                text = { Text(L.settings.gitHub.cloneAndOpen) },
-                leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
-                onClick = { menu = false; onClone() }
-            )
-            DropdownMenuItem(
-                text = { Text(L.settings.gitLab.openOnGitlab) },
-                leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
-                onClick = { menu = false; openUrl(context, repo.htmlUrl) }
-            )
-            DropdownMenuItem(
-                text = { Text(L.settings.gitHub.copyCloneUrl) },
-                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
-                onClick = { menu = false; SafeClipboard.copy(context, L.settings.gitHub.copyCloneUrl, repo.cloneUrl) }
-            )
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), overscrollEffect = null)) {
+                Text(repo.fullName, Modifier.padding(16.dp).semantics { heading() }, fontWeight = FontWeight.Medium)
+                repo.description?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
+                DropdownMenuItem(
+                    text = { Text(L.settings.gitHub.cloneAndOpen) },
+                    leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                    onClick = { menu = false; onClone() }
+                )
+                DropdownMenuItem(
+                    text = { Text(L.settings.gitLab.openOnGitlab) },
+                    leadingIcon = { Icon(Icons.Outlined.OpenInBrowser, null) },
+                    onClick = { menu = false; openUrl(context, repo.htmlUrl) }
+                )
+                DropdownMenuItem(
+                    text = { Text(L.settings.gitHub.copyCloneUrl) },
+                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+                    onClick = { menu = false; SafeClipboard.copy(context, L.settings.gitHub.copyCloneUrl, repo.cloneUrl) }
+                )
+            }
         }
     }
 }

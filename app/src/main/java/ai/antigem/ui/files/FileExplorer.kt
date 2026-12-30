@@ -509,7 +509,20 @@ fun FileExplorer(
     }
 
     fun preview(e: ExplorerEntry) {
-        if (e.kind == FileKind.VIDEO) {
+        if (e.kind == FileKind.PDF || e.kind == FileKind.AUDIO) {
+            if (busy != null) return
+            scope.launch {
+                busy = "Opening ${e.name}…"
+                val uri = try {
+                    FileOpener.uriFor(context, e.path, e.size, local = side == ExplorerSide.PHONE) { busyProgress = it }
+                } finally { busy = null }
+                uri.onSuccess {
+                    if (e.kind == FileKind.AUDIO) ai.antigem.data.audio.AudioPlayback.open(context, it, e.name)
+                    else ai.antigem.ui.reader.PdfActivity.open(context, it, e.name)
+                }
+                    .onFailure { snack(it.message ?: L.files.fileExplorer.couldNotOpenName(e.name)) }
+            }
+        } else if (e.kind == FileKind.VIDEO) {
             ai.antigem.ui.components.FullscreenVideo.play(context, e.path, e.name)
         } else if (e.kind == FileKind.IMAGE) {
             imageView = e

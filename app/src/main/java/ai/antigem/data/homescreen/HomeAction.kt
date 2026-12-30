@@ -33,6 +33,8 @@ enum class HomeAction(
     FLOATING_CHAT("float", { L.homescreen.homeAction.floatChat }, { L.homescreen.homeAction.theChatInAFloatingWindow }, 0xFF14B8A6, R.drawable.ic_home_float),
     VOICE_CALL("voice", { L.homescreen.homeAction.voiceCall }, { L.homescreen.homeAction.callAntigravityInTheLastChat }, 0xFF3E6FE0, R.drawable.ic_voice_call),
     JARVIS("jarvis", { "Jarvis" }, { L.homescreen.homeAction.talkToJarvis }, 0xFF0F172A, R.drawable.ic_jarvis_mic),
+    QUICK("quick", { L.capture.quickActions }, { L.capture.actionsDescription }, 0xFF2962CC, R.drawable.ic_home_add_chat),
+    VOICE_NOTES("voice_notes", { L.capture.voiceNotes }, { L.capture.voiceDescription }, 0xFF00796B, R.drawable.ic_jarvis_mic),
     SETTINGS("settings", { L.homescreen.homeAction.settings }, { L.homescreen.homeAction.antigemsSettings }, 0xFF64748B, R.drawable.ic_home_settings);
     val label: String get() = labelText()
     val description: String get() = descriptionText()
@@ -50,6 +52,8 @@ enum class HomeAction(
         FLOATING_CHAT -> HomeLinks.Target.FloatingChat
         VOICE_CALL -> HomeLinks.Target.VoiceCall
         JARVIS -> HomeLinks.Target.Jarvis
+        QUICK -> HomeLinks.Target.Quick("menu")
+        VOICE_NOTES -> HomeLinks.Target.Quick("voice")
         SETTINGS -> HomeLinks.Target.Settings()
     }
 

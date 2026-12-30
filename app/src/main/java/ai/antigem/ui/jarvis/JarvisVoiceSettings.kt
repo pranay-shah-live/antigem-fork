@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.*
 import ai.antigem.data.jarvis.JarvisVoice
 import ai.antigem.ui.settings.speech.VoiceSettings
 import ai.antigem.ui.settings.speech.VoiceTest
+import ai.antigem.ui.settings.speech.VoiceHint
 
 @Composable
 internal fun VoiceOutput(open: (SettingsSection) -> Unit) {
@@ -39,7 +40,7 @@ internal fun Delivery() {
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_DELIVERY, L.common.speed, keywords = "voice rate talking fast slow", jarvis = "jarvis_voice_speed") {
             JarvisInset {
-                if (profile.provider == ai.antigem.data.audio.speech.VoiceProvider.ELEVEN) JarvisHint(L.speech.elevenSpeed)
+                if (profile.provider == ai.antigem.data.audio.speech.VoiceProvider.ELEVEN) VoiceHint(L.speech.elevenSpeed)
                 SettingsSlider(L.common.speed, P.ttsRate.state.collectAsState().value.toFloat(), 0.5f..2f, 0,
                     format = { L.settings.assistants.speedValue("%.1f".format(it)) }, adjustment = .1f, numericButtons = true, onChange = { P.ttsRate.set(it) })
             }
@@ -47,7 +48,7 @@ internal fun Delivery() {
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_DELIVERY, L.jarvis.settings.pitch, keywords = "voice tone high low", jarvis = "jarvis_voice_pitch") {
             JarvisInset {
-                if (!profile.hasPitch) JarvisHint(L.speech.pitchFallback)
+                if (!profile.hasPitch) VoiceHint(L.speech.pitchFallback)
                 SettingsSlider(L.jarvis.settings.pitch, P.ttsPitch.state.collectAsState().value.toFloat(), 0.5f..2f, 0,
                     format = { "%.1f".format(it) }, adjustment = .1f, numericButtons = true, onChange = { P.ttsPitch.set(it) })
             }

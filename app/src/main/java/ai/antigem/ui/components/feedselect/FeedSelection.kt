@@ -66,10 +66,10 @@ data class FeedRange(val start: FeedAnchor, val end: FeedAnchor)
 /** The chat feed's selection; null outside the feed (dialogs, sheets, other screens keep Compose's own selection). */
 val LocalFeedSelection = staticCompositionLocalOf<FeedSelectionState?> { null }
 
-/** The key of the feed item being drawn; null = its texts take no part (thinking, media and other non-text items). */
+/** The key of the feed item being drawn; null = its texts take no part (live previews, media and other non-text items). */
 val LocalFeedItem = staticCompositionLocalOf<String?> { null }
 
-/** The tool card the texts belong to (its own selection island); null = the reply's flowing text. */
+/** The tool card or thinking block the texts belong to (its own selection island); null = the reply's flowing text. */
 val LocalFeedIsland = staticCompositionLocalOf<String?> { null }
 
 /** The part number the current block's texts start at, and the shift for blocks nested in it (see [FeedBlock]). */
@@ -82,8 +82,9 @@ fun isInFeedSelection(): Boolean = LocalFeedSelection.current != null && LocalFe
 
 /**
  * Wraps the [index]-th block of a block list drawn inside one feed item (a streaming reply, a details block's body), so
- * its texts get part numbers after the previous block's and before the next one's. [island]: the block is a tool card,
- * a selection island of its own. Outside the feed: just [content].
+ * its texts get part numbers after the previous block's and before the next one's. [island]: the block is a tool card or thought,
+ * a selection island of its own. Index -1 reserves the prefix before a message's Markdown body.
+ * Outside the feed: just [content].
  */
 @Composable
 fun FeedBlock(index: Int, island: Boolean = false, content: @Composable () -> Unit) {
@@ -273,12 +274,13 @@ class FeedSelectionState internal constructor(
     private val indexOf: () -> (String) -> Int,
     private val keyAt: () -> (Int) -> String?,
     private val itemText: () -> (String) -> String?,
-    private val replyOf: () -> (String) -> Pair<String, String>?
+    private val replyOf: () -> (String) -> Pair<String, String>?,
+    private val preferWholeItemText: (String) -> Boolean = { false }
 ) {
     /** The selection; null = none. */
     var range by mutableStateOf<FeedRange?>(null)
         internal set
-    /** The tool card the selection is in (it stays inside it); null = the reply's text (tool cards skipped). */
+    /** The tool card or thought the selection is in (it stays inside it); null = the reply's text (tool cards skipped). */
     var island: String? = null
         private set
     /** Touch selections show the drag handles; mouse ones don't. */
@@ -343,6 +345,8 @@ class FeedSelectionState internal constructor(
     }
 
     private fun remember(node: FeedTextNode) {
+        // A selection confined to one card never needs snapshots of other rows or the streaming reply.
+        if (island != null && node.island != island) return
         val text = node.layout?.layoutInput?.text?.text ?: return
         seen.getOrPut(node.item) { TreeMap() }[node.part] = SeenText(text, node.join, node.island, node.handle.gutter)
     }
@@ -415,7 +419,7 @@ class FeedSelectionState internal constructor(
         if (index(r.start.item) < 0 || index(r.end.item) < 0) clear()
     }
 
-    /** Select all: the whole tool card the selection is in, else the whole reply (or user message), tool cards skipped. */
+    /** Select all: the whole tool card or thought the selection is in, else the whole reply (or user message), tool cards skipped. */
     fun selectAll() {
         val r = range ?: return
         val isl = island
@@ -454,7 +458,11 @@ class FeedSelectionState internal constructor(
         val out = StringBuilder()
         for (i in si..ei) {
             val key = keyAt()(i) ?: continue
-            val parts = seen[key]?.filterValues { it.island == isl }
+            // Cards and folded grids expose only some cells. A whole-block selection needs the
+            // original headers and every row. A partial selection still follows the drawn text.
+            val whole = isl == null && (i > si || r.start.part == Long.MIN_VALUE) &&
+                (i < ei || r.end.part == Long.MAX_VALUE) && preferWholeItemText(key)
+            val parts = if (whole) null else seen[key]?.filterValues { it.island == isl }
             val piece = StringBuilder()
             if (!parts.isNullOrEmpty()) {
                 for ((part, t) in parts) {
@@ -467,8 +475,7 @@ class FeedSelectionState internal constructor(
                     if (t.gutter > 0) piece.appendWithoutGutter(t.text, from, to, t.gutter)
                     else piece.append(t.text, from, to)
                 }
-            } else if (isl == null && seen[key] == null) {
-                // never on screen: from its data (tool cards give nothing)
+            } else if (isl == null && (whole || seen[key] == null)) {
                 itemText()(key)?.let { piece.append(it) }
             }
             if (piece.isNotEmpty()) {
@@ -491,32 +498,28 @@ class FeedSelectionState internal constructor(
         val listW = list.size.width.toFloat()
         val listH = list.size.height.toFloat()
         var best: FeedTextNode? = null
-        var bestLocal = Offset.Zero
         var bestDist = Float.MAX_VALUE
         for (byPart in nodes.values) for (node in byPart.values) {
             if (!anyIsland && node.island != island) continue
             val c = node.coords?.takeIf { it.isAttached } ?: continue
             if (node.layout == null || node.root !== listRoot) continue
-            val topLeft = list.localPositionOf(c, Offset.Zero)
-            // on screen only (items kept just outside the list, or scrolled sideways out of view, are skipped)
-            if (topLeft.y > listH || topLeft.y + c.size.height < 0f) continue
-            if (topLeft.x > listW || topLeft.x + c.size.width < 0f) continue
-            val local = c.localPositionOf(list, pos)
-            val w = c.size.width.toFloat()
-            val h = c.size.height.toFloat()
-            val dx = if (local.x < 0f) -local.x else if (local.x > w) local.x - w else 0f
-            val dy = if (local.y < 0f) -local.y else if (local.y > h) local.y - h else 0f
+            // Only the part of a cell visible inside a scrolling table is a selection target.
+            val bounds = list.localBoundingBoxOf(c, clipBounds = true)
+            if (bounds.isEmpty || bounds.top > listH || bounds.bottom < 0f ||
+                bounds.left > listW || bounds.right < 0f) continue
+            val dx = maxOf(bounds.left - pos.x, pos.x - bounds.right, 0f)
+            val dy = maxOf(bounds.top - pos.y, pos.y - bounds.bottom, 0f)
             // a line above or below matters more than a column beside
             val d = dy * 4f + dx
             if (d < bestDist) {
                 bestDist = d
                 best = node
-                bestLocal = local
             }
         }
         val node = best ?: return null
         if (!nearest && bestDist > slopPx) return null
         val l = node.layout ?: return null
+        val bestLocal = node.coords?.localPositionOf(list, pos) ?: return null
         val clamped = Offset(
             bestLocal.x.coerceIn(0f, l.size.width.toFloat()),
             bestLocal.y.coerceIn(0f, (l.size.height - 1).coerceAtLeast(0).toFloat())
@@ -587,14 +590,17 @@ class FeedSelectionState internal constructor(
             val l = node.layout ?: continue
             if (node.root !== withinRoot) continue
             val sel = rangeIn(node.item, node.part, l.layoutInput.text.length, node.island) ?: continue
-            val topLeft = within.localPositionOf(c, Offset.Zero)
-            if (topLeft.y + c.size.height < 0f || topLeft.y > h || topLeft.x + c.size.width < 0f || topLeft.x > w) continue
-            val top = (topLeft.y + l.getLineTop(l.getLineForOffset(sel.min))).coerceIn(0f, h)
-            val bottom = (topLeft.y + l.getLineBottom(l.getLineForOffset((sel.max - 1).coerceAtLeast(sel.min)))).coerceIn(0f, h)
+            val visible = within.localBoundingBoxOf(c, clipBounds = true).intersect(Rect(0f, 0f, w, h))
+            if (visible.isEmpty) continue
+            val origin = within.localPositionOf(c, Offset.Zero)
+            val top = maxOf(origin.y + l.getLineTop(l.getLineForOffset(sel.min)), visible.top)
+            val last = l.getLineForOffset((sel.max - 1).coerceAtLeast(sel.min))
+            val bottom = minOf(origin.y + l.getLineBottom(last), visible.bottom)
+            if (top >= bottom) continue
             minY = minOf(minY, top)
             maxY = maxOf(maxY, bottom)
-            minX = minOf(minX, topLeft.x.coerceIn(0f, w))
-            maxX = maxOf(maxX, (topLeft.x + c.size.width).coerceIn(0f, w))
+            minX = minOf(minX, visible.left)
+            maxX = maxOf(maxX, visible.right)
         }
         return if (minY <= maxY && minX <= maxX) Rect(minX, minY, maxX, maxY) else null
     }
@@ -634,6 +640,9 @@ class FeedSelectionState internal constructor(
         } else l.getHorizontalPosition(off, usePrimaryDirection = true)
         val topLeft = within.localPositionOf(c, Offset(x, l.getLineTop(line)))
         val bottom = within.localPositionOf(c, Offset(x, l.getLineBottom(line))).y
+        val visible = within.localBoundingBoxOf(c, clipBounds = true)
+        if (visible.isEmpty || topLeft.x < visible.left - 1f || topLeft.x > visible.right + 1f ||
+            topLeft.y >= visible.bottom || bottom <= visible.top) return null
         return AnchorPoint(topLeft.x, topLeft.y, bottom, rtl)
     }
 }
@@ -659,18 +668,21 @@ fun rememberFeedSelectionState(
     indexOf: (String) -> Int,
     keyAt: (Int) -> String?,
     itemText: (String) -> String?,
-    replyOf: (String) -> Pair<String, String>?
+    replyOf: (String) -> Pair<String, String>?,
+    preferWholeItemText: (String) -> Boolean = { false }
 ): FeedSelectionState {
     val indexOfState = rememberUpdatedState(indexOf)
     val keyAtState = rememberUpdatedState(keyAt)
     val itemTextState = rememberUpdatedState(itemText)
     val replyOfState = rememberUpdatedState(replyOf)
+    val wholeItemState = rememberUpdatedState(preferWholeItemText)
     return remember {
         FeedSelectionState(
             indexOf = { indexOfState.value },
             keyAt = { keyAtState.value },
             itemText = { itemTextState.value },
-            replyOf = { replyOfState.value }
+            replyOf = { replyOfState.value },
+            preferWholeItemText = { wholeItemState.value(it) }
         )
     }
 }

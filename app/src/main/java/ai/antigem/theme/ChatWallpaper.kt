@@ -88,7 +88,11 @@ object ChatWallpaper {
         if (selection == PICTURE) loadUser()
     }
 
-    val scenes by lazy { BuiltInThemes.all.filter { themeHasArt(it.id) } }
+    private val catalog = lazy { BuiltInThemes.all.filter { themeHasArt(it.id) } }
+    val scenes by catalog
+
+    /** Settings can reuse a warm gallery without initializing the palettes on the UI thread. */
+    internal val loadedScenes: List<AppTheme>? get() = if (catalog.isInitialized()) scenes else null
 
     fun scene(dark: Boolean): AppTheme? {
         val id = when (selection) {

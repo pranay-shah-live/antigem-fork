@@ -79,12 +79,15 @@ internal fun SettingsSearchScreen(
         state.recents?.second.orEmpty().mapNotNull { index?.byId(it) }.distinctBy { it.id }
     }
     var submit by remember(query) { mutableStateOf(false) }
-    // A new query invalidates its matches. A refreshed index can replace them in place.
-    var hits by remember(query) { mutableStateOf<List<SettingsHit>?>(if (query.isBlank()) emptyList() else null) }
+    // Keep the last list mounted during typing, but never open or change a stale result.
+    val matches = state.matches?.takeIf { it.index === index && query.isNotBlank() }
     LaunchedEffect(query, index) {
-        if (index != null && query.isNotBlank()) hits = withContext(Dispatchers.Default) { index.search(query) }
+        if (index != null && query.isNotBlank() && matches?.query != query) {
+            val hits = withContext(Dispatchers.Default) { index.search(query) }
+            if (state.query.text == query) state.matches = SearchMatches(index, query, hits)
+        }
     }
-    val results = hits.orEmpty()
+    val results = matches?.hits.orEmpty()
     val groups = remember(results) { results.groupBy { SettingsSearchData.top(it.entry.section) } }
     val positions = remember(groups, recentOpened, recentQueries, query) {
         buildMap<String, Int> {
@@ -100,14 +103,17 @@ internal fun SettingsSearchScreen(
             }
         }
     }
-    val open: (SettingsIndexEntry) -> Unit = { e ->
-        keyboard?.hide()
-        onOpen(e)
-    }
-
-    val talkBackOn = ai.antigem.ui.components.rememberTalkBackOn()
+    val talkBackOn = ai.antigem.ui.components.LocalTalkBackOn.current
     val view = LocalView.current
-    val waiting = index == null || hits == null || (query.isBlank() && state.recents == null)
+    val loading = index == null || (query.isBlank() && state.recents == null)
+    val matching = query.isNotBlank() && matches?.query != query
+    val waiting = loading || matching
+    val open: (SettingsIndexEntry) -> Unit = { e ->
+        if (!waiting && state.query.text == query) {
+            keyboard?.hide()
+            onOpen(e)
+        }
+    }
     LaunchedEffect(submit, waiting) {
         if (submit && !waiting) {
             submit = false
@@ -149,8 +155,9 @@ internal fun SettingsSearchScreen(
                 navigation.backToResults = false
                 return@LaunchedEffect
             }
-            returnFocus.requestFocus()
-            if (talkBackOn) ai.antigem.ui.components.moveTalkBackFocus(view, resultMark(id))
+            if (!talkBackOn || !ai.antigem.ui.components.moveTalkBackFocus(view, resultMark(id))) {
+                returnFocus.requestFocus()
+            }
         }
         restore = null
         navigation.backToResults = false
@@ -190,12 +197,15 @@ internal fun SettingsSearchScreen(
                 Text(L.settings.shell.searchFailed)
                 androidx.compose.material3.TextButton(onClick = retry) { Text(L.common.tryAgain) }
             }
-        } else if (waiting) {
-            Text(L.common.loading, Modifier.padding(16.dp))
+        } else if (loading || (matching && matches == null)) {
+            // Fast, local reads normally finish within a frame. Only a slow first load needs feedback.
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(200); slow = true }
+            if (slow) Text(L.common.loading, Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite })
         } else LazyColumn(
             Modifier.fillMaxSize().onGloballyPositioned { listPlaced = true },
             state = state.list,
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.Top
         ) {
             if (query.isBlank()) {
@@ -238,10 +248,10 @@ internal fun SettingsSearchScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(q, fontSize = 13.sp, color = onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 180.dp))
+                                            modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
                                         Box(
                                             Modifier.size(48.dp).clip(CircleShape)
-                                                .clickable {
+                                                .clickable(role = Role.Button) {
                                                     listScope.launch {
                                                         withContext(Dispatchers.IO) { SettingsSearchRecents.removeQuery(context, q) }
                                                         recentTick++
@@ -281,7 +291,7 @@ internal fun SettingsSearchScreen(
                         )
                     }
                 }
-            } else if (results.isEmpty()) {
+            } else if (results.isEmpty() && !matching) {
                 item(key = "none") {
                     Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(L.settings.search.nothingFoundForQuery(query.trim()), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = onSurface)
@@ -289,7 +299,7 @@ internal fun SettingsSearchScreen(
                         Text(L.settings.search.tryOtherWordsLikeKeyboardOr, fontSize = 13.sp, color = onSurface.copy(alpha = 0.55f))
                     }
                 }
-            } else {
+            } else if (results.isNotEmpty()) {
                 item(key = "count") {
                     Text(L.settings.search.countResults(results.size), fontSize = 11.5.sp, color = onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.padding(horizontal = 6.dp))
@@ -301,7 +311,7 @@ internal fun SettingsSearchScreen(
                     }
                     itemsIndexed(list, key = { _, hit -> "result:${hit.entry.id}" },
                         contentType = { _, _ -> "result" }) { i, hit ->
-                        SettingsCardRow(i, list.size) { ResultRow(hit, resultFocus(hit.entry.id), open) }
+                        SettingsCardRow(i, list.size) { ResultRow(hit, resultFocus(hit.entry.id), open, enabled = !matching) }
                     }
                 }
             }

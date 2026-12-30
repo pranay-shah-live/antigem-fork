@@ -12,6 +12,8 @@ import ai.antigem.ui.settings.SettingsRowItem
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.components.*
+import ai.antigem.ui.settings.chat.HistoryExcerpt
+import ai.antigem.ui.settings.chat.HistorySampleRow
 import ai.antigem.ui.settings.home.DirectoryLinks
 import ai.antigem.ui.settings.home.homeAccents
 import ai.antigem.ui.settings.navigation.SettingsNavigation
@@ -41,17 +43,11 @@ internal fun TeamsSettingsContent(vm: ChatViewModel, visit: SettingsVisit, nav: 
     Column(Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = SettingsGap),
         verticalArrangement = Arrangement.spacedBy(SettingsGap)) {
         if (section == TEAMS) {
-            SettingsPreview(L.settings.assistants.membersExample) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Person, null)
-                    Icon(Icons.Outlined.PersonOutline, null)
-                    Icon(Icons.Outlined.TaskAlt, null, tint = MaterialTheme.colorScheme.primary)
-                    Text(L.settings.assistants.membersExample)
-                }
-            }
             if (onOpenTeams != null) SettingsRowGroup(listOf(
                 SettingsRowItem(Icons.Outlined.Groups, homeAccents()[1], L.teams.settings.openTheTeamsPage, onClick = onOpenTeams)))
-            Text(L.settings.assistants.membership, style = MaterialTheme.typography.bodySmall)
+            if (onOpenTeams != null) Text(L.settings.assistants.membership,
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (startup != TeamCore.StartupState.READY) {
             missingSearchItem(startup == TeamCore.StartupState.STORAGE_UNAVAILABLE)
@@ -94,17 +90,16 @@ private fun ChatsInHistory() {
                 { TeamCore.saveCompany(company.copy(showTeamChatsInList = it)) }, hint = L.teams.settings.chatsMembersMakeThemselvesGroupsTasks)
         }
     }
-    SettingsPreview {
-        @Composable fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(icon, null)
-                Text(label)
+    val t = L.settings.assistants
+    val shown = company.showTeamChatsInList
+    val description = if (shown) listOf(t.memberChat, t.groupChat, t.workChat).joinToString(". ") else t.memberChat
+    SettingsPreview(description) {
+        HistoryExcerpt(L.drawer.chatHistoryDrawer.allChats) {
+            HistorySampleRow(t.memberChat, minutes = 2)
+            if (shown) {
+                HistorySampleRow(t.groupChat, minutes = 7, team = L.teams.drawer.groupLabel)
+                HistorySampleRow(t.workChat, minutes = 13, agent = ai.antigem.domain.model.AgentKind.CODEX)
             }
-        }
-        line(Icons.Outlined.Person, L.settings.assistants.memberChat)
-        if (company.showTeamChatsInList) {
-            line(Icons.Outlined.Groups, L.settings.assistants.groupChat)
-            line(Icons.Outlined.TaskAlt, L.settings.assistants.workChat)
         }
     }
 }

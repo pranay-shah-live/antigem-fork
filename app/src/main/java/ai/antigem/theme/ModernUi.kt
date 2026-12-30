@@ -43,7 +43,10 @@ internal object ModernUi {
     val motionSupported get() = shadersAvailable()
 
     fun useBlurPercent(percent: Int) {
-        blurPercent = percent.coerceIn(0, GlassStrength.STRONG.percent)
+        // The zero endpoint is the same as switching glass off. Keep a usable
+        // non-zero strength for the next time the user turns it on.
+        if (percent <= 0) return useEffects(false)
+        blurPercent = percent.coerceAtMost(GlassStrength.STRONG.percent)
         prefs.edit().putString("glass_strength", blurPercent.toString()).apply()
     }
 
@@ -63,6 +66,21 @@ internal object ModernUi {
     private lateinit var prefs: SharedPreferences
     var effects by mutableStateOf(false)
         private set
+    var translucentHeader by mutableStateOf(true)
+        private set
+    var translucentComposer by mutableStateOf(true)
+        private set
+
+    fun setHeaderTransparency(value: Boolean) {
+        translucentHeader = value
+        prefs.edit().putBoolean("chat_translucent_header", value).apply()
+    }
+
+    fun setComposerTransparency(value: Boolean) {
+        translucentComposer = value
+        prefs.edit().putBoolean("chat_translucent_composer", value).apply()
+    }
+
     var details by mutableStateOf(SessionDetails())
         private set
     var filterRow by mutableStateOf(false)
@@ -91,6 +109,12 @@ internal object ModernUi {
             initial
         }
         blurPercent = readBlurPercent(prefs.getString("glass_strength", null))
+        if (blurPercent == 0) {
+            useEffects(false)
+            useBlurPercent(GlassStrength.STANDARD.percent)
+        }
+        translucentHeader = prefs.getBoolean("chat_translucent_header", true)
+        translucentComposer = prefs.getBoolean("chat_translucent_composer", true)
         // The legacy LIQUID migration above authorizes standard blur only.
         liquidEnabled = effects && prefs.getBoolean("liquid_glass", false)
         val defaults = LiquidGlass()

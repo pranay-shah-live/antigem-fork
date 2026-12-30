@@ -57,7 +57,9 @@ object AttentionHub {
          * The whole command when [text] (one line, clipped for showing) is not all of it: a command of several lines or a
          * long one. Teams' approval policy judges this ("git commit -m …" on line one can end in "&& git push" further down).
          */
-        val full: String = ""
+        val full: String = "",
+        /** An MCP tool can request either a permission decision or an MCP confirmation. */
+        val agyInteractionType: String? = null
     ) {
         /** What the request really runs: [full], else [text]. */
         val whole: String get() = full.ifBlank { text }
@@ -217,15 +219,21 @@ object AttentionHub {
     }
 
     fun onAgyRemoved(ids: Collection<String>) {
-        if (ids.isEmpty() || ids.none { _chats.value[it]?.agent == AgentKind.AGY }) return
-        scope.launch { _chats.value = _chats.value.filterKeys { k -> k !in ids || _chats.value[k]?.agent != AgentKind.AGY } }
+        if (ids.isEmpty()) return
+        scope.launch {
+            for (id in ids) agyEnd.remove(id)?.cancel()
+            if (ids.any { _chats.value[it]?.agent == AgentKind.AGY }) {
+                _chats.value = _chats.value.filterKeys { k -> k !in ids || _chats.value[k]?.agent != AgentKind.AGY }
+            }
+        }
     }
 
     private fun agyItem(step: AgyStep, index: Int): Item {
         val meta = step.metadata
         val name = meta?.tool_call?.name.orEmpty()
         val run = step.run_command
-        val question = step.ask_question != null || step.requested_interaction?.ask_question != null
+        val requested = step.requested_interaction
+        val question = step.ask_question != null || requested?.ask_question != null
         val mcp = step.mcp_tool != null || name.startsWith("mcp_") || name == "call_mcp_tool"
         val text = run?.command_line?.takeIf { it.isNotBlank() }
             ?: run?.proposed_command_line?.takeIf { it.isNotBlank() }
@@ -233,6 +241,11 @@ object AttentionHub {
             ?: name
         return Item(
             id = index.toString(), kind = if (question) QUESTION else APPROVAL,
+            agyInteractionType = when {
+                requested?.permission != null -> "permission"
+                requested?.mcp != null -> "mcp"
+                else -> null
+            },
             tool = when {
                 mcp -> "mcp"
                 run != null -> "run_command"
@@ -276,7 +289,7 @@ object AttentionHub {
                 cascadeId = chatId, stepIndex = item.id.toIntOrNull() ?: return Result.failure(IllegalStateException("no step")),
                 trajectoryId = c?.trajectoryId.orEmpty(), allow = allow, scope = "PERMISSION_SCOPE_ONCE",
                 userDenyInstruction = if (allow) "" else (message ?: "The user rejected this."),
-                interactionType = if (item.tool == "mcp") "mcp" else "permission"
+                interactionType = item.agyInteractionType ?: if (item.tool == "mcp") "mcp" else "permission"
             )
         } else withContext(Dispatchers.IO) {
             runCatching {

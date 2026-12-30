@@ -85,7 +85,7 @@ internal fun PermissionRules(
     removing?.let { rule ->
         AlertDialog(onDismissRequest = { removing = null },
             title = { Text(L.settings.dialog.deleteRule) },
-            text = { Text(L.settings.agents.confirmRule(rule.rawString)) },
+            text = { SettingsDialogText(L.settings.agents.confirmRule(rule.rawString)) },
             confirmButton = {
                 TextButton(enabled = rule in rules, onClick = { removing = null; remove(rule.rawString) }) { Text(L.common.delete) }
             },

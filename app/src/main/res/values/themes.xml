@@ -1,8 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <!-- Native dropdowns, including the terminal selection menu. -->
+    <style name="Widget.AntiGem.PopupMenu" parent="android:Widget.Material.Light.PopupMenu">
+        <item name="android:popupElevation">0dp</item>
+    </style>
+
     <!-- Base application theme: splash with the centered Prism mark on graphite (splash_colors.xml) -->
     <style name="Theme.Gemini" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:popupMenuStyle">@style/Widget.AntiGem.PopupMenu</item>
         <item name="android:windowBackground">@drawable/splash_background</item>
         <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_prism_animated</item>
@@ -14,6 +20,7 @@
 
     <!-- Facebook Messenger-style Floating Multitasking Window Theme -->
     <style name="Theme.AntiGem.FloatingTranslucent" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:popupMenuStyle">@style/Widget.AntiGem.PopupMenu</item>
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>

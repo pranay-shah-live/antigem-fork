@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 internal enum class SettingsState { Ready, Incomplete, Busy, Paused, Unavailable, Failed }
@@ -35,9 +36,12 @@ internal fun SettingsStatus(
         SettingsState.Failed -> Icons.Outlined.ErrorOutline to L.common.failed
     }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Row(Modifier.semantics(mergeDescendants = true) {
+            liveRegion = LiveRegionMode.Polite
+            stateDescription = label
+        },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, label, tint = if (state == SettingsState.Failed) colors.error else colors.primary)
+            Icon(icon, null, tint = if (state == SettingsState.Failed) colors.error else colors.primary)
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
         }
         if (explanation != null) Text(explanation, color = colors.onSurfaceVariant)
@@ -48,7 +52,9 @@ internal fun SettingsStatus(
         action?.invoke()
         if (details != null) {
             var expanded by rememberSaveable { mutableStateOf(false) }
-            TextButton(onClick = { expanded = !expanded }) {
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.semantics {
+                stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed
+            }) {
                 Text(if (expanded) L.settings.shell.hideDetails else L.settings.shell.showDetails)
             }
             SettingsDisclosure(expanded) { Text(details, style = MaterialTheme.typography.bodySmall) }

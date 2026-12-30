@@ -52,6 +52,20 @@ Phase 24 owns navigation and indexing for every row. Android host indicates a ph
 
 For each line record visible or deliberately absent, route restore and caller return, search in a second locale, the actual effect of a control, persisted state after restart and a link to evidence. Inspect any newly added entries at 38. Preserve page keys even if display labels change.
 
+## Android Settings presentation · 28 December 2026
+
+[Phase 8 source handoff](../eta_ui_guide/PROGRESS.md#2026-12-28--phase-8--settings-previews-and-small-windows). This pass changes Android presentation only. Existing page defaults and row exceptions still govern the real controls, search, restored routes, shortcuts and Jarvis access. No new grants or desktop destinations.
+
+| Pages and children | Owner and requirements |
+|---|---|
+| Home, Search, Appearance, Chat & navigation, Languages, Home screen, Notifications & alerts | Android client, `LOCAL` display and interaction. Samples and trials use synthetic content and visit state. Keep existing OS, launcher, overlay, hardware, installed pack, storage, network and notification requirements on real operations. Bottom navigation describes the main window. |
+| `STEM_RENDERING/settings.stemRendering.previewFormat` | Android, `LOCAL`, visit only. Choosing a format works offline without a renderer. A bundled illustration requires the installed and enabled component. No mutation, service, download, host or Jarvis setting. |
+| Terminal, Jarvis, Read aloud and Teams | Inherit existing destination owners. Display examples are local. Keep the selected runtime and permissions for terminal operations, the selected voice profile for playback, and the existing team and account scope for edits. |
+| Connections, Device tools, Agents and provider pages, Extensions, Data & recovery | Presentation remains local. Preserve `HOST`, `PROFILE`, `ACCOUNT` and `WORKSPACE` limits of the selected resource. Memory, saved chat, agent skill and checkpoint lists are bound to their visit and connection. File-picker exposure and launcher choices affect this Android installation. |
+| About & help, updates and developer tools | Keep existing gates and owners, including build channel, developer unlock and the execution environment for agent updates. |
+
+No device or generated-index evidence is claimed for this source-only pass.
+
 ## New Device Link families
 
 Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability phases. Use the existing generator and resources when implementing. Do not index trusted device names, addresses, pairing codes, private folders or individual data records.
@@ -98,7 +112,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `DATA_RECOVERY` | [38](38.md) | Pending | Pending |
 | `ABOUT_HELP` | [38](38.md) | Pending | Pending |
 | `AGENT_SELECTION` | [23](23.md) | Pending | Pending |
-| `GLASS_MOTION` | [24](24.md) | Pending | Pending |
+| `GLASS_MOTION` | [24](24.md) | Android · `LOCAL` in every connection mode. Translucent chat header and Translucent message box default on and work offline without shader support. | Zero blur disables glass. Transparency preferences stay independent of glass, wallpaper selection and menu motion. No host changes. |
 | `THEMES` | [24](24.md) | Pending | Pending |
 | `CUSTOM_FONTS` | [24](24.md) | Pending | Pending |
 | `TEXT_SIZE` | [24](24.md) | Pending | Pending |
@@ -162,7 +176,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `COMMANDS` | [24](24.md) | Global Turbo and its optional MCP rule affect the selected AGY host, environment and active profile. Require a live settings read, explicit choice and confirmed hub write. Each Android installation remembers the decision locally for that owner. Chat has the same choice on non-cloud AGY sessions. [Source](../../app/src/main/java/ai/antigem/data/agent/agy/AgySecuritySettingsManager.kt), checks pending. | Pending |
 | `ANTIGRAVITY` | [23](23.md) | Pending | Pending |
 | `AGY_ACCOUNT` | [23](23.md) | Pending | Pending |
-| `AGY_ACCOUNTS` | [23](23.md) | Pending | Pending |
+| `AGY_ACCOUNTS` | [23](23.md) | Android client. The selected Antigravity host and environment own saved logins. Requires the existing bridge and account storage support. Local custom provider restrictions still apply. | Pending |
 | `AGY_PRIVACY` | [23](23.md) | Pending | Pending |
 | `AGY_RULES` | [23](23.md) | Inherits the AGY host and active profile from `COMMANDS`. Manual edits and removals take priority over the Turbo offer. Project presets and artifact review never create a global MCP grant. [Source](../../app/src/main/java/ai/antigem/data/agent/agy/AgyTurboMcp.kt), checks pending. | Pending |
 | `AGY_PROJECTS` | [23](23.md) | Pending | Pending |
@@ -281,7 +295,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `USAGE` | [10](10.md) | Pending | Pending |
 | `PROVIDERS` | [10](10.md) | Pending | Pending |
 | `PERMISSIONS` | [10](10.md) | Pending | Pending |
-| `MCP` | [10](10.md) | Pending | Pending |
+| `MCP` | [10](10.md) | Android client in existing Codex modes. The selected bridge’s Codex user config owns server definitions, enabled state and optional startup seconds. Reads, writes, reload and status checks require that same reachable bridge and Codex. No local fallback. | Shared Codex settings service, desktop UI pending |
 | `PLUGINS` | [10](10.md) | Pending | Pending |
 | `SKILLS` | [10](10.md) | Pending | Pending |
 
@@ -297,3 +311,13 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `BROWSER` | [19](19.md) | Pending | Pending |
 | `PERMISSIONS` | [19](19.md) | Pending | Pending |
 
+
+### Launcher capture actions · 30 December 2026
+
+**Pin Quick actions** and **Pin Voice notes** inherit HOME_CHATS availability, Android client and LOCAL launcher ownership. Both use the existing launcher pin request and signed HomeLinks. Pinning requires no host, assistant, microphone or accessibility grant. The destination checks capture capabilities separately at use time. Neither action changes a host or supplies a Jarvis setting.
+
+### Chat folder display and files · 30 December 2026
+
+Sidebar (CHAT_SIDEBAR) inherits Android client and LOCAL device ownership. Group chats by, folder filter, icon visibility and color, counts, running counts, subtitle names and drag handles are local display choices. The old workspace grouping preference still resolves to Project. The existing Jarvis workspace toggle selects Project or Date. No new MCP grants or host mutations.
+
+Back up chat folders and Restore chat folders use the Android document picker. They affect only this installation’s folder catalog and scoped assignment records. The user chooses the file and confirms replacement. No connection is required. No automatic device sync. A disconnected or incomplete history is never evidence for deleting an assignment.

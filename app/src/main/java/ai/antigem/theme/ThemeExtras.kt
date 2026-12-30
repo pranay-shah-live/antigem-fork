@@ -108,6 +108,7 @@ internal fun hasChatWallpaper(): Boolean =
 internal fun Modifier.chatWallpaper(
     previewFade: Float? = null,
     capture: Modifier = Modifier,
+    header: Dp = 0.dp,
     footer: Dp = 0.dp
 ): Modifier {
     val scheme = LocalChatScheme.current
@@ -149,42 +150,43 @@ internal fun Modifier.chatWallpaper(
         }
     }
     val wash = base.copy(alpha = fade)
-    // Capture the unmasked feed for the glass. Outside the controls, fade messages
-    // back into the very same wallpaper pixels, including the user's wallpaper fade.
-    val cover = if (footer <= 0.dp) Modifier else remember(layer, wash, footer) {
+    // Fade only the feed. Reuse the exact wallpaper (including its crop and wash)
+    // underneath both bands, before any blur capture, so sharp text cannot bleed
+    // through the controls and the art stays visible all the way to the bottom.
+    val cover = if (header <= 0.dp && footer <= 0.dp) Modifier else remember(layer, base, wash, header, footer) {
         Modifier.drawWithCache {
-            val top = (size.height - footer.roundToPx()).coerceAtLeast(0f)
-            val end = minOf(size.height, top + 32.dp.roundToPx())
-            if (end <= top) return@drawWithCache onDrawBehind {}
-            val transition = Rect(0f, top, size.width, end)
+            val head = header.toPx().coerceIn(0f, size.height)
+            val foot = (size.height - footer.toPx()).coerceIn(head, size.height)
+            val edge = minOf(12.dp.toPx(), (foot - head) / 2)
             val paint = Paint()
-            val mask = Brush.verticalGradient(
-                listOf(Color.Transparent, Color.Black), startY = top, endY = end
-            )
-            fun DrawScope.drawPaper() {
-                // Transparent pixels in a custom image must still hide scrolled text.
+            fun DrawScope.paper() {
                 drawRect(base)
                 drawLayer(layer)
                 drawRect(wash)
             }
+            fun DrawScope.blend(top: Float, bottom: Float, mask: Brush) {
+                clipRect(top = top, bottom = bottom) {
+                    drawContext.canvas.saveLayer(Rect(0f, top, size.width, bottom), paint)
+                    try {
+                        paper()
+                        drawRect(mask, blendMode = BlendMode.DstIn)
+                    } finally { drawContext.canvas.restore() }
+                }
+            }
+            val upper = if (head > 0 && edge > 0) Brush.verticalGradient(
+                listOf(Color.Black, Color.Transparent), startY = head, endY = head + edge) else null
+            val lower = if (foot < size.height && edge > 0) Brush.verticalGradient(
+                listOf(Color.Transparent, Color.Black), startY = foot - edge, endY = foot) else null
             onDrawWithContent {
                 drawContent()
-                // Only the short transition needs an isolated blend. Both draws
-                // reuse the cached art at its original position and scale.
-                clipRect(top = top, bottom = end) {
-                    drawContext.canvas.saveLayer(transition, paint)
-                    try {
-                        drawPaper()
-                        drawRect(mask, blendMode = BlendMode.DstIn)
-                    } finally {
-                        drawContext.canvas.restore()
-                    }
-                }
-                clipRect(top = end) { drawPaper() }
+                if (head > 0) clipRect(bottom = head) { paper() }
+                if (upper != null) blend(head, head + edge, upper)
+                if (lower != null) blend(foot - edge, foot, lower)
+                if (foot < size.height) clipRect(top = foot) { paper() }
             }
         }
     }
-    return then(cover).then(capture).then(drawing).background(wash)
+    return then(capture).then(cover).then(drawing).background(wash)
 }
 
 /**

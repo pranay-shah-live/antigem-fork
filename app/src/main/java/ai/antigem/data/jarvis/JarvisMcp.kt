@@ -1140,10 +1140,11 @@ object JarvisMcp {
         }
         if (n > 0) {
             val msgs = (JarvisTasks.backendOf(t.id)?.messages?.value?.takeIf { it.isNotEmpty() } ?: runCatching { JarvisController.readChat(t.id) }.getOrDefault(emptyList()))
-                .filter { it.content.isNotBlank() || it.toolCalls.isNotEmpty() }.takeLast(n)
+                .asReversed().asSequence().mapNotNull { m -> JarvisText.readable(m)?.let { m to it } }
+                .take(n).toList().asReversed()
             o.put("latest", JSONArray().apply {
-                msgs.forEach { m ->
-                    put(JSONObject().put("role", roleName(m)).put("text", cleanText(m.content, max)).apply {
+                msgs.forEach { (m, text) ->
+                    put(JSONObject().put("role", roleName(m)).put("text", shorten(text, max)).apply {
                         m.toolCalls.lastOrNull()?.let { tc -> put("last_tool", "${tc.name} ${tc.command.take(80)} (${tc.status.lowercase()})".trim()) }
                     })
                 }
@@ -1391,9 +1392,10 @@ object JarvisMcp {
 
     private fun cleanText(s: String, max: Int): String {
         // what was written, without the model's thinking, tool markers, error cards or hidden notes
-        val collapsed = JarvisText.report(s)
-        return if (collapsed.length > max) collapsed.take(max) + "…" else collapsed
+        return shorten(JarvisText.report(s), max)
     }
+
+    private fun shorten(text: String, max: Int) = if (text.length > max) text.take(max) + "…" else text
 
     private suspend fun getChat(args: JSONObject): JSONObject {
         val id = resolveId(args) ?: return error("No chat on screen. Give an id.")
@@ -1406,7 +1408,9 @@ object JarvisMcp {
             put("message_count", msgs.size)
             put("waiting_permissions", JSONArray().apply { pending.forEach { put(JSONObject().put("key", it.key).put("what", it.summary).put("risk", it.risk.name.lowercase())) } })
             put("last_messages", JSONArray().apply {
-                msgs.takeLast(3).forEach { put(JSONObject().put("role", roleName(it)).put("text", cleanText(it.content, 300))) }
+                msgs.asReversed().asSequence().mapNotNull { m ->
+                    JarvisText.readable(m)?.let { JSONObject().put("role", roleName(m)).put("text", shorten(it, 300)) }
+                }.take(3).toList().asReversed().forEach { put(it) }
             })
         })
     }
@@ -1416,20 +1420,19 @@ object JarvisMcp {
         var msgs = if (vm.currentConversation.value?.id == id && !vm.hasOlderMessages(id)) vm.messages.value else JarvisController.readChat(id)
         val role = args.optString("role", "all")
         if (role != "all") msgs = msgs.filter { roleName(it) == role }
-        msgs = msgs.filter { it.content.isNotBlank() || it.toolCalls.isNotEmpty() }
-        if (msgs.isEmpty()) {
+        val readable = msgs.mapNotNull { m -> JarvisText.readable(m)?.let { m to it } }
+        if (readable.isEmpty()) {
             return error(if (role != "all") "That chat has no $role messages." else
                 "Nothing could be read from chat \"$id\". Check the id (jarvis_task_list or jarvis_list_chats give the full one); a chat that was just created may need a moment.")
         }
         val fromEnd = args.optBoolean("from_end", true)
-        val ordered = if (fromEnd) msgs.reversed() else msgs
+        val ordered = if (fromEnd) readable.asReversed() else readable
         val max = args.optInt("max_chars", 800).coerceIn(100, 30_000)
         val tools = args.optBoolean("include_tools")
-        val items = ordered.map { m ->
+        val items = ordered.map { (m, whole) ->
             JSONObject().apply {
                 put("role", roleName(m))
-                val whole = JarvisText.report(m.content)
-                put("text", if (whole.length > max) whole.take(max) + "…" else whole)
+                put("text", shorten(whole, max))
                 if (whole.length > max) { put("chars", whole.length); put("cut", true) }
                 if (tools && m.toolCalls.isNotEmpty()) put("tools", JSONArray().apply {
                     m.toolCalls.take(12).forEach { t -> put(JSONObject().put("name", t.name).put("command", t.command.take(160)).put("status", t.status)) }
@@ -1629,11 +1632,31 @@ object JarvisMcp {
 
     /** [key]'s value now, null when unknown or unreadable. */
     internal suspend fun searchValue(key: String): Any? =
-        settings.firstOrNull { it.key == key }?.let { s -> runCatching { s.get() }.getOrNull() }
+        settings.firstOrNull { it.key == key }?.let { s ->
+            runCatching {
+                // These chat flows are WhileSubscribed. Their synchronous mirrors are updated
+                // before DataStore returns, even when only the search overlay is visible.
+                when (key) {
+                    "group_agent_steps" -> vm.authPreferences.getGroupAgentStepsSync()
+                    "group_steps_min" -> vm.authPreferences.getGroupStepsMinSync()
+                    "show_message_stats" -> vm.authPreferences.getShowMessageStatsSync()
+                    else -> s.get()
+                }
+            }.getOrNull()
+        }
 
     /** The user changed [key] from a search result (no Jarvis permission involved). Null = done, else the problem. */
-    internal suspend fun searchSet(key: String, value: String): String? =
-        settings.firstOrNull { it.key == key }?.set?.let { set -> runCatching { set(value) }.getOrElse { it.message ?: "failed" } } ?: "read-only"
+    internal suspend fun searchSet(key: String, value: String): String? {
+        // The setter itself returns null on success. Only a missing setter means read-only.
+        val set = settings.firstOrNull { it.key == key && !it.readOnly }?.set ?: return "read-only"
+        return try {
+            set(value)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            failure.message ?: "failed"
+        }
+    }
 
     private val settings: List<Setting> by lazy {
         listOf(

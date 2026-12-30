@@ -78,7 +78,7 @@ internal fun UpdateSettingsScreen(agentsFirst: Boolean = false) {
             onDismissRequest = { betaConfirm = null },
             properties = DialogProperties(dismissOnClickOutside = false),
             title = { Text(if (permanent) t.alwaysBeta else t.getBetaUpdates) },
-            text = { Text(if (permanent) t.permanentBetaWarning else t.temporaryBetaWarning) },
+            text = { SettingsDialogText(if (permanent) t.permanentBetaWarning else t.temporaryBetaWarning) },
             confirmButton = {
                 Button(
                     onClick = {

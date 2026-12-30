@@ -3,15 +3,17 @@ package ai.antigem.ui.settings
 import ai.antigem.i18n.L
 import ai.antigem.theme.AppTheme
 import ai.antigem.theme.ChatWallpaper
+import ai.antigem.theme.EtaSurface
 import ai.antigem.theme.LocalChatScheme
 import ai.antigem.theme.LocalUiSurfaceConfig
 import ai.antigem.theme.chatWallpaper
 import ai.antigem.theme.chatWallpaperMinimumFade
 import ai.antigem.theme.themeCardWallpaper
+import ai.antigem.ui.components.ComposerPreview
+import ai.antigem.ui.components.LocalChatPage
 import ai.antigem.ui.components.capturePage
 import ai.antigem.ui.components.rememberFilePickerLauncher
 import ai.antigem.ui.components.rememberPane
-import ai.antigem.ui.components.uiGlassPanel
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.LocalSettingsSearchNav
 import ai.antigem.ui.settings.search.SearchableSetting
@@ -37,10 +39,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -56,21 +63,12 @@ internal fun ChatWallpaperPage() {
     val ready = LocalSettingsReady.current
     val dark = LocalChatScheme.current.theme.dark
     val state = rememberLazyListState()
-    // The first catalog access also initializes the legacy palettes. Wait for the slide
-    // and keep the loaded list mounted on the way out to preserve the scroll position.
-    val catalog by produceState<List<AppTheme>?>(null, ready) {
+    // Only the gallery needs the legacy palettes. Keep controls and the lazy list mounted
+    // during the first background load, and show a warm catalog even during the slide.
+    val catalog by produceState(ChatWallpaper.loadedScenes, ready) {
         if (ready && value == null) value = withContext(Dispatchers.Default) { ChatWallpaper.scenes }
     }
-    val scenes = catalog
-    if (scenes == null) {
-        Column(Modifier.fillMaxWidth().padding(settingsPadding(state, true))) {
-            SettingsCardRow {
-                Text(L.common.loading, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        return
-    }
-
+    val scenes = catalog.orEmpty()
     val selection = ChatWallpaper.selection
     val picture = selection == ChatWallpaper.PICTURE
     val saving = ChatWallpaper.saving
@@ -89,7 +87,7 @@ internal fun ChatWallpaperPage() {
             else -> 2
         }
         val rows = remember(scenes, dark, columns) { scenes.sortedBy { it.dark != dark }.chunked(columns) }
-        if (ready && nav != null && target != null) LaunchedEffect(target, rows) {
+        if (ready && catalog != null && nav != null && target != null) LaunchedEffect(target, rows) {
             val index = when (target.row) {
                 "settings.alpha.preview", "settings.chatWallpaper.fade", "settings.chatWallpaper.soften" -> 0
                 else -> {
@@ -101,7 +99,7 @@ internal fun ChatWallpaperPage() {
         }
         SettingsList(Modifier.selectableGroup(), state) {
             item("preview") {
-                WallpaperAdjustments(selection, dark)
+                WallpaperAdjustments(selection, dark, catalog != null)
                 Spacer(Modifier.height(SettingsGap))
             }
             item("background") {
@@ -157,21 +155,26 @@ internal fun ChatWallpaperPage() {
 }
 
 @Composable
-private fun WallpaperAdjustments(selection: String, dark: Boolean) {
+private fun WallpaperAdjustments(selection: String, dark: Boolean, hasCatalog: Boolean) {
     val picture = selection == ChatWallpaper.PICTURE
+    val available = hasCatalog || picture || selection == ChatWallpaper.NONE
+    val scene = if (available) ChatWallpaper.scene(dark) else null
     val name = when (selection) {
-        ChatWallpaper.AUTOMATIC -> L.settings.chatWallpaper.automatic
+        ChatWallpaper.AUTOMATIC -> listOfNotNull(L.settings.chatWallpaper.automatic, scene?.name).joinToString(" · ")
         ChatWallpaper.PICTURE -> L.settings.chatWallpaper.picture
-        else -> ChatWallpaper.scene(dark)?.name ?: L.settings.chatWallpaper.none
+        ChatWallpaper.NONE -> L.settings.chatWallpaper.none
+        else -> scene?.name ?: if (hasCatalog) L.settings.chatWallpaper.none else L.common.loading
     }
     val saved = if (picture) ChatWallpaper.fade else ChatWallpaper.artFade
     var fade by remember(selection, saved) { mutableFloatStateOf(saved) }
-    val minimum = chatWallpaperMinimumFade()
+    val minimum = if (available) chatWallpaperMinimumFade() else 0f
+    val effective = L.settings.chatWallpaper.fadeValue((maxOf(minimum, fade) * 100).roundToInt())
+    val description = if (!available || selection == ChatWallpaper.NONE) name else "$name · $effective"
     SettingsCardRow {
         SearchableSetting(SettingsSection.CHAT_WALLPAPER, L.settings.alpha.preview, keywords = "wallpaper glass") {
-            Column {
+            Column(Modifier.clearAndSetSemantics { contentDescription = "${L.settings.alpha.preview}. $description" }) {
                 SettingsGroupLabel(L.settings.alpha.preview)
-                WallpaperPreview(name, fade)
+                WallpaperPreview(fade, available)
             }
         }
         SearchableSetting(SettingsSection.CHAT_WALLPAPER, L.settings.chatWallpaper.fade,
@@ -209,8 +212,9 @@ private fun WallpaperChoice(scene: AppTheme, selected: Boolean, enabled: Boolean
             .clip(RoundedCornerShape(12.dp)).themeCardWallpaper(scene, LocalSettingsReady.current))
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (selected) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = colors.primary)
-            Text(scene.name, style = MaterialTheme.typography.labelLarge,
+            // Reserve the checkmark so selecting a scene never rewraps its label.
+            Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = colors.primary.copy(alpha = if (selected) 1f else 0f))
+            Text(scene.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
                 color = if (selected) colors.primary else colors.onSurface)
         }
     }
@@ -241,22 +245,33 @@ private fun Modifier.wallpaperTarget(id: String): Modifier = when (id) {
 
 /** Sample only this bounded wallpaper layer, never the real conversation or the Settings list. */
 @Composable
-private fun WallpaperPreview(name: String, fade: Float) {
-    val colors = LocalChatScheme.current.material
-    val page = if (LocalSettingsReady.current && LocalUiSurfaceConfig.current.live)
+private fun WallpaperPreview(fade: Float, available: Boolean) {
+    val scheme = LocalChatScheme.current
+    val colors = scheme.material
+    val page = if (available && LocalSettingsReady.current && LocalUiSurfaceConfig.current.live)
         rememberPane(colors.surface) else null
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(136.dp)
-        .clip(RoundedCornerShape(12.dp)).clearAndSetSemantics { contentDescription = name }) {
-        Spacer(Modifier.matchParentSize().capturePage(page).chatWallpaper(previewFade = fade))
-        Text(L.settings.eta.empty, Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.titleMedium, color = colors.onSurface, maxLines = 1)
-        val shape = RoundedCornerShape(24.dp)
-        val panel = if (page == null) Modifier.background(colors.surfaceContainerHigh, shape)
-            else Modifier.uiGlassPanel(page, shape)
-        Box(Modifier.align(Alignment.BottomCenter).padding(12.dp).fillMaxWidth().height(44.dp).then(panel),
-            contentAlignment = Alignment.CenterStart) {
-            Text(L.settings.glass.specimen, Modifier.padding(horizontal = 16.dp),
-                color = colors.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp))) {
+        val backdrop = if (available) Modifier.chatWallpaper(previewFade = fade) else Modifier.background(colors.surface)
+        Spacer(Modifier.matchParentSize().capturePage(page).then(backdrop))
+        // Match the window's chat proportions. Allow the prompt and composer to grow together
+        // at large font scales instead of pinning them to overlapping coordinates.
+        val density = LocalDensity.current
+        val width = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
+        val scale = (constraints.maxWidth.toFloat() / width).coerceIn(.72f, 1f)
+        EtaSurface(scheme) {
+            CompositionLocalProvider(
+                LocalChatPage provides page,
+                LocalDensity provides Density(density.density * scale, density.fontScale)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text(L.chat.screen.whatAreWeBuilding, Modifier.padding(horizontal = 24.dp),
+                        fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-.55).sp,
+                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = colors.onSurface)
+                    ComposerPreview()
+                }
+            }
         }
     }
 }

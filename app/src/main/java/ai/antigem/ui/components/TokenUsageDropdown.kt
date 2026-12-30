@@ -83,25 +83,13 @@ internal fun TokenUsageTelemetryPill(
     val showCost by ReplyCostSetting.show.collectAsState()
     val colors = MaterialTheme.colorScheme
     val cost = usage.costUsd?.takeIf { showCost && it > 0 }?.let(::formatCost)
-    val label = buildList {
-        add(L.components.a11y.tokenUsage(usage.promptTokens, usage.outputTokens))
-        if (usage.cachedTokens > 0) add("${L.components.tokenUsageDetails.cacheRead} ${usage.cachedTokens} (${usage.cacheReadPercent}%)")
-        if (usage.durationMs > 0) add("${L.components.tokenUsageDetails.time} ${formatDuration(usage.durationMs)}")
-        if (cost != null) add("${L.components.tokenUsageDetails.cost} $cost")
-        if (model != null) add("${L.components.tokenUsageDetails.model} $model")
-        if (usage.isEstimated) add(L.components.tokenUsageDetails.tokenCountsAreEstimates)
-    }.joinToString(", ")
+    val label = replyUsageLabel(usage, cost, model)
     val visual: @Composable () -> Unit = {
         Row(
             Modifier.heightIn(min = 28.dp).padding(horizontal = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (usage.isEstimated) Text("≈", style = metricStyle, color = colors.onSurfaceVariant)
-            UsageMetric(Icons.Outlined.ArrowDownward, compactTokens(usage.promptTokens))
-            UsageMetric(Icons.Outlined.ArrowUpward, compactTokens(usage.outputTokens))
-            if (usage.cachedTokens > 0) UsageMetric(Icons.Outlined.Bolt, compactTokens(usage.cachedTokens))
-            if (!compact && usage.durationMs > 0) UsageMetric(Icons.Outlined.Schedule, formatDuration(usage.durationMs))
-            if (cost != null) Text(cost, style = metricStyle, color = colors.primary, maxLines = 1)
+            ReplyUsageMetrics(usage, cost, compact)
             if (!compact && model != null) {
                 Text(shortModelName(model), Modifier.weight(1f, fill = false), style = metricStyle,
                     color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -131,6 +119,28 @@ internal fun TokenUsageTelemetryPill(
             ReplyDetails(usage, model, onViewPayload) { open = false }
         }
     }
+}
+
+/** Use the same ordered metrics in the reply and its inert, wrapping Settings sample. */
+internal fun replyUsageLabel(usage: TokenUsage, cost: String?, model: String?) =
+    buildList {
+        add(L.components.a11y.tokenUsage(usage.promptTokens, usage.outputTokens))
+        if (usage.cachedTokens > 0) add("${L.components.tokenUsageDetails.cacheRead} ${usage.cachedTokens} (${usage.cacheReadPercent}%)")
+        if (usage.durationMs > 0) add("${L.components.tokenUsageDetails.time} ${formatDuration(usage.durationMs)}")
+        if (cost != null) add("${L.components.tokenUsageDetails.cost} $cost")
+        if (model != null) add("${L.components.tokenUsageDetails.model} $model")
+        if (usage.isEstimated) add(L.components.tokenUsageDetails.tokenCountsAreEstimates)
+    }.joinToString(", ")
+
+@Composable
+internal fun ReplyUsageMetrics(usage: TokenUsage, cost: String?, compact: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    if (usage.isEstimated) Text("≈", style = metricStyle, color = colors.onSurfaceVariant)
+    UsageMetric(Icons.Outlined.ArrowDownward, compactTokens(usage.promptTokens))
+    UsageMetric(Icons.Outlined.ArrowUpward, compactTokens(usage.outputTokens))
+    if (usage.cachedTokens > 0) UsageMetric(Icons.Outlined.Bolt, compactTokens(usage.cachedTokens))
+    if (!compact && usage.durationMs > 0) UsageMetric(Icons.Outlined.Schedule, formatDuration(usage.durationMs))
+    if (cost != null) Text(cost, style = metricStyle, color = colors.primary, maxLines = 1)
 }
 
 @Composable

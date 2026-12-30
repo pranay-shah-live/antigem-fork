@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -132,7 +133,7 @@ fun CodexSettingsScreen(
         backend.refreshCliJob()
         reload()
     }
-    if (page == CodexSettingsPage.ACCOUNT && ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(jobRunning) { if (!jobRunning && job != null) reload() }
+    // The backend refreshes status when a CLI job ends, including failures.
 
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
@@ -326,7 +327,7 @@ fun CodexSettingsScreen(
 
         // ---- usage
         if (page == CodexSettingsPage.USAGE) {
-            if (page == CodexSettingsPage.ACCOUNT && ai.antigem.ui.settings.LocalSettingsReady.current) LaunchedEffect(Unit) { backend.refreshRateLimits() }
+            // Account refresh already populates the limits. Keep the explicit usage refresh below.
             ClaudeCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -364,7 +365,7 @@ fun CodexSettingsScreen(
         if (page == CodexSettingsPage.PERMISSIONS) ClaudeCard(Modifier.searchableSetting(
             SettingsSection.CODEX_PAGE, L.common.approvals, hint = L.codex.settings.whatCodexAsksBeforeActingEach,
             keywords = "permission mode sandbox ask auto", page = "PERMISSIONS"
-        )) {
+        ).selectableGroup()) {
             Text(L.common.approvals, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(L.codex.settings.whatCodexAsksBeforeActingEach,
                 fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))

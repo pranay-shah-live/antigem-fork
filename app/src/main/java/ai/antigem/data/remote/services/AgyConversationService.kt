@@ -65,9 +65,11 @@ class AgyConversationService {
                     val frameList = mutableListOf<Conversation>()
                     val removedIds = response.deletes.toMutableSet()
 
-                    for ((cid, summaryObj) in response.updates) {
-                        // what the chat waits for and the step it is on, for notifications (idle chats: one map read)
-                        if (!cloud) ai.antigem.data.attention.AttentionHub.onAgySummary(cid, summaryObj)
+                    val updates = response.updates
+                    val sideType = exa.language_server_pb.CortexTrajectoryType.CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION
+                    val visible = if (updates.values.none { it.trajectory_type == sideType }) updates
+                        else updates.filterValues { it.trajectory_type != sideType }
+                    for ((cid, summaryObj) in visible) {
                         val annotations = summaryObj.annotations
                         if (annotations != null) lastAnnotations[cid] = annotations else lastAnnotations.remove(cid)
                         val annTitle = annotations?.title?.takeIf { it.isNotBlank() }
@@ -76,7 +78,10 @@ class AgyConversationService {
                         val status = summaryObj.status
                         val isDeleted = status == CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED && summaryObj.killed
 
-                        val hasContent = (annTitle != null || rawSummary != null || stepCount > 0) && !isDeleted
+                        // Remote agents can send a status/approval before there is a title or step count.
+                        val cloudStatus = cloud && (status != CascadeRunStatus.CASCADE_RUN_STATUS_UNSPECIFIED ||
+                            summaryObj.not_fully_idle || summaryObj.waiting_steps.isNotEmpty())
+                        val hasContent = (annTitle != null || rawSummary != null || stepCount > 0 || cloudStatus) && !isDeleted
                         if (!hasContent) {
                             removedIds.add(cid)
                             continue
@@ -143,8 +148,9 @@ class AgyConversationService {
                             )
                         )
                     }
-                    if (!cloud) ai.antigem.data.attention.AttentionHub.onAgyRemoved(removedIds)
-                    emit(SummariesUpdate(frameList, removedIds))
+                    emit(SummariesUpdate(frameList, removedIds, visible))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Error processing conversation updates: ${e.message}", e)
                 }

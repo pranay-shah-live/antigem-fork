@@ -1,6 +1,9 @@
 package ai.antigem.ui.claude
 
 import ai.antigem.ui.components.ChatPickerSheet
+import ai.antigem.ui.settings.components.inSettingsPage
+import ai.antigem.ui.settings.components.settingsFocusRing
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -99,6 +105,21 @@ internal fun PickerOption(
     icon: ImageVector? = null,
     leading: (@Composable () -> Unit)? = null
 ) {
+    if (inSettingsPage() && leading == null) {
+        // Keep the title width constant when a different permission is selected.
+        Row(Modifier.fillMaxWidth().settingsFocusRing()
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 52.dp).padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
+                Text(description, fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            RadioButton(selected, onClick = null)
+        }
+        return
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),

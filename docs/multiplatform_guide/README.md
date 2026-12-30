@@ -6,6 +6,8 @@ Keep one implementation of portable features and preserve native Android perform
 
 [Device Link guide](../device_link_guide/README.md) · [Architecture](../device_link_guide/ARCHITECTURE.md) · [Headless VPS](../device_link_guide/SERVER.md) · [Migration](../device_link_guide/MIGRATION.md)
 
+The [universal ACP app plan](../acp_docs/README.md) tracks external agent support separately. See its [shared dependencies](../acp_docs/ARCHITECTURE.md#alignment) before changing agent, Settings or host interfaces. The ACP track leaves the combined phase sequence and totals unchanged.
+
 The first linked service is a scoped project list in DL09. The first desktop chat is [10](10.md). Standalone startup follows in [21](21.md), multi-device sessions in [22](22.md) and quick sharing in DL12. Desktop distribution comes after the Android comparison. A milestone is not full parity.
 
 ## One phase at a time

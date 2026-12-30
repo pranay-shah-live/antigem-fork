@@ -67,19 +67,19 @@ private data class NetcapApp(val pkg: String, val label: String)
 private fun loadNetcapApps(context: Context, includeSystem: Boolean): List<NetcapApp> {
     val pm = context.packageManager
     val own = context.packageName
-    val pkgs: Collection<String> = if (includeSystem) {
+    // Both queries already return ApplicationInfo. Avoid a second package-manager call for
+    // every label, and do not enumerate non-launcher packages until the user asks for them.
+    val apps = if (includeSystem) {
         @Suppress("DEPRECATION")
-        pm.getInstalledApplications(0).map { it.packageName }
+        pm.getInstalledApplications(0)
     } else {
         @Suppress("DEPRECATION")
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .map { it.activityInfo.packageName }.toSet()
+            .map { it.activityInfo.applicationInfo }.distinctBy { it.packageName }
     }
-    return pkgs.filter { it != own }.map { pkg ->
-        val label = runCatching {
-            @Suppress("DEPRECATION")
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        }.getOrDefault(pkg)
+    return apps.filter { it.packageName != own }.map { info ->
+        val pkg = info.packageName
+        val label = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(pkg)
         NetcapApp(pkg, label)
     }.sortedBy { it.label.lowercase() }
 }
@@ -101,8 +101,7 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
     val featureOn by NetcapFeature.on.collectAsState()
     val active by NetcapFeature.active.collectAsState()
     // a downloaded build fetches the engine only when asked (the Download button below)
-    var installed by remember { mutableStateOf(NetcapManager.engineInstalled(context)) }
-    LaunchedEffect(st.engine) { installed = NetcapManager.engineInstalled(context) }
+    val installed = remember(context, st.engine) { NetcapManager.engineInstalled(context) }
     val foreground = setupForeground()
     val target = LocalSettingsSearchNav.current?.target?.row
     val needsDownload = !active || (!installed && st.engine != NetcapManager.Engine.RUNNING)
@@ -307,7 +306,7 @@ internal fun NetcapSettingsScreen(cardBg: Color, cardBorder: BorderStroke) {
                         Text(S.rootLeftover, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                     }
                     if (mode == NetcapRootCapture.Mode.ROOT || leftover) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsActions {
                             if (mode == NetcapRootCapture.Mode.ROOT) {
                                 TextButton(onClick = { rootCommands = NetcapRootCapture.startPreview(context, selected.toList()) }) {
                                     Text(L.netcap.cert.showCommands)
@@ -519,20 +518,26 @@ private fun CaptureApps(selected: List<String>, onDismiss: () -> Unit, apply: (L
     val draft = rememberSetupChoices(*selected.toTypedArray())
     var query by rememberSaveable { mutableStateOf("") }
     var system by rememberSaveable { mutableStateOf(false) }
-    var apps by remember(system) { mutableStateOf<List<NetcapApp>?>(null) }
+    val foreground = setupForeground()
+    val lists = remember(context, foreground) { mutableStateMapOf<Boolean, List<NetcapApp>>() }
+    val apps = lists[system]
     var failed by remember(system) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    if (setupForeground()) LaunchedEffect(system, attempt) {
+    if (foreground && apps == null) LaunchedEffect(system, attempt) {
         failed = false
-        apps = withContext(Dispatchers.IO) { runCatching { loadNetcapApps(context, system) }.getOrNull() }
-        failed = apps == null
+        val includeSystem = system
+        val result = withContext(Dispatchers.IO) { runCatching { loadNetcapApps(context, includeSystem) }.getOrNull() }
+        if (result == null) failed = true else lists[includeSystem] = result
     }
     val T = L.netcap.screen
-    val shown = remember(apps, query, system) {
+    val candidates = remember(apps, selected) {
         val available = apps.orEmpty().associateBy { it.pkg }
-        val all = selected.distinct().map { available[it] ?: NetcapApp(it, it) } + apps.orEmpty().filter { it.pkg !in selected }
+        val saved = selected.toSet()
+        saved.map { available[it] ?: NetcapApp(it, it) } + apps.orEmpty().filter { it.pkg !in saved }
+    }
+    val shown = remember(candidates, query) {
         val q = query.trim()
-        all.filter { it.label.contains(q, true) || it.pkg.contains(q, true) }
+        if (q.isEmpty()) candidates else candidates.filter { it.label.contains(q, true) || it.pkg.contains(q, true) }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

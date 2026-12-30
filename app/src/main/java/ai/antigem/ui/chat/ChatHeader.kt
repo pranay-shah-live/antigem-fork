@@ -77,7 +77,8 @@ internal fun ChatHeader(
     drawerActions: ClaudeDrawerActions,
     onFork: (String) -> Unit,
     onDelete: (String) -> Unit,
-    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop?,
+    folderDraft: Conversation? = null
 ) {
     val context = LocalContext.current
     val ink = MaterialTheme.colorScheme.onSurface
@@ -168,8 +169,18 @@ internal fun ChatHeader(
         )
         ChatHeaderActionsMenu(
             anchor = more, conv = menuTarget, expanded = menuOpen, onDismiss = { menuOpen = false },
-            singleAction = menuTarget == null && hidden.size == 1 && !compactActions,
+            singleAction = menuTarget == null && folderDraft == null && hidden.size == 1 && !compactActions,
             globalActions = {
+                val folders = ai.antigem.ui.drawer.LocalFolderActions.current
+                if (folderDraft != null && folders != null) {
+                    val book by folders.controller.book.collectAsState()
+                    val assigned = book.index.folder(folderDraft.agent, folderDraft.id)
+                    val name = book.index.byId[assigned]?.name ?: L.drawer.chatHistoryDrawer.general
+                    ChatMenuRow(L.folders.draftFolder(name), Icons.Outlined.FolderOpen) {
+                        menuOpen = false
+                        folders.pick(folderDraft)
+                    }
+                }
                 hidden.forEach { id ->
                     ChatMenuRow(label(id), shortcutIcon(id)) {
                         menuOpen = false
@@ -218,7 +229,7 @@ internal fun ChatHeader(
     }
 }
 
-private fun shortcutIcon(id: String): ImageVector = when (id) {
+internal fun shortcutIcon(id: String): ImageVector = when (id) {
     "newchat" -> NewChatIcon
     "ide" -> Icons.Outlined.Code
     "browser" -> Icons.Outlined.Language

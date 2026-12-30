@@ -46,8 +46,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.i18n.L
 import ai.antigem.theme.ClaudeTerracotta
 import ai.antigem.ui.claude.ClaudeCard
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
+import ai.antigem.ui.settings.components.settingsToggle
 import kotlinx.serialization.Serializable
 import org.json.JSONObject
 import java.util.Locale
@@ -211,15 +210,15 @@ fun AgentUninstallDialog(
                                 verticalAlignment = Alignment.Top,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .toggleRowSemantics(deleteData, { deleteData = it }, role = Role.Checkbox)
+                                    .settingsToggle(deleteData, { deleteData = it }, role = Role.Checkbox)
                                     .padding(vertical = 4.dp)
                             ) {
                                 Checkbox(
                                     checked = deleteData,
-                                    onCheckedChange = { deleteData = it },
-                                    modifier = Modifier.mergedIntoRow()
+                                    onCheckedChange = null,
+                                    modifier = Modifier.padding(top = 3.dp, end = 10.dp)
                                 )
-                                Column(Modifier.padding(top = 2.dp)) {
+                                Column(Modifier.weight(1f).padding(top = 2.dp)) {
                                     Text(L.agents.agentUninstallUi.alsoDeleteChatsSettingsAndLogin, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text(
                                         if (dataSize.isNotBlank()) "$dataPathSummary ($dataSize)" else dataPathSummary,

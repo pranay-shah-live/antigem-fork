@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -20,10 +18,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,8 +34,7 @@ import ai.antigem.ui.settings.StepCard
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.searchableSetting
 import ai.antigem.ui.settings.search.searchDependency
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
+import ai.antigem.ui.settings.components.SettingsSwitch
 
 /** Settings → Android Automation → 4. Virtual screen (Android 11+; docs/vscreen/04-preview-ui.md). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,25 +52,22 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
         searchDependency(!enabled, "vscreen.settingsCard.useVirtualScreen", L.vscreen.settingsCard.useVirtualScreen) {
             it.startsWith("vscreen.settingsCard.")
         }
-        Row(Modifier.searchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.useVirtualScreen)
-            .toggleable(enabled, enabled = enabled || accessReady, role = Role.Switch) { on ->
-                VScreen.setEnabled(context, on); enabled = on
-            }, verticalAlignment = Alignment.CenterVertically) {
-            Text(L.vscreen.settingsCard.useVirtualScreen, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Switch(
-                checked = enabled,
-                // needs shell access to turn on; turning off always works
-                enabled = enabled || accessReady,
-                onCheckedChange = null
-            )
-        }
+        // Needs shell access to turn on. Turning off always works.
+        SettingsSwitch(L.vscreen.settingsCard.useVirtualScreen, enabled, { on ->
+            VScreen.setEnabled(context, on)
+            enabled = on
+        }, enabled = enabled || accessReady, compact = true, horizontalPadding = 0.dp,
+            modifier = Modifier.searchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.useVirtualScreen))
         if (!accessReady) Text(L.vscreen.settingsCard.needsShellAccess, fontSize = 12.sp, color = Amber)
         if (!enabled) return@StepCard
 
         Text(L.vscreen.settingsCard.size, modifier = Modifier.searchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.size), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val dimensions = remember(context, LocalConfiguration.current) {
+            VScreen.Size.entries.associateWith { VScreen.pixelsFor(context, it) }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VScreen.Size.entries.forEach { s ->
-                val (w, h, _) = remember(s) { VScreen.pixelsFor(context, s) }
+                val (w, h, _) = dimensions.getValue(s)
                 val label = when (s) {
                     VScreen.Size.LIGHT -> L.vscreen.settingsCard.light
                     VScreen.Size.BALANCED -> L.vscreen.settingsCard.balanced
@@ -86,7 +80,7 @@ fun VScreenSettingsCard(cardBg: Color, cardBorder: BorderStroke, accessReady: Bo
                 )
             }
         }
-        if (state.running && VScreen.pixelsFor(context, size).first != state.width) Hint(L.vscreen.settingsCard.sizeNextStart)
+        if (state.running && dimensions.getValue(size).first != state.width) Hint(L.vscreen.settingsCard.sizeNextStart)
 
         Text(L.vscreen.settingsCard.stopAfterIdle, modifier = Modifier.searchableSetting(SettingsSection.ANDROID_AUTOMATION, L.vscreen.settingsCard.stopAfterIdle), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

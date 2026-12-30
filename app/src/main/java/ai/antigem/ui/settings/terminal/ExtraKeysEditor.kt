@@ -7,7 +7,6 @@ import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.SettingsSection.*
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.connections.ConnectionCard
-import ai.antigem.ui.settings.connections.ConnectionColumn
 import ai.antigem.ui.settings.home.DirectoryLinks
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchDependency
@@ -33,9 +32,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 
 @Composable
@@ -44,26 +46,44 @@ internal fun KeyboardPreferences(prefs: AuthPreferences, writes: CoroutineScope,
     val rows = remember(json) { TerminalExtraKeys.parseOrDefault(json) }
     val chars by prefs.terminalCharBasedInput.collectAsState(initial = prefs.getTerminalCharBasedInputSync())
     var echo by remember(rows) { mutableStateOf<String?>(null) }
-    ConnectionCard {
-        Text(L.settings.alpha.preview)
+    SettingsCardRow {
+        SettingsGroupLabel(L.settings.alpha.preview)
         // Only the renderer and touch handling are shared. PASTE, macros and drawer
         // actions just echo their labels, with no clipboard, IME or session access.
-        Column(Modifier.fillMaxWidth().background(ThemeTerminal.bg, RoundedCornerShape(10.dp)).padding(6.dp)) {
-            rows.take(2).forEach { row ->
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    row.forEach { spec ->
-                        val label = TerminalExtraKeys.label(spec)
-                        val popup = spec.popup?.let(TerminalExtraKeys::label)
-                        ExtraKey(label, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).width(54.dp),
-                            popupLabel = popup, onPopup = popup?.let { { echo = terminalKeySpokenName(it) } }) {
-                            echo = terminalKeySpokenName(label)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .background(ThemeTerminal.bg, RoundedCornerShape(10.dp)).padding(horizontal = 4.dp, vertical = 3.dp)) {
+            val width = maxWidth
+            val minWidth = with(LocalDensity.current) { 44.sp.toDp().coerceAtLeast(48.dp) }
+            val height = with(LocalDensity.current) { 32.sp.toDp().coerceAtLeast(48.dp) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                rows.take(2).forEach { row ->
+                    // Match the terminal's equal-width cells. Scroll only when the row cannot
+                    // otherwise offer a labelled, 48 dp touch target for every key.
+                    val cell = ((width - 2.dp * (row.size - 1)) / row.size).coerceAtLeast(minWidth)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        row.forEach { spec ->
+                            val label = TerminalExtraKeys.label(spec)
+                            val popup = spec.popup?.let(TerminalExtraKeys::label)
+                            ExtraKey(label, modifier = Modifier.size(cell, height),
+                                popupLabel = popup, onPopup = popup?.let { { echo = terminalKeySpokenName(it) } }) {
+                                echo = terminalKeySpokenName(label)
+                            }
                         }
                     }
                 }
             }
         }
-        Text(echo?.let { L.settings.terminal.pressed(it) } ?: L.settings.terminal.tryKeys,
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 2)
+        val feedback = echo?.let { L.settings.terminal.pressed(it) }
+        Box(Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
+            .clearAndSetSemantics {
+                contentDescription = feedback ?: L.settings.terminal.tryKeys
+                liveRegion = LiveRegionMode.Polite
+            }) {
+            Text(L.settings.terminal.tryKeys, Modifier.alpha(if (feedback == null) 1f else 0f),
+                style = MaterialTheme.typography.bodyMedium)
+            if (feedback != null) Text(feedback, style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
     DirectoryLinks(TERMINAL_KEYS to Icons.Outlined.Keyboard, open = open)
     SettingsCardRow {
@@ -166,7 +186,7 @@ private fun LayoutStrip(draft: KeyDraft, prefs: AuthPreferences, writes: Corouti
     rows.forEachIndexed { ri, keys ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val title = L.settings.extraKeys.rowNumber(ri + 1)
-            Box(Modifier.size(48.dp).then(drag(ri, -1)).selectable(ri == r && i < 0, !saving, Role.Button) {
+            Box(Modifier.size(48.dp).then(drag(ri, -1)).settingsFocusRing().selectable(ri == r && i < 0, !saving, Role.Button) {
                 select(ri)
             }.semantics { contentDescription = title }, contentAlignment = Alignment.Center) {
                 Icon(if (ri == r && i < 0) Icons.Outlined.Check else Icons.Outlined.DragHandle, null)
@@ -178,13 +198,16 @@ private fun LayoutStrip(draft: KeyDraft, prefs: AuthPreferences, writes: Corouti
                     val picked = ri == r && i == ki
                     val spoken = if (popup == null) terminalKeySpokenName(label) else
                         L.settings.terminal.swipeKey(terminalKeySpokenName(label), terminalKeySpokenName(popup))
-                    Column(Modifier.then(drag(ri, ki)).selectable(picked, !saving, Role.Button) { select(ri, ki) }
+                    Column(Modifier.then(drag(ri, ki)).settingsFocusRing().selectable(picked, !saving, Role.Button) { select(ri, ki) }
                         .sizeIn(minWidth = 48.dp, minHeight = 52.dp, maxWidth = 120.dp)
-                        .semantics { contentDescription = spoken }.padding(horizontal = 6.dp),
+                        .semantics { contentDescription = L.settings.terminal.position(ri + 1, ki + 1, spoken) }
+                        .padding(horizontal = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        if (popup != null) Text(popup, Modifier.clearAndSetSemantics {}, maxLines = 1, fontSize = 10.sp)
-                        Text(label, Modifier.clearAndSetSemantics {}, maxLines = 1)
+                        if (popup != null) Text(popup, Modifier.clearAndSetSemantics {}, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, fontSize = 10.sp, lineHeight = 13.sp)
+                        Text(label, Modifier.clearAndSetSemantics {}, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (picked) Icon(Icons.Outlined.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        else Spacer(Modifier.size(16.dp))
                     }
                 }
             }
@@ -195,14 +218,15 @@ private fun LayoutStrip(draft: KeyDraft, prefs: AuthPreferences, writes: Corouti
         else L.settings.terminal.position(r + 1, i + 1, TerminalExtraKeys.label(row[i])))
     FlowRow {
         if (i >= 0) {
+            val left = if (rtl) 1 else -1
             SearchableSetting(SettingsSection.TERMINAL_KEYS, L.settings.extraKeys.changeTheKey) {
                 TextButton({ edit(r, i) }, enabled = !saving) { Text(L.settings.extraKeys.changeTheKey) }
             }
             SearchableSetting(SettingsSection.TERMINAL_KEYS, L.settings.extraKeys.moveLeft) {
-                TextButton({ shift(r, i, -1) }, enabled = !saving && i > 0) { Text(L.settings.extraKeys.moveLeft) }
+                TextButton({ shift(r, i, left) }, enabled = !saving && i + left in row.indices) { Text(L.settings.extraKeys.moveLeft) }
             }
             SearchableSetting(SettingsSection.TERMINAL_KEYS, L.settings.extraKeys.moveRight) {
-                TextButton({ shift(r, i, 1) }, enabled = !saving && i < row.lastIndex) { Text(L.settings.extraKeys.moveRight) }
+                TextButton({ shift(r, i, -left) }, enabled = !saving && i - left in row.indices) { Text(L.settings.extraKeys.moveRight) }
             }
         } else {
             SearchableSetting(SettingsSection.TERMINAL_KEYS, L.settings.extraKeys.moveUp) {

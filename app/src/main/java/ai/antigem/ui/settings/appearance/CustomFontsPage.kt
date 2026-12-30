@@ -1,11 +1,16 @@
 package ai.antigem.ui.settings.appearance
 
 import ai.antigem.i18n.L
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.CustomFonts
 import ai.antigem.theme.FontOption
 import ai.antigem.theme.FontTarget
+import ai.antigem.theme.SelectedFont
+import ai.antigem.theme.ThemeColors
+import ai.antigem.theme.ThemeManager
 import ai.antigem.theme.ThemeTerminal
+import ai.antigem.ui.components.highlightSyntax
 import ai.antigem.ui.components.rememberFilePickerLauncher
 import ai.antigem.ui.settings.LocalSettingsPresented
 import ai.antigem.ui.settings.LocalSettingsReady
@@ -15,17 +20,27 @@ import ai.antigem.ui.settings.search.SearchableSetting
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -37,7 +52,7 @@ private const val REMOVE = "remove"
 
 /** One picker per visit. Keep its destination across activity recreation and lazy row disposal. */
 @Composable
-internal fun CustomFontsPage(chatScale: Float, fromTerminal: Boolean) {
+internal fun CustomFontsPage(prefs: AuthPreferences, chatScale: Float, fromTerminal: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -45,13 +60,6 @@ internal fun CustomFontsPage(chatScale: Float, fromTerminal: Boolean) {
     var removing by rememberSaveable { mutableStateOf<FontTarget?>(null) }
     var replacement by rememberSaveable { mutableStateOf<Uri?>(null) }
     var updating by remember { mutableStateOf<FontTarget?>(null) }
-    if (LocalSettingsReady.current) DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) ThemeTerminal.refreshIfChangedAsync(context)
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
 
     fun change(target: FontTarget, action: suspend () -> Boolean) {
         if (updating != null) return
@@ -101,6 +109,13 @@ internal fun CustomFontsPage(chatScale: Float, fromTerminal: Boolean) {
             FontTarget.entries.firstOrNull { CustomFonts.savedFile(it) != null } ?: FontTarget.APP
         else -> if (fromTerminal) FontTarget.TERMINAL else FontTarget.APP
     }) }
+    if (area == FontTarget.TERMINAL && LocalSettingsReady.current) DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) ThemeTerminal.refreshIfChangedAsync(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val saved = CustomFonts.savedFile(area)
     val busy = updating != null || choosing != null
     ai.antigem.ui.settings.search.searchDependency(saved == null, "settings.alpha.importFont", L.settings.alpha.importFont) {
@@ -114,10 +129,10 @@ internal fun CustomFontsPage(chatScale: Float, fromTerminal: Boolean) {
             SettingsCardRow {
                 TargetGrid(area, listOf(FontTarget.APP to L.components.interactiveUiView.app,
                     FontTarget.CHAT to L.common.chat, FontTarget.TERMINAL to L.common.terminal,
-                    FontTarget.EDITOR to L.settings.alpha.editor)) { if (!busy) area = it }
+                    FontTarget.EDITOR to L.settings.alpha.editor), enabled = !busy) { area = it }
             }
         }
-        part("preview", "preview") { FontSample(area, chatScale) }
+        part("preview", "preview") { FontSample(prefs, area, chatScale) }
         part("faces", "font", "settings.fonts.app", "settings.fonts.chat", "settings.dialog.terminalFont", "settings.fonts.editor") {
             val faces: @Composable () -> Unit = { Families(area, busy, choose) }
             when (area) {
@@ -160,7 +175,7 @@ internal fun CustomFontsPage(chatScale: Float, fromTerminal: Boolean) {
         AlertDialog(
             onDismissRequest = { replacement = null },
             title = { Text(L.settings.dialog.terminalFont) },
-            text = { Text(L.settings.fonts.replaceTerminal) },
+            text = { Text(L.settings.fonts.replaceTerminal, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 Button(onClick = {
                     replacement = null
@@ -199,11 +214,8 @@ private fun Families(target: FontTarget, busy: Boolean, choose: (FontTarget, Str
         add(FontOption.JETBRAINS.name to L.settings.fonts.jetbrains)
         if (file != null) add(FontOption.FILE.name to file.ifBlank { L.settings.fonts.imported })
     }
-    val ready = LocalSettingsReady.current
-    val imported by produceState<FontFamily?>(null, target, file, current.face, ready) {
-        value = if (!ready || file == null) null else CustomFonts.importedFamily(target)
-    }
-    Column {
+    val imported = importedSample(target, file, current)
+    Column(Modifier.selectableGroup()) {
         SettingsGroupLabel(target.heading, recovery = true)
         SettingsCardRow {
             options.forEachIndexed { index, (key, name) ->
@@ -215,14 +227,36 @@ private fun Families(target: FontTarget, busy: Boolean, choose: (FontTarget, Str
                     FontOption.JETBRAINS -> ai.antigem.theme.ChatMono
                     FontOption.FILE -> imported ?: FontFamily.Default
                 }
-                CheckedSetting(name, current.option.name == key, family, !busy, L.settings.alpha.specimen) { choose(target, key) }
+                val selected = current.option.name == key
+                CheckedSetting(name, selected, family, !busy, L.settings.alpha.specimen) {
+                    if (!selected) choose(target, key)
+                }
             }
         }
     }
 }
 
+/** Keep the file specimen while comparing built-ins. A replacement can have the same filename. */
 @Composable
-private fun FontSample(target: FontTarget, chatScale: Float) {
+private fun importedSample(target: FontTarget, file: String?, current: SelectedFont): FontFamily? {
+    if (file == null) return null
+    if (target == FontTarget.TERMINAL) {
+        val face = ThemeTerminal.typeface
+        return remember(face) { FontFamily(face) }
+    }
+    var sample by remember(target, file) { mutableStateOf<FontFamily?>(null) }
+    if (current.option == FontOption.FILE) {
+        SideEffect { sample = current.family }
+        return current.family
+    }
+    if (sample == null && LocalSettingsReady.current) LaunchedEffect(target, file) {
+        sample = CustomFonts.importedFamily(target)
+    }
+    return sample
+}
+
+@Composable
+private fun FontSample(prefs: AuthPreferences, target: FontTarget, chatScale: Float) {
     val current = CustomFonts.current(target)
     val colors = MaterialTheme.colorScheme
     val canvas = when (target) {
@@ -239,25 +273,50 @@ private fun FontSample(target: FontTarget, chatScale: Float) {
         }
     }
     if (target == FontTarget.TERMINAL) {
-        val app = LocalContext.current.applicationContext
-        val prefs = remember(app) { ai.antigem.data.preferences.AuthPreferences(app) }
         ai.antigem.ui.settings.terminal.ShellPreview(prefs, warning = if (uneven) L.settings.fonts.proportional else null)
         return
     }
     SettingsPreview {
-            Surface(shape = RoundedCornerShape(12.dp), color = canvas) {
-                Box(Modifier.fillMaxWidth().padding(12.dp)) {
-                    when (target) {
-                        FontTarget.CHAT -> MessageSample(chatScale)
-                        FontTarget.APP -> AppTextSample(current.family)
-                        FontTarget.EDITOR -> Text(L.settings.fonts.codeSample,
-                            fontFamily = current.family, color = AppColors.editorText,
-                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
-                        FontTarget.TERMINAL -> Unit
-                    }
+        Box(Modifier.fillMaxWidth().background(canvas, RoundedCornerShape(12.dp)).padding(12.dp)) {
+            when (target) {
+                FontTarget.CHAT -> MessageSample(chatScale)
+                FontTarget.APP -> AppTextSample(current.family)
+                FontTarget.EDITOR -> EditorSample(current.family)
+                FontTarget.TERMINAL -> Unit
+            }
+        }
+        if (uneven) Text(L.settings.fonts.proportional, style = MaterialTheme.typography.bodySmall,
+            color = colors.error, fontFamily = FontFamily.Default)
+    }
+}
+
+/** Keep line numbers in their own gutter even if a line wraps. Never instantiate a real editor. */
+@Composable
+private fun EditorSample(family: FontFamily) {
+    val source = L.settings.fonts.codeSample
+    val colors = ThemeManager.colors
+    // The IDE has its own canvas, which can stay dark in a light app.
+    val theme = ThemeManager.themeFor(colors.editorBg.luminance() < .4f)
+    val lines = remember(source, colors, theme) {
+        val palette = ThemeManager.resolvedColors(theme) + ("code_text" to colors.editorText.toArgb().toLong())
+        val ink = ThemeColors(ThemeManager.schemeOf(theme), palette)
+        source.lines().mapIndexed { index, line ->
+            highlightSyntax(line.removePrefix("${index + 1}  "), "kotlin", ink)
+        }
+    }
+    val style = TextStyle(fontFamily = family, fontSize = 14.sp, lineHeight = 20.sp)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(Modifier.clearAndSetSemantics { contentDescription = source }) {
+            lines.forEachIndexed { index, line ->
+                val active = index == 1
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    Text((index + 1).toString(), Modifier.padding(end = 8.dp),
+                        style = style, color = if (active) colors.editorText else colors.editorMuted)
+                    VerticalDivider(color = colors.editorLine)
+                    Text(line, Modifier.weight(1f).background(if (active) colors.editorPanel else colors.editorBg)
+                        .padding(start = 8.dp), style = style, color = colors.editorText)
                 }
             }
-            if (uneven) Text(L.settings.fonts.proportional, style = MaterialTheme.typography.bodySmall,
-                color = colors.error, fontFamily = FontFamily.Default)
+        }
     }
 }

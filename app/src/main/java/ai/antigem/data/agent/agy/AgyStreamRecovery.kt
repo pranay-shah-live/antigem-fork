@@ -14,7 +14,8 @@ import java.io.IOException
 internal class AgyHistoryRequest(
     val count: Int,
     private val tail: Int,
-    executorCount: Int
+    executorCount: Int,
+    private val cloud: Boolean = false
 ) {
     var steps = historyPage(count, tail)
         private set
@@ -54,6 +55,7 @@ internal class AgyHistoryRequest(
 
     /** True means discard this snapshot and try the corrected slice. Each fallback is finite. */
     fun adjust(total: Int, lastStep: Int, executorTotal: Int, lastExecutor: Int): Boolean {
+        if (cloud && total == 0 && count > 0) throw IncompleteCloudHistory()
         if ((total == 0 && count > 0) || lastStep < total - 1) {
             if (!corrected && total > 0) {
                 val next = if (total <= tail) Slice(0, total) else historyPage(total, tail)
@@ -64,6 +66,7 @@ internal class AgyHistoryRequest(
                 }
             }
             if (omitMetadataBounds()) return true
+            if (cloud) throw IncompleteCloudHistory()
             error("The hub did not return the requested history page")
         }
         if (executors == null || lastExecutor >= executorTotal - 1) return false
@@ -74,6 +77,9 @@ internal class AgyHistoryRequest(
         return true
     }
 }
+
+/** The VM is still restoring the page, or the turn outgrew both bounded reads. */
+internal class IncompleteCloudHistory : IOException("Cloud history is still loading")
 
 /** Only the read subscription is retried. A closed stream is not a turn completion. */
 internal fun liveReadRetryDelay(failure: Exception?, attempt: Int): Long? {
@@ -93,6 +99,40 @@ internal fun liveReadRetryDelay(failure: Exception?, attempt: Int): Long? {
 /** One per open chat. A quiet tool is fine. Require independent evidence of a missed
  * update and probe an unchanged disagreement only once (e.g. background work). */
 internal class AgyStreamWatchdog {
+    private var lastCloudCheck = -1L
+    private var cloudMismatch: Boolean? = null
+    private var refreshedCloud: Pair<Int, Boolean>? = null
+
+    /** A non-waking probe can see a different generation of the VM. Require
+     * two independent disagreements and never spin on the same stale answer. */
+    fun confirmCloudMismatch(steps: Int, running: Boolean, count: Int, probeRunning: Boolean?): Boolean {
+        if (count <= 0 || count < steps || probeRunning == null || (count == steps && running == probeRunning)) {
+            cloudMismatch = null
+            if (count == steps && running == probeRunning) refreshedCloud = null
+            return false
+        }
+        val mismatch = count to probeRunning
+        if (cloudMismatch != probeRunning || refreshedCloud == mismatch) {
+            cloudMismatch = probeRunning
+            return false
+        }
+        refreshedCloud = mismatch
+        cloudMismatch = null
+        return true
+    }
+
+    /** Both feeds can miss the same cloud update. Probe one step only when
+     * expecting work, never on an idle chat or while frames keep arriving. */
+    fun shouldCheckCloud(now: Long, silentMs: Long, running: Boolean, pending: Boolean): Boolean {
+        if (!pending && !running) return false
+        if (silentMs < (if (pending) 10_000L else 30_000L)) return false
+        if (lastCloudCheck >= 0 && now - lastCloudCheck < 30_000L) return false
+        // Progress since the last probe invalidates the first disagreement.
+        if (now - silentMs > lastCloudCheck) cloudMismatch = null
+        lastCloudCheck = now
+        return true
+    }
+
     private var mismatchSince = -1L
     private var lastProbe = -1L
     private var probedSteps = -1

@@ -14,7 +14,7 @@ import kotlin.coroutines.resume
 
 /**
  * The system binds this once the user turns on "AntiGem Android Automation" in Accessibility settings.
- * It only does what the android_automation_mcp tools ask; it never acts on events by itself.
+ * Acts on explicit automation requests and the user’s Screenshot & ask action.
  */
 class AutomationAccessibilityService : AccessibilityService() {
 
@@ -90,15 +90,20 @@ class AutomationAccessibilityService : AccessibilityService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    suspend fun screenshot(displayId: Int = Display.DEFAULT_DISPLAY): Result<Bitmap> {
+    suspend fun screenshot(displayId: Int = Display.DEFAULT_DISPLAY, maxPixels: Long = Long.MAX_VALUE): Result<Bitmap> {
         repeat(3) { attempt ->
             val result = suspendCancellableCoroutine<Result<Bitmap>> { cont ->
                 takeScreenshot(displayId, mainExecutor, object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
                         val buffer = screenshot.hardwareBuffer
-                        val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                        buffer.close()
-                        if (cont.isActive) cont.resume(bitmap?.let { Result.success(it) } ?: Result.failure(IllegalStateException("empty screenshot")))
+                        val bitmap = try {
+                            if (cont.isActive && buffer.width.toLong() * buffer.height <= maxPixels) {
+                                val wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                                try { wrapped?.copy(Bitmap.Config.ARGB_8888, false) } finally { wrapped?.recycle() }
+                            } else null
+                        } catch (_: Exception) { null } finally { buffer.close() }
+                        if (cont.isActive) cont.resume(bitmap?.let { Result.success(it) } ?: Result.failure(IllegalStateException("empty or oversized screenshot")))
+                        else bitmap?.recycle()
                     }
                     override fun onFailure(errorCode: Int) {
                         if (cont.isActive) cont.resume(Result.failure(ScreenshotError(errorCode)))

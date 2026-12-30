@@ -24,6 +24,8 @@ internal class SettingsIndexEntry(
     /** Where it is, e.g. "Agents › Chat alerts"; the page itself is not in it for [Kind.PAGE]. */
     val path: String,
     val generatedRow: Int? = null,
+    /** Static metadata only. The value itself is read when this result is visible. */
+    val quickSwitch: Boolean = false,
 ) {
     enum class Kind { PAGE, SETTING, ITEM }
 }

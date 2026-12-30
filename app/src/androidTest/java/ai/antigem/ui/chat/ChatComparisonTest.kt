@@ -50,7 +50,7 @@ class ChatComparisonTest {
     @Test fun darkChat() = compare(dark = true)
 
     @SdkSuppress(minSdkVersion = 26)
-    @Test fun basicHeaderHidesUnderlappingTextThroughTheLastProjectLine() {
+    @Test fun defaultBandKeepsNonChatHeadersOpaque() {
         var height by mutableStateOf(60.dp)
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme(surface = Color.Black)) {
@@ -68,6 +68,49 @@ class ChatComparisonTest {
             assertEquals(Color.White, pixels[x, pixels.height - 1])
             assertTrue((last + 1 until pixels.height).any { pixels[x, it].red in 0.1f..0.9f })
         }
+    }
+
+    @SdkSuppress(minSdkVersion = 26)
+    @Test fun chatBandLetsWallpaperThroughAndDimsMessagesMore() {
+        var empty by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(surface = Color.Black)) {
+                Box(Modifier.size(160.dp).background(Color.White).testTag("paper")) {
+                    ChatHeaderBand(fallbackBrush = conversationHeaderFade(empty)) {
+                        Spacer(Modifier.fillMaxWidth().height(88.dp))
+                    }
+                }
+            }
+        }
+        fun sample() = compose.onNodeWithTag("paper").captureToImage().toPixelMap()
+        val wallpaper = sample()
+        compose.runOnIdle { empty = false }
+        val feed = sample()
+        val x = feed.width / 2
+        val y = with(compose.density) { 48.dp.roundToPx() }
+        assertTrue(feed[x, y].red in 0.05f..0.35f)
+        assertTrue(wallpaper[x, y].red > feed[x, y].red)
+        assertTrue(wallpaper[x, y].red < .95f)
+        assertEquals(Color.White, feed[x, feed.height - 1])
+    }
+
+    @SdkSuppress(minSdkVersion = 26)
+    @Test fun flatComposerLetsWallpaperThroughOnlyWhenCollapsed() {
+        var expanded by mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme(surface = Color.Black, surfaceContainer = Color.Black)) {
+                Box(Modifier.size(200.dp, 120.dp).background(Color.White).testTag("editor")) {
+                    ComposerPanel(Modifier.fillMaxSize(), expanded, 0.dp, voice = false, cancelling = false) {}
+                }
+            }
+        }
+        fun center(): Color {
+            val pixels = compose.onNodeWithTag("editor").captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 2]
+        }
+        assertTrue(center().red in 0.1f..0.4f)
+        compose.runOnIdle { expanded = true }
+        assertEquals(Color.Black, center())
     }
 
     private fun compare(dark: Boolean) {
@@ -101,7 +144,7 @@ class ChatComparisonTest {
                             expanded = false, listState = list,
                             header = {
                                 Box(Modifier.testTag("header")) {
-                                    ChatHeaderBand { backdrop ->
+                                    ChatHeaderBand(fallbackBrush = conversationHeaderFade()) { backdrop ->
                                         ChatHeader(
                                             title = "Night train", project = "Timetable", canChooseProject = false,
                                             pinTarget = null, menuTarget = null,
@@ -110,7 +153,10 @@ class ChatComparisonTest {
                                             floating = false, telemetry = false, drawerOpen = false, showMenuTip = false,
                                             onBack = null, onHistory = {}, onProject = {}, onLogs = {},
                                             onNewChat = { newChats++ }, onShortcut = {},
-                                            drawerActions = ClaudeDrawerActions({ emptyList() }, { _, _ -> }, { _, _ -> }),
+                                            drawerActions = ClaudeDrawerActions(
+                                                loadMessages = { emptyList() }, exportPages = { _, _ -> },
+                                                rename = { _, _ -> }, restart = { _, _ -> }
+                                            ),
                                             onFork = {}, onDelete = {}, backdrop = backdrop
                                         )
                                     }

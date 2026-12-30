@@ -102,17 +102,6 @@ private fun BannerCard(b: AgentNotifier.Banner) {
                 .onFailure { AppToastHelper.showToast(L.attention.notifier.didNotWorkValue(it.message.orEmpty()), ChatToastType.ERROR) }
         }
     }
-    val accent = when (b.kind) {
-        AgentNotifier.BannerKind.NEEDS -> Color(0xFFF5A524)
-        AgentNotifier.BannerKind.DONE -> Color(0xFF3CB371)
-        AgentNotifier.BannerKind.FAILED -> MaterialTheme.colorScheme.error
-    }
-    val icon = when (b.kind) {
-        AgentNotifier.BannerKind.NEEDS -> Icons.Rounded.NotificationsActive
-        AgentNotifier.BannerKind.DONE -> Icons.Rounded.Check
-        AgentNotifier.BannerKind.FAILED -> Icons.Rounded.PriorityHigh
-    }
-
     // where the card was dragged to (it follows the finger and fades as it leaves)
     val dx = remember { Animatable(0f) }
     val dy = remember { Animatable(0f) }
@@ -195,21 +184,7 @@ private fun BannerCard(b: AgentNotifier.Banner) {
     ) {
         Column {
             Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(b.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            b.text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                BannerSummary(b.kind, b.title, b.text) {
                     IconButton(onClick = { AgentNotifier.dismissBanner() }) {
                         Icon(Icons.Default.Close, contentDescription = L.attention.banner.dismiss, modifier = Modifier.size(18.dp))
                     }
@@ -239,5 +214,40 @@ private fun BannerCard(b: AgentNotifier.Banner) {
                     .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
             )
         }
+    }
+}
+
+/** The read-only portion of a banner. Settings supplies invented text and no dismissal or reply action. */
+@Composable
+internal fun BannerSummary(
+    kind: AgentNotifier.BannerKind, title: String, text: String, trailing: @Composable () -> Unit
+) {
+    val accent = when (kind) {
+        AgentNotifier.BannerKind.NEEDS -> Color(0xFFF5A524)
+        AgentNotifier.BannerKind.DONE -> Color(0xFF3CB371)
+        AgentNotifier.BannerKind.FAILED -> MaterialTheme.colorScheme.error
+    }
+    val icon = when (kind) {
+        AgentNotifier.BannerKind.NEEDS -> Icons.Rounded.NotificationsActive
+        AgentNotifier.BannerKind.DONE -> Icons.Rounded.Check
+        AgentNotifier.BannerKind.FAILED -> Icons.Rounded.PriorityHigh
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(32.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+        }
+        trailing()
     }
 }

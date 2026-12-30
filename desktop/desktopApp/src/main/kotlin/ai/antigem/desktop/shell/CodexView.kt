@@ -42,6 +42,7 @@ import ai.antigem.ui.components.formatCost
 import ai.antigem.ui.components.messagePanel
 import ai.antigem.ui.components.shortPath
 import ai.antigem.ui.foundation.LocalUiSelectionHost
+import ai.antigem.ui.foundation.UiDropdownMenu
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -441,7 +442,7 @@ private fun DropdownChoice(
         ) {
             Text("$label: $current", maxLines = 1)
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        UiDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (text, action) ->
                 DropdownMenuItem(
                     text = { Text(text) },

@@ -57,7 +57,7 @@ internal fun VoiceKey(store: VoiceProfiles, p: VoiceProfile, chat: Boolean) {
 @Composable
 private fun KeyDialog(store: VoiceProfiles, p: VoiceProfile, chat: Boolean, close: () -> Unit) {
     val context = LocalContext.current
-    val other = if (chat) JarvisPreferences.savedVoices() else VoiceProfiles.chat(context)
+    val other = if (chat) JarvisPreferences.savedVoices() else remember(context) { VoiceProfiles.chat(context) }
     val source = remember(other, p) { other?.load(p.provider) }
     val scope = rememberCoroutineScope()
     // A draft must never enter saved instance state, navigation history or the settings index.
@@ -125,7 +125,9 @@ internal fun VoiceTest(store: VoiceProfiles, p: VoiceProfile, speed: Float, pitc
     SettingsCardRow {
         VoiceInset {
             if (section == SettingsSection.JARVIS_VOICE) {
-                val voice = p.voiceLabel.ifBlank { p.voice }.trim()
+                val voice = p.voiceLabel.ifBlank { p.voice }.trim().ifBlank {
+                    if (p.provider == VoiceProvider.DEVICE) L.jarvis.settings.systemDefault else ""
+                }
                 Text(listOf(p.provider.title, voice).filter { it.isNotEmpty() }.joinToString(" · "),
                     style = MaterialTheme.typography.titleMedium)
             }
@@ -134,7 +136,8 @@ internal fun VoiceTest(store: VoiceProfiles, p: VoiceProfile, speed: Float, pitc
                 SettingsSection.JARVIS_ENGINE -> Modifier.searchableSetting(SettingsSection.JARVIS_ENGINE, L.speech.sampleText)
                 else -> Modifier.searchableSetting(SettingsSection.JARVIS_VOICE, L.speech.sampleText)
             }
-            SettingsField(L.speech.sampleText, sample, field.fillMaxWidth()) { if (it.length <= 200) sample = it }
+            OutlinedTextField(sample, { if (it.length <= 200) sample = it },
+                modifier = field.fillMaxWidth(), label = { Text(L.speech.sampleText) }, maxLines = 4)
             if (p.online) VoiceHint(p.origin?.let { L.speech.testWarning(it) } ?: L.speech.urlError, error = p.origin == null)
             key(p.copy(encryptedKey = ""), speed, pitch, visible) {
                 val scope = rememberCoroutineScope()
@@ -145,7 +148,7 @@ internal fun VoiceTest(store: VoiceProfiles, p: VoiceProfile, speed: Float, pitc
                     SettingsSection.JARVIS_ENGINE -> Modifier.searchableSetting(SettingsSection.JARVIS_ENGINE, L.jarvis.settings.testVoice)
                     else -> Modifier.searchableSetting(SettingsSection.JARVIS_VOICE, L.jarvis.settings.testVoice)
                 }
-                TextButton(modifier = action.heightIn(min = 48.dp),
+                TextButton(modifier = action.heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     enabled = visible && (playing != null || (sample.isNotBlank() && (!p.online || p.origin != null))),
                     onClick = {
                         if (playing != null) playing?.cancel() else {
@@ -168,10 +171,7 @@ internal fun VoiceTest(store: VoiceProfiles, p: VoiceProfile, speed: Float, pitc
                     Spacer(Modifier.width(8.dp))
                     Text(if (playing == null) L.jarvis.settings.testVoice else L.common.stop)
                 }
-                if (playing != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let {
-                    Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) { VoiceHint(it, error = true) }
-                }
+                error?.let { VoiceHint(it, error = true) }
             }
         }
     }

@@ -5,6 +5,7 @@ package ai.antigem.ui.teams
 import ai.antigem.i18n.L
 import ai.antigem.theme.ChatType
 import ai.antigem.ui.chat.chatDrawingInsets
+import ai.antigem.ui.chat.conversationHeaderFade
 import ai.antigem.ui.chat.headerLayout
 import ai.antigem.ui.components.*
 import androidx.compose.foundation.background
@@ -61,7 +62,7 @@ internal fun TeamsHeader(
 ) {
     val anchor = rememberChatAnchor()
     var open by remember(anchor) { mutableStateOf(false) }
-    ChatHeaderBand { backdrop ->
+    ChatHeaderBand(fallbackBrush = if (tabs == null) conversationHeaderFade() else null) { backdrop ->
         Column(
             Modifier.fillMaxWidth()
                 .windowInsetsPadding(chatDrawingInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))

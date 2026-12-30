@@ -1,35 +1,35 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.preferences.PillMode
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import ai.antigem.data.preferences.BottomNavigation
 import ai.antigem.data.preferences.EdgeExpansion
 import ai.antigem.data.preferences.EdgeHandleDesign
+import ai.antigem.data.preferences.PillMode
 import ai.antigem.data.preferences.SwitcherAppearance
+import ai.antigem.i18n.L
 import ai.antigem.ui.components.EdgeGrip
-import ai.antigem.ui.settings.chat.pillPageIcon
+import ai.antigem.ui.components.knownOverviewLayout
+import ai.antigem.ui.components.navigationPillGlass
+import ai.antigem.ui.settings.chat.OverviewThumbnail
 import ai.antigem.ui.settings.components.*
-import ai.antigem.ui.components.floatingSwitcherHandleIcon
+import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import ai.antigem.i18n.L
-import ai.antigem.ui.settings.search.SearchableSetting
+import kotlinx.coroutines.launch
 
 private const val MIN_PILL_SCALE = 0.6f
 private const val MAX_PILL_SCALE = 1.4f
@@ -40,19 +40,15 @@ private const val MAX_LOCK_HOLD_MS = 3000
 
 /** The page overview's mode as state: "SWITCHER" (the switcher pill opens it), "OWN_PILL" (a second pill) or "OFF". */
 @Composable
-internal fun rememberPageOverviewMode(): PillMode {
-    val context = LocalContext.current
-    val prefs = remember(context) { AuthPreferences(context) }
-    val mode by prefs.pageOverviewMode.collectAsState(initial = prefs.getPageOverviewModeSync())
+internal fun rememberPageOverviewMode(prefs: AuthPreferences): PillMode {
+    val mode by prefs.pageOverviewMode.collectAsState(initial = remember(prefs) { prefs.getPageOverviewModeSync() })
     return PillMode.from(mode)
 }
 
 /** The collapsed switcher handle style as state: "PILL" (default) or "RIGHT_EDGE" (slim right-edge tab). */
 @Composable
-fun rememberFloatingSwitcherStyle(): String {
-    val context = LocalContext.current
-    val prefs = remember(context) { AuthPreferences(context) }
-    val style by prefs.floatingSwitcherStyle.collectAsState(initial = prefs.getFloatingSwitcherStyleSync())
+internal fun rememberFloatingSwitcherStyle(prefs: AuthPreferences): String {
+    val style by prefs.floatingSwitcherStyle.collectAsState(initial = remember(prefs) { prefs.getFloatingSwitcherStyleSync() })
     return style
 }
 
@@ -73,22 +69,18 @@ internal fun EdgeExpansion.label() = when (this) {
 }
 
 @Composable
-internal fun rememberSwitcherAppearance(): SwitcherAppearance {
-    val context = LocalContext.current
-    val prefs = remember(context) { AuthPreferences(context) }
+internal fun rememberSwitcherAppearance(prefs: AuthPreferences): SwitcherAppearance {
     return prefs.switcherAppearance.collectAsState(initial = remember(prefs) { prefs.getSwitcherAppearanceSync() }).value
 }
 
 @Composable
 internal fun SwitcherStyleAndSizeOptions(
-    handleIcon: String, isRightEdge: Boolean, panel: Boolean,
+    prefs: AuthPreferences, handleIcon: ImageVector, isRightEdge: Boolean, panel: Boolean,
     appearance: SwitcherAppearance, setDraft: (SwitcherAppearance?) -> Unit,
     symbol: @Composable () -> Unit,
     behavior: @Composable () -> Unit,
     preview: @Composable () -> Unit
 ) {
-    val context = LocalContext.current
-    val prefs = remember(context) { AuthPreferences(context) }
     val scope = rememberCoroutineScope()
     ai.antigem.ui.settings.search.searchDependency(true, "settings.switcherOverviewSettings.pillStyle",
         L.settings.switcherOverviewSettings.pillStyle) {
@@ -104,19 +96,22 @@ internal fun SwitcherStyleAndSizeOptions(
     SettingsCardRow {
         SearchableSetting(SettingsSection.PILL_HANDLE, L.settings.switcherOverviewSettings.pillStyle,
             keywords = "edge handle right tab floating pill") {
-            Column {
+            Column(Modifier.selectableGroup()) {
                 SettingsGroupLabel(L.settings.switcherOverviewSettings.pillStyle)
                 listOf("PILL" to L.settings.switcherOverviewSettings.pillStyleFloating,
                     "RIGHT_EDGE" to L.settings.switcherOverviewSettings.pillStyleRightEdge).forEach { (id, title) ->
                     val edge = id == "RIGHT_EDGE"
-                    VisualChoice(title, edge == isRightEdge, { scope.launch { prefs.saveFloatingSwitcherStyle(id) } }) {
-                        Box(Modifier.fillMaxWidth().height(48.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))) {
+                    if (edge) SettingsRule()
+                    VisualChoice(title, edge == isRightEdge, {
+                        if (edge != isRightEdge) scope.launch { prefs.saveFloatingSwitcherStyle(id) }
+                    }) {
+                        Box(Modifier.fillMaxWidth().height(54.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))) {
                             if (edge) EdgeGrip(appearance.copy(edgeScale = .7f),
                                 Modifier.align(androidx.compose.ui.AbsoluteAlignment.CenterRight))
                             else Box(Modifier.align(Alignment.Center).size(38.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(50)),
+                                .navigationPillGlass(CircleShape, null),
                                 contentAlignment = Alignment.Center) {
-                                Icon(floatingSwitcherHandleIcon(handleIcon), null, Modifier.size(20.dp))
+                                Icon(handleIcon, null, Modifier.size(20.dp))
                             }
                         }
                     }
@@ -218,17 +213,20 @@ private fun PillMode.explanation() = when (this) {
 
 @Composable
 internal fun SwitcherPageOverviewOptions(
-    mode: PillMode, draft: Float?, setDraft: (Float?) -> Unit, preview: @Composable () -> Unit
+    prefs: AuthPreferences, mode: PillMode, pages: List<String>, network: Boolean,
+    draft: Float?, setDraft: (Float?) -> Unit, preview: @Composable (String, Float) -> Unit
 ) {
-    val context = LocalContext.current
-    val prefs = remember(context) { AuthPreferences(context) }
     val scope = rememberCoroutineScope()
-    val layout by prefs.pageOverviewLayout.collectAsState(initial = prefs.getPageOverviewLayoutSync())
-    val keepScroll by prefs.pageOverviewKeepScroll.collectAsState(initial = prefs.getPageOverviewKeepScrollSync())
-    val bottomNavigation by prefs.bottomNavigation.collectAsState(initial = remember(prefs) { prefs.bottomNavigationSync() })
-    val overviewAvailable = mode.hasOverview || bottomNavigation.enabled
-    val twoFingerTap by prefs.pageOverviewTwoFingerTap.collectAsState(initial = prefs.getPageOverviewTwoFingerTapSync())
-    val overviewPillScale by prefs.overviewPillScale.collectAsState(initial = prefs.getOverviewPillScaleSync())
+    val savedLayout by prefs.pageOverviewLayout.collectAsState(initial = remember(prefs) { prefs.getPageOverviewLayoutSync() })
+    val layout = remember(savedLayout) { knownOverviewLayout(savedLayout) }
+    // The two-finger shortcut can still show all pages when the pill only opens icons.
+    val bottomNavigation = if (!mode.hasOverview) prefs.bottomNavigation.collectAsState(
+        initial = remember(prefs) { prefs.bottomNavigationSync() }
+    ).value else null
+    val overviewAvailable = mode.hasOverview || bottomNavigation?.enabled == true
+    val overviewPillScale = if (mode.separateOverview) prefs.overviewPillScale.collectAsState(
+        initial = remember(prefs) { prefs.getOverviewPillScaleSync() }
+    ).value else 1f
     ai.antigem.ui.settings.search.searchDependency(true, "settings.switcherOverviewSettings.pageOverview",
         L.settings.switcherOverviewSettings.pageOverview) {
         (!mode.separateOverview && it == "settings.switcherOverviewSettings.overviewPillSize") ||
@@ -259,7 +257,7 @@ internal fun SwitcherPageOverviewOptions(
             }
         }
     }
-    preview()
+    preview(layout, draft ?: overviewPillScale)
     if (mode.separateOverview) {
         SettingsCardRow {
             SearchableSetting(SettingsSection.PILL_OVERVIEW, L.settings.switcherOverviewSettings.overviewPillSize,
@@ -271,6 +269,10 @@ internal fun SwitcherPageOverviewOptions(
         }
     }
     if (overviewAvailable) {
+        val keepScroll by prefs.pageOverviewKeepScroll.collectAsState(initial = remember(prefs) { prefs.getPageOverviewKeepScrollSync() })
+        val twoFingerTap by prefs.pageOverviewTwoFingerTap.collectAsState(initial = remember(prefs) { prefs.getPageOverviewTwoFingerTapSync() })
+        val overviewPages = (bottomNavigation?.overview?.filter { network || it != "network" } ?: pages)
+            .ifEmpty { BottomNavigation.defaultPins }
         SearchableSetting(SettingsSection.PILL_OVERVIEW, L.settings.switcherOverviewSettings.overviewLayout, keywords = "cards grid list fit") {
             SettingsCardRow {
                 SettingsGroupLabel(L.settings.switcherOverviewSettings.overviewLayout)
@@ -278,8 +280,10 @@ internal fun SwitcherPageOverviewOptions(
                     listOf("LARGE" to L.settings.switcherOverviewSettings.largeCards,
                         "FIT" to L.settings.switcherOverviewSettings.fitScreen, "LIST" to L.common.list).forEachIndexed { i, (id, label) ->
                         if (i > 0) SettingsRule()
-                        VisualChoice(label, layout == id, { scope.launch { prefs.savePageOverviewLayout(id) } }) {
-                            OverviewThumbnail(id)
+                        VisualChoice(label, layout == id, {
+                            if (layout != id) scope.launch { prefs.savePageOverviewLayout(id) }
+                        }) {
+                            OverviewThumbnail(id, overviewPages, compact = true)
                         }
                     }
                 }
@@ -302,60 +306,16 @@ internal fun SwitcherPageOverviewOptions(
 }
 
 @Composable
-internal fun OverviewThumbnail(layout: String, pages: List<String>? = null) {
-    val list = layout == "LIST"
-    val columns = when (layout) {
-        "LIST" -> 1
-        "FIT" -> if ((pages?.size ?: 0) > 9) 4 else 3
-        else -> 2
-    }
-    val rows = if (columns == 2) 2 else 3
-    val capacity = rows * columns
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().height(if (pages == null) 60.dp else 84.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        repeat(rows) { row ->
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(columns) { column ->
-                    val index = row * columns + column
-                    val cell = Modifier.weight(1f).fillMaxHeight()
-                    if (pages != null && index >= pages.size) {
-                        Spacer(cell)
-                    } else {
-                        Box(cell.background(colors.surface, RoundedCornerShape(5.dp)),
-                            contentAlignment = if (list) Alignment.CenterStart else Alignment.Center) {
-                            when {
-                                pages != null && index == capacity - 1 && pages.size > capacity ->
-                                    Text("+" + (pages.size - index), Modifier.padding(horizontal = 4.dp),
-                                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                pages != null -> Row(Modifier.padding(horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(pillPageIcon(pages[index]), null, Modifier.size(16.dp), tint = colors.onSurface)
-                                    if (list) Spacer(Modifier.fillMaxWidth(.6f).height(3.dp)
-                                        .background(colors.onSurfaceVariant.copy(alpha = .35f), RoundedCornerShape(2.dp)))
-                                }
-                                else -> Spacer(Modifier.padding(horizontal = 5.dp).fillMaxWidth(if (list) .65f else .5f)
-                                    .height(3.dp).background(colors.onSurfaceVariant.copy(alpha = .45f), RoundedCornerShape(2.dp)))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SwitcherBehaviorAndLockOptions(panel: Boolean) {
-    val context = LocalContext.current
-    val prefs = remember(context) { AuthPreferences(context) }
+internal fun SwitcherBehaviorAndLockOptions(
+    prefs: AuthPreferences, panel: Boolean, keepAboveInput: Boolean, locked: Boolean
+) {
     val scope = rememberCoroutineScope()
-    val keepAboveInput by prefs.floatingSwitcherKeepAboveInput.collectAsState(initial = prefs.getFloatingSwitcherKeepAboveInputSync())
-    val locked by prefs.floatingSwitcherLocked.collectAsState(initial = prefs.getFloatingSwitcherLockedSync())
-    val showLockButton by prefs.floatingSwitcherShowLockButton.collectAsState(initial = prefs.getFloatingSwitcherShowLockButtonSync())
-    val longPressLock by prefs.floatingSwitcherLongPressLock.collectAsState(initial = prefs.getFloatingSwitcherLongPressLockSync())
-    val longPressLockMs by prefs.floatingSwitcherLongPressLockMs.collectAsState(initial = prefs.getFloatingSwitcherLongPressLockMsSync())
+    val showLockButton by prefs.floatingSwitcherShowLockButton.collectAsState(
+        initial = remember(prefs) { prefs.getFloatingSwitcherShowLockButtonSync() }
+    )
+    val longPressLock by prefs.floatingSwitcherLongPressLock.collectAsState(
+        initial = remember(prefs) { prefs.getFloatingSwitcherLongPressLockSync() }
+    )
 
     SettingsCardRow {
         SearchableSetting(
@@ -365,6 +325,7 @@ fun SwitcherBehaviorAndLockOptions(panel: Boolean) {
             SettingsSwitch(
                 title = L.settings.switcherOverviewSettings.keepAboveTheInputBox,
                 checked = keepAboveInput,
+                hint = L.settings.switcherOverviewSettings.keepAboveTheInputBoxHint,
                 onChange = { on -> scope.launch { prefs.saveFloatingSwitcherKeepAboveInput(on) } }
             )
         }
@@ -406,18 +367,22 @@ fun SwitcherBehaviorAndLockOptions(panel: Boolean) {
         ai.antigem.ui.settings.search.searchDependency(!longPressLock, "settings.switcherOverviewSettings.longPressLock",
             L.settings.switcherOverviewSettings.longPressLock) { it == "settings.switcherOverviewSettings.longPressLockDuration" }
         if (longPressLock) {
-            Spacer(modifier = Modifier.height(10.dp))
+            val longPressLockMs by prefs.floatingSwitcherLongPressLockMs.collectAsState(
+                initial = remember(prefs) { prefs.getFloatingSwitcherLongPressLockMsSync() }
+            )
+            SettingsRule()
             SearchableSetting(
                 SettingsSection.PILL_POSITION, L.settings.switcherOverviewSettings.longPressLockDuration,
                 hint = L.settings.switcherOverviewSettings.longPressLockDurationHint, keywords = "hold delay seconds time lock"
             ) {
                 var ms by remember(longPressLockMs) { mutableIntStateOf(longPressLockMs) }
-                Box(Modifier.padding(horizontal = 16.dp)) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     SettingsSlider(L.settings.switcherOverviewSettings.longPressLockDuration, ms.toFloat(),
                         MIN_LOCK_HOLD_MS.toFloat()..MAX_LOCK_HOLD_MS.toFloat(), 24,
                         { L.settings.chrootSettingsScreens.ageSeconds("%.1f".format(it / 1000)) },
                         { ms = (it / 100).roundToInt() * 100 },
-                        onFinished = { scope.launch { prefs.saveFloatingSwitcherLongPressLockMs(ms) } })
+                        onFinished = { scope.launch { prefs.saveFloatingSwitcherLongPressLockMs(ms) } },
+                        adjustment = 100f, numericButtons = true)
                 }
             }
         }

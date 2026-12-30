@@ -7,12 +7,11 @@ import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.StoragePaths
 import ai.antigem.i18n.L
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.components.mergedIntoRow
+import ai.antigem.ui.settings.components.settingsToggle
 import android.net.Uri
 import android.util.Log
 import ai.antigem.ui.components.rememberFilePickerLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,9 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -316,13 +312,12 @@ private fun AgentCheckRow(agent: Agent, checked: Boolean, enabled: Boolean, subt
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onToggle)
-            .semantics { role = Role.Checkbox; toggleableState = ToggleableState(checked) }
-            .padding(vertical = 2.dp),
+            .settingsToggle(checked, { onToggle() }, role = Role.Checkbox, enabled = enabled)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = enabled, modifier = Modifier.mergedIntoRow())
-        Column(Modifier.weight(1f)) {
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(agent.label, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
             Text(
                 subtitle,

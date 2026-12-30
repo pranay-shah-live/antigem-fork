@@ -84,12 +84,13 @@ import ai.antigem.i18n.L
  * the command prefix Codex suggests), or deny with an optional note that Codex gets right away. [messages]: the chat,
  * where a file change's diff is (its request does not carry it).
  */
-fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, messages: List<ChatMessage>): List<ApprovalItem> =
+fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, messages: List<ChatMessage>, side: Boolean = false): List<ApprovalItem> =
     pending.map { p ->
+        val expected = p.takeIf { side }
         val prm = p.params
         val tool = p.itemId?.let { id -> CodexTranscript.safeId(id) }?.let { id -> messages.asReversed().firstNotNullOfOrNull { m -> m.toolCalls.firstOrNull { it.id == id } } }
         val reason = prm.str("reason")
-        val deny: (String?) -> Unit = { backend.deny(p.key, it) }
+        val deny: (String?) -> Unit = { backend.deny(p.key, it, expected) }
         when (p.method) {
             "item/commandExecution/requestApproval", "execCommandApproval" -> {
                 val network = prm.o("networkApprovalContext")
@@ -105,10 +106,10 @@ fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, m
                     subtitle = network?.let { "${it.str("protocol").orEmpty()} ${it.str("host").orEmpty()}".trim() } ?: prm.str("cwd"),
                     preview = command.takeIf { it.isNotBlank() }?.let { "$ $it" },
                     reason = reason,
-                    primary = ApprovalChoice(L.common.allow) { backend.approve(p.key) },
+                    primary = ApprovalChoice(L.common.allow) { backend.approve(p.key, expected = expected) },
                     always = buildList {
-                        add(ApprovalChoice(L.codex.chatUi.allowForThisSession, L.codex.chatUi.codexAsksAgainAfterARestart) { backend.approve(p.key, always = true) })
-                        if (rule.isNotEmpty()) add(ApprovalChoice(L.codex.chatUi.alwaysAllowRule(rule.joinToString(" ")), L.codex.chatUi.codexSavesThisRule) { backend.approveRule(p.key) })
+                        add(ApprovalChoice(L.codex.chatUi.allowForThisSession, L.codex.chatUi.codexAsksAgainAfterARestart) { backend.approve(p.key, always = true, expected = expected) })
+                        if (rule.isNotEmpty()) add(ApprovalChoice(L.codex.chatUi.alwaysAllowRule(rule.joinToString(" ")), L.codex.chatUi.codexSavesThisRule) { backend.approveRule(p.key, expected) })
                     },
                     denyPlaceholder = L.codex.chatUi.tellCodexWhatToDoInstead,
                     onDeny = deny
@@ -130,8 +131,8 @@ fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, m
                     }
                 },
                 reason = reason,
-                primary = ApprovalChoice(L.common.allow) { backend.approve(p.key) },
-                always = listOf(ApprovalChoice(L.codex.chatUi.allowEditsForThisSession, L.codex.chatUi.codexAsksAgainAfterARestart) { backend.approve(p.key, always = true) }),
+                primary = ApprovalChoice(L.common.allow) { backend.approve(p.key, expected = expected) },
+                always = listOf(ApprovalChoice(L.codex.chatUi.allowEditsForThisSession, L.codex.chatUi.codexAsksAgainAfterARestart) { backend.approve(p.key, always = true, expected = expected) }),
                 denyPlaceholder = L.codex.chatUi.tellCodexWhatToDoInstead,
                 onDeny = deny
             )
@@ -143,8 +144,8 @@ fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, m
                 subtitle = prm.str("cwd"),
                 preview = prm.o("permissions")?.toString(),
                 reason = reason,
-                primary = ApprovalChoice(L.codex.chatUi.allowForThisTurn) { backend.approve(p.key) },
-                always = listOf(ApprovalChoice(L.codex.chatUi.allowForThisSession) { backend.approve(p.key, always = true) }),
+                primary = ApprovalChoice(L.codex.chatUi.allowForThisTurn) { backend.approve(p.key, expected = expected) },
+                always = listOf(ApprovalChoice(L.codex.chatUi.allowForThisSession) { backend.approve(p.key, always = true, expected = expected) }),
                 onDeny = deny
             )
             "mcpServer/elicitation/request" -> ApprovalItem(
@@ -155,7 +156,7 @@ fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, m
                 subtitle = prm.str("serverName"),
                 target = prm.str("url"),
                 reason = prm.str("message") ?: prm.str("description"),
-                primary = ApprovalChoice(L.common.continueText) { backend.approve(p.key) },
+                primary = ApprovalChoice(L.common.continueText) { backend.approve(p.key, expected = expected) },
                 onDeny = deny
             )
             else -> ApprovalItem(
@@ -165,7 +166,7 @@ fun codexApprovalItems(pending: List<CodexPending>, backend: CodexChatBackend, m
                 title = L.codex.chatUi.allowThis,
                 subtitle = p.method,
                 reason = reason,
-                primary = ApprovalChoice(L.common.allow) { backend.approve(p.key) },
+                primary = ApprovalChoice(L.common.allow) { backend.approve(p.key, expected = expected) },
                 onDeny = deny
             )
         }

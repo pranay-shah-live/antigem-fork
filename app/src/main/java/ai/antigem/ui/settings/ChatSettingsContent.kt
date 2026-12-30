@@ -11,6 +11,7 @@ import ai.antigem.ui.agents.AgentStatusEntry
 import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.settings.agents.AgentDestination
 import ai.antigem.ui.settings.components.*
+import ai.antigem.ui.settings.chat.*
 import ai.antigem.ui.settings.home.SettingsHome
 import ai.antigem.ui.settings.terminal.*
 import androidx.lifecycle.viewModelScope
@@ -95,9 +96,14 @@ internal fun ChatSettingsContent(
                 CHAT_NAVIGATION, HOME_SCREEN, FLOATING_PILLS ->
                     ai.antigem.ui.settings.home.SettingsDirectory(section, access, nav::open) {
                         if (section == CONNECTIONS) ai.antigem.ui.settings.connections.RuntimeSummary(vm.isBridgeOnline.homeValue(), vm.isServerOnline.homeValue())
-                        else ai.antigem.ui.settings.chat.LayoutKey(section, vm.chatHeaderItems.homeValue(), floating,
-                            vm.isDevModeEnabled.homeValue(), vm.floatingSwitcherHandleIcon.homeValue(),
-                            vm.floatingSwitcherItems.homeValue(), vm.floatingSwitcherOrientation.homeValue())
+                        else if (section == CHAT_NAVIGATION) ChatLayoutKey(
+                            vm.authPreferences, vm.chatHeaderItems.homeValue(), floating, vm.isDevModeEnabled.homeValue(),
+                            vm.floatingSwitcherHandleIcon.homeValue(), vm.floatingSwitcherOrientation.homeValue()
+                        )
+                        else if (section == FLOATING_PILLS) PillLayoutKey(
+                            vm.authPreferences, vm.floatingSwitcherHandleIcon.homeValue(),
+                            vm.floatingSwitcherItems.homeValue(), vm.floatingSwitcherOrientation.homeValue()
+                        )
                     }
                 BATTERY -> BatteryPage(nav::open)
                 NOTIFICATIONS -> ai.antigem.ui.settings.notifications.NotificationsPage(nav::open)
@@ -105,7 +111,7 @@ internal fun ChatSettingsContent(
                 APPEARANCE -> AppearancePage(nav::open)
                 CHAT_WALLPAPER -> ChatWallpaperPage()
                 GLASS_MOTION -> GlassMotionPage()
-                CUSTOM_FONTS -> CustomFontsPage(chatFontScale, nav.caller(visit.id) in setOf(TERMINAL, TERMINAL_TEXT))
+                CUSTOM_FONTS -> CustomFontsPage(vm.authPreferences, chatFontScale, nav.caller(visit.id) in setOf(TERMINAL, TERMINAL_TEXT))
                 TEXT_SIZE -> TextSizePage(
                     vm.chatFontScale.collectAsState(initial = chatFontScale).value, vm::setChatFontScale, nav.caller(visit.id) == CHAT_NAVIGATION
                 ) { scale ->
@@ -113,22 +119,17 @@ internal fun ChatSettingsContent(
                     AppFontScale.restart(context)
                 }
                 READ_ALOUD -> ai.antigem.ui.settings.speech.ReadAloudSettings()
-                CHAT_JUMP -> ai.antigem.ui.settings.chat.JumpButtonPage { nav.back() }
-                MESSAGE_DETAILS, AGENT_STEPS, CHAT_LINKS, AGENT_PICKER, CHAT_HEADER, CHAT_SIDEBAR -> ai.antigem.ui.settings.chat.ChatNavigationPage(
-                    section = section,
-                    floating = floating, telemetry = vm.isDevModeEnabled.homeValue(),
-                    chatHeaderItems = vm.chatHeaderItems.homeValue(),
-                    onSetChatHeaderItems = vm::setChatHeaderItems,
-                    groupAgentSteps = vm.groupAgentSteps.homeValue(),
-                    onToggleGroupAgentSteps = vm::setGroupAgentSteps,
-                    groupStepsMin = vm.groupStepsMin.homeValue(),
-                    onSetGroupStepsMin = vm::setGroupStepsMin,
-                    showMessageStats = vm.showMessageStats.homeValue(),
-                    onToggleShowMessageStats = vm::setShowMessageStats
-                )
-                BOTTOM_NAVIGATION -> ai.antigem.ui.settings.chat.BottomNavigationPage(vm.authPreferences)
-                PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION -> ai.antigem.ui.settings.chat.FloatingPillsSubScreen(
-                    section = section, open = nav::open,
+                CHAT_JUMP -> JumpButtonPage { nav.back() }
+                MESSAGE_DETAILS -> MessageDetailsPage(vm.showMessageStats.homeValue(), vm::setShowMessageStats, chatFontScale)
+                AGENT_STEPS -> AgentStepsPage(vm.groupAgentSteps.homeValue(), vm::setGroupAgentSteps,
+                    vm.groupStepsMin.homeValue(), vm::setGroupStepsMin, chatFontScale)
+                CHAT_LINKS -> LinkSettings(vm.authPreferences)
+                AGENT_PICKER -> AgentPickerPage()
+                CHAT_HEADER -> ChatHeaderPage(vm.chatHeaderItems.homeValue(), vm::setChatHeaderItems, floating, vm.isDevModeEnabled.homeValue())
+                CHAT_SIDEBAR -> ChatSidebarPage(vm.authPreferences)
+                BOTTOM_NAVIGATION -> BottomNavigationPage(vm.authPreferences)
+                PILL_HANDLE, PILL_PAGES, PILL_OVERVIEW, PILL_POSITION -> FloatingPillsSubScreen(
+                    section = section, open = nav::open, prefs = vm.authPreferences,
                     floatingSwitcherOrientation = vm.floatingSwitcherOrientation.homeValue(),
                     floatingSwitcherItems = vm.floatingSwitcherItems.homeValue(),
                     floatingSwitcherAutoCollapseSec = vm.floatingSwitcherAutoCollapseSec.homeValue(),
@@ -184,18 +185,22 @@ internal fun ChatSettingsContent(
                 JARVIS_COMMAND_CENTER, JARVIS_CONVERSATION, JARVIS_OUTSIDE, JARVIS_AVATAR,
                 JARVIS_VISIBILITY, JARVIS_CONTEXT, JARVIS_FRESH ->
                     ai.antigem.ui.jarvis.JarvisSettingsScreen(section, agentStatuses, jarvisChecks, nav::open)
-                HOME_TERMINAL -> LegacyCardColumn { LauncherSettings() }
+                HOME_TERMINAL -> LegacyCardColumn { LauncherSettings(vm.authPreferences) }
                 HOME_WIDGETS, HOME_LOOK, HOME_CHATS, HOME_MENU, HOME_SCRIPTS, HOME_SECURITY ->
                     LegacyCardColumn { ai.antigem.ui.homescreen.HomeScreenSettingsCard(section, nav::open) }
                 FILE_PICKER -> LegacyCardColumn { ai.antigem.ui.files.FilePickerSettingsCard() }
                 UTILITIES -> Unit // Empty compatibility ID, excluded by SettingsAvailability.
-                GITHUB, GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS -> GitHubScreen(section, nav::open) { project ->
+                GITHUB, GITHUB_ACCOUNT, GITHUB_IDENTITY, GITHUB_REPOS -> GitHubScreen(
+                    section, nav::open, fromOverview = nav.caller(visit.id) == GITHUB
+                ) { project ->
                     if (nav.visit.id != visit.id || nav.searchOpen) return@GitHubScreen
                     IdeDaemonManager.setActiveProject(project)
                     vm.onProjectChanged(project.path)
                     nav.done()
                 }
-                GITLAB, GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS -> GitLabScreen(section, nav::open) { project ->
+                GITLAB, GITLAB_ACCOUNT, GITLAB_IDENTITY, GITLAB_REPOS -> GitLabScreen(
+                    section, nav::open, fromOverview = nav.caller(visit.id) == GITLAB
+                ) { project ->
                     if (nav.visit.id != visit.id || nav.searchOpen) return@GitLabScreen
                     IdeDaemonManager.setActiveProject(project)
                     vm.onProjectChanged(project.path)

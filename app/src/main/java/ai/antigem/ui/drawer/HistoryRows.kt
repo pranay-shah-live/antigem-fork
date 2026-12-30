@@ -5,6 +5,7 @@ import ai.antigem.data.teams.ChatKind
 import ai.antigem.data.teams.TeamChat
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
+import ai.antigem.domain.model.ChatFolderIndex
 import java.util.Calendar
 
 internal sealed interface HistorySource {
@@ -19,6 +20,7 @@ internal data class HistoryFilter(
     val folder: String? = null,
     val cloudOnly: Boolean = false,
     val unreadOnly: Boolean = false,
+    val category: String? = null,
 ) {
     fun includesFolder(key: String) = folder == null || folder == key
 }
@@ -46,6 +48,23 @@ internal class HistoryFolders(chats: List<Conversation>) {
 
     // The folder index can outlive many title and activity updates. Retain paths and IDs only.
     private val keys = resolveKeys(chats)
+    private val roots = buildMap<String, String> {
+        val parents = chats.filter { it.parentConversationId != null }.associate { it.id to it.parentConversationId }
+        for ((id, parent) in parents) {
+            var root = parent ?: continue
+            var hops = 0
+            while (hops++ < 32) {
+                val next = parents[root] ?: break
+                if (next == root) break
+                root = next
+            }
+            if (root != id && root in this@HistoryFolders.keys) put(id, root)
+        }
+    }
+
+    fun category(chat: Conversation, index: ChatFolderIndex): String =
+        index.folder(chat.agent, roots[chat.id] ?: chat.id) ?: NO_FOLDER
+
     private fun resolveKeys(chats: List<Conversation>): Map<String, String> {
         val byId = chats.associateBy { it.id }
         return chats.associate { chat ->
@@ -70,8 +89,9 @@ internal enum class DateSection { PINNED, TODAY, YESTERDAY, WEEK, MONTH, OLDER }
 internal sealed class HistoryRow(val key: String) {
     data object Controls : HistoryRow("history_controls")
     class Date(val section: DateSection) : HistoryRow("sec_${section.name}")
-    class Workspace(val folder: String, val count: Int, val expanded: Boolean) : HistoryRow("hdr_$folder") {
-        val expandable get() = count > PREVIEW
+    class Workspace(val folder: String, val count: Int, val expanded: Boolean,
+        val custom: Boolean = false, val running: Int = 0) : HistoryRow("hdr_$folder") {
+        val expandable get() = custom || count > PREVIEW
     }
     class More(val group: Workspace) : HistoryRow("more_${group.folder}") {
         val remaining get() = group.count - PREVIEW
@@ -112,7 +132,10 @@ internal class HistoryTree(
     private val pinned: Set<String>,
     folders: HistoryFolders,
     private val grouped: Boolean,
-    private val days: HistoryDays = HistoryDays()
+    private val days: HistoryDays = HistoryDays(),
+    private val categories: ChatFolderIndex? = null,
+    private val collapsed: Set<String> = emptySet(),
+    private val includeEmpty: Boolean = false
 ) {
     private val parents = buildMap<String, String> {
         if (chats.any { it.parentConversationId != null && it.parentConversationId != it.id }) {
@@ -126,11 +149,16 @@ internal class HistoryTree(
     private val children = if (parents.isEmpty()) emptyMap() else chats.groupBy { parents[it.id] }
     private val roots = if (parents.isEmpty()) chats else children[null].orEmpty()
     private val groups = if (!grouped) emptyMap() else roots.groupBy {
-        if (it.id in pinned) PINNED_GROUP else folders.key(it)
+        if (it.id in pinned) PINNED_GROUP else if (categories != null) folders.category(it, categories) else folders.key(it)
     }
     private val hidden = buildMap<String, String> {
         for ((folder, members) in groups) {
-            for (i in PREVIEW until members.size) put(members[i].id, folder)
+            val preview = when {
+                categories == null || folder == PINNED_GROUP -> PREVIEW
+                folder in collapsed -> 0
+                else -> members.size
+            }
+            for (i in preview until members.size) put(members[i].id, folder)
         }
     }
 
@@ -188,13 +216,16 @@ internal class HistoryTree(
         } else {
             fun addGroup(key: String, members: List<Conversation>) {
                 val old = previous?.get("hdr_$key") as? HistoryRow.Workspace
-                val expanded = key in expandedGroups
-                val group = if (old != null && old.count == members.size && old.expanded == expanded) old
-                    else HistoryRow.Workspace(key, members.size, expanded)
+                val custom = categories != null && key != PINNED_GROUP
+                val expanded = key in expandedGroups || (custom && key !in collapsed)
+                val running = if (custom) members.count { it.isRunning } else 0
+                val group = if (old != null && old.count == members.size && old.expanded == expanded &&
+                    old.custom == custom && old.running == running) old
+                    else HistoryRow.Workspace(key, members.size, expanded, custom, running)
                 add(group)
-                val limit = if (expanded) members.size else minOf(PREVIEW, members.size)
+                val limit = if (expanded) members.size else if (custom) 0 else minOf(PREVIEW, members.size)
                 for (i in 0 until limit) addChat(members[i])
-                if (group.expandable) {
+                if (!custom && group.expandable) {
                     val more = previous?.get("more_$key") as? HistoryRow.More
                     add(if (more != null && more.group === group) more else HistoryRow.More(group))
                 }
@@ -206,7 +237,16 @@ internal class HistoryTree(
                 pinnedTeams.forEach(::addTeam)
                 others.forEach(::addTeam)
             }
-            groups.forEach { (key, members) -> if (key != PINNED_GROUP) addGroup(key, members) }
+            if (categories == null) {
+                groups.forEach { (key, members) -> if (key != PINNED_GROUP) addGroup(key, members) }
+            } else {
+                fun category(id: String) {
+                    val members = groups[id]
+                    if (members != null || includeEmpty) addGroup(id, members.orEmpty())
+                }
+                categories.folders.forEach { category(it.id) }
+                category(NO_FOLDER)
+            }
         }
         if (sideChats.isNotEmpty()) {
             add(HistoryRow.SideChats)

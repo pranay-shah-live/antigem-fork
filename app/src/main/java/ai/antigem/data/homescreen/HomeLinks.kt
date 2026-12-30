@@ -70,6 +70,7 @@ object HomeLinks {
         data object Jarvis : Target
         data object FloatingChat : Target
         data object MiniApps : Target
+        data class Quick(val action: String, val id: String = "") : Target
         /** Settings; [section] a SettingsSection name (null: the main page). */
         data class Settings(val section: String? = null) : Target
     }
@@ -92,6 +93,7 @@ object HomeLinks {
             Target.VoiceCall -> b.authority("voice")
             Target.Jarvis -> b.authority("jarvis")
             Target.FloatingChat -> b.authority("float")
+            is Target.Quick -> b.authority("quick").appendPath(target.action).apply { if (target.id.isNotBlank()) appendPath(target.id) }
             Target.MiniApps -> b.authority("miniapps")
             is Target.Settings -> {
                 b.authority("settings")
@@ -124,6 +126,7 @@ object HomeLinks {
                 "voice" -> Target.VoiceCall
                 "jarvis" -> Target.Jarvis
                 "float" -> Target.FloatingChat
+                "quick" -> Target.Quick(seg.firstOrNull() ?: return null, seg.getOrNull(1).orEmpty())
                 "miniapps" -> Target.MiniApps
                 "settings" -> Target.Settings(seg.getOrNull(0)?.uppercase())
                 else -> null

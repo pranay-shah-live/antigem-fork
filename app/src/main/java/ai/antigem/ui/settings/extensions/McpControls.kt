@@ -11,6 +11,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.agents.AgentStatusEntry
 import ai.antigem.ui.settings.agents.AgentTarget
@@ -178,7 +181,10 @@ internal fun PluginChoices(selected: Int, pick: (Int) -> Unit, titles: List<Stri
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         titles.forEachIndexed { index, title ->
             FilterChip(selected == index, { pick(index) }, label = { Text(title) }, modifier = tags[index],
-                leadingIcon = if (selected == index) {{ Icon(Icons.Outlined.Check, null) }} else null)
+                leadingIcon = {
+                    if (selected == index) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp))
+                    else Spacer(Modifier.size(18.dp))
+                })
         }
     }
 }
@@ -217,14 +223,21 @@ internal fun ConfiguredServer(
                     fontFamily = FontFamily.Monospace, color = scheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (changing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+            Box(Modifier.size(52.dp, 32.dp), contentAlignment = Alignment.Center) {
+                if (changing) CircularProgressIndicator(Modifier.size(20.dp).clearAndSetSemantics {
+                    contentDescription = L.common.working
+                }, strokeWidth = 2.dp)
+                else Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+            }
         }
         if (!error.isNullOrBlank()) Text(error, color = scheme.error, fontSize = 12.sp, lineHeight = 16.sp,
             maxLines = if (details) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (!address.isNullOrBlank() || !error.isNullOrBlank() || extraDetails != null) {
-                TextButton({ details = !details }) { Text(if (details) L.common.hide else L.common.details) }
+                TextButton({ details = !details }, Modifier.semantics {
+                    contentDescription = (if (details) L.common.hide else L.common.details) + " · " + name
+                    stateDescription = if (details) L.components.a11y.expanded else L.components.a11y.collapsed
+                }) { Text(if (details) L.common.hide else L.common.details, Modifier.clearAndSetSemantics {}) }
             }
             actions()
         }

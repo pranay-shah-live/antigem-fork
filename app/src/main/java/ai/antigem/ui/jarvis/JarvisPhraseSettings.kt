@@ -2,10 +2,14 @@ package ai.antigem.ui.jarvis
 
 import ai.antigem.data.jarvis.JarvisPreferences as P
 import ai.antigem.i18n.L
+import ai.antigem.ui.settings.LocalSettingsPresented
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -21,19 +25,25 @@ import android.widget.Toast
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 
 @Composable
 internal fun WakeJarvis(open: (SettingsSection) -> Unit) {
     val context = LocalContext.current
     val enabled by P.enabled.state.collectAsState()
-    val phraseMode = P.hotword.state.collectAsState().value == "phrase"
+    val hotword by P.hotword.state.collectAsState()
+    val phraseMode = hotword == "phrase"
     searchDependency(!phraseMode, "jarvis.settings.trigger", L.jarvis.settings.trigger) {
         it == "settings.targets.wake" || it == "settings.assistants.match"
     }
     SettingsCardRow {
         JarvisHint(L.settings.assistants.listeningWarning)
         SearchableSetting(SettingsSection.JARVIS_WAKE, L.jarvis.settings.trigger, keywords = "wake phrase hotword button", jarvis = "jarvis_trigger") {
-            SettingsChoice(L.jarvis.settings.trigger, P.hotword.state.collectAsState().value,
+            SettingsChoice(L.jarvis.settings.trigger, hotword,
                 listOf("push" to L.jarvis.settings.buttonTileHeadset, "phrase" to L.jarvis.settings.wakePhraseToo), P.hotword::set)
         }
         if (phraseMode) {
@@ -89,14 +99,14 @@ internal fun SendPhrases() {
     searchDependency(!cancel, "jarvis.settings.cancelWithAPhrase", L.jarvis.settings.cancelWithAPhrase) { it == "jarvis.settings.cancelPhrases" }
     SettingsCardRow {
         SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.sendWithAPhrase, hint = L.jarvis.settings.endWithOneOfTheseAnd, keywords = "send word voice command", jarvis = "jarvis_send_phrases_on") {
-            SettingsSwitch(L.jarvis.settings.sendWithAPhrase, P.sendPhrasesOn.state.collectAsState().value, P.sendPhrasesOn::set, hint = L.jarvis.settings.endWithOneOfTheseAnd)
+            SettingsSwitch(L.jarvis.settings.sendWithAPhrase, send, P.sendPhrasesOn::set, hint = L.jarvis.settings.endWithOneOfTheseAnd)
         }
         if (send) SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.sendPhrases, jarvis = "jarvis_send_phrases") {
             Phrases(L.jarvis.settings.sendPhrases, sendList, cancelList, J.SUGGESTED_SEND) { P.sendPhrases.set(J.format(it)) }
         }
         SettingsRule()
         SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.cancelWithAPhrase, hint = L.jarvis.settings.endWithOneOfTheseAnd2, keywords = "discard word voice command", jarvis = "jarvis_cancel_phrases_on") {
-            SettingsSwitch(L.jarvis.settings.cancelWithAPhrase, P.cancelPhrasesOn.state.collectAsState().value, P.cancelPhrasesOn::set, hint = L.jarvis.settings.endWithOneOfTheseAnd2)
+            SettingsSwitch(L.jarvis.settings.cancelWithAPhrase, cancel, P.cancelPhrasesOn::set, hint = L.jarvis.settings.endWithOneOfTheseAnd2)
         }
         if (cancel) SearchableSetting(SettingsSection.JARVIS_SEND, L.jarvis.settings.cancelPhrases, jarvis = "jarvis_cancel_phrases") {
             Phrases(L.jarvis.settings.cancelPhrases, cancelList, sendList, J.SUGGESTED_CANCEL) { P.cancelPhrases.set(J.format(it)) }
@@ -176,9 +186,17 @@ private fun Phrases(
         else -> null
     }
     JarvisInset {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(L.settings.targets.phraseCount(title, phrases.size), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) L.common.done else L.common.edit) }
+        val action = if (expanded) L.common.done else L.common.edit
+        Box(Modifier.fillMaxWidth().settingsFocusRing().semantics {
+            stateDescription = if (expanded) L.components.a11y.expanded else L.components.a11y.collapsed
+        }.clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }.heightIn(min = 48.dp),
+            contentAlignment = Alignment.CenterStart) {
+            SettingsActions(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(L.settings.targets.phraseCount(title, phrases.size), Modifier.padding(end = 8.dp),
+                    style = MaterialTheme.typography.titleMedium)
+                Text(action, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge)
+            }
         }
         if (!expanded) return@JarvisInset
         if (phrases.isEmpty()) Text(L.jarvis.settings.noPhrasesYet)
@@ -186,9 +204,11 @@ private fun Phrases(
             phrases.forEach { phrase ->
                 TextButton(onClick = {
                     if (phrases.size == 1) confirm = true else change(phrases - phrase)
-                }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(phrase, Modifier.weight(1f, fill = false))
-                    Icon(Icons.Outlined.Close, L.common.remove)
+                }, modifier = Modifier.heightIn(min = 48.dp).semantics {
+                    contentDescription = "${L.common.remove} · $phrase"
+                }) {
+                    Text(phrase, Modifier.weight(1f, fill = false).clearAndSetSemantics {})
+                    Icon(Icons.Outlined.Close, null)
                 }
             }
         }
@@ -206,8 +226,9 @@ private fun Phrases(
             if (phrases.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text(L.jarvis.settings.removeAll) }
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(title) },
-        text = { Text(if (wake) L.settings.assistants.resetWake else L.settings.assistants.clearPhrases) },
+    if (confirm && LocalSettingsPresented.current) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(title) },
+        text = { Text(if (wake) L.settings.assistants.resetWake else L.settings.assistants.clearPhrases,
+            Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = {
             change(if (wake) listOf(P.wakePhrase.default) else emptyList())
             confirm = false

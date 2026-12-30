@@ -4,9 +4,12 @@ import ai.antigem.i18n.L
 import ai.antigem.theme.LocalUiSurfaceConfig
 import ai.antigem.ui.components.uiGlassPanel
 import ai.antigem.ui.settings.LocalSettingsPresented
+import ai.antigem.ui.settings.components.SettingsPreview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,10 +26,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 
@@ -88,30 +91,42 @@ internal fun GlassPreview(level: String) {
         config.liquid != null -> L.settings.glass.liquid
         else -> L.settings.glass.standard
     }
-    val description = if (config.live) L.settings.glass.comparison(style, level) else L.settings.glass.solidComparison
-    val presented = LocalSettingsPresented.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clearAndSetSemantics {
-        contentDescription = description
-    }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val description = if (!config.live) L.settings.glass.solidComparison else buildString {
+        append(L.settings.glass.comparison(style, level))
+        config.liquid?.let {
+            append(" ").append(L.settings.glass.saturation).append(" ").append(L.settings.shell.percent(it.saturation))
+            append(", ").append(L.settings.glass.refraction).append(" ").append(L.settings.glass.distance(it.refractionDp))
+            append(", ").append(L.settings.glass.tint).append(" ").append(L.settings.shell.percent(it.tint))
+        }
+    }
+    SettingsPreview(description) { GlassComparison(style, config.live && LocalSettingsPresented.current) }
+}
+
+@Composable
+private fun GlassComparison(style: String, live: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (sample in listOf(false, true)) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(14.dp)).padding(14.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))) {
+                    val height = (maxWidth * .7f).coerceIn(88.dp, 112.dp)
+                    val inset = (maxWidth * .09f).coerceIn(8.dp, 14.dp)
                     val shape = RoundedCornerShape(24.dp)
                     val panel = when {
                         !sample -> Modifier
-                        !config.live -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-                        presented -> Modifier.uiGlassPanel(Sunset, shape)
-                        else -> Modifier
+                        live -> Modifier.uiGlassPanel(Sunset, shape)
+                        else -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
                     }
-                    Box(Modifier.fillMaxSize().drawBehind { sunset(size.width, size.height) }.then(panel),
+                    Box(Modifier.fillMaxWidth().height(height).padding(inset)
+                        .drawBehind { sunset(size.width, size.height) }.then(panel),
                         contentAlignment = Alignment.Center) {
-                        if (sample) Text(L.settings.glass.specimen, style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                        if (sample) BasicText(L.settings.glass.specimen,
+                            style = MaterialTheme.typography.titleLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 22.sp), maxLines = 1)
                     }
                 }
                 Text(if (sample) style else L.settings.glass.original,
-                    Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

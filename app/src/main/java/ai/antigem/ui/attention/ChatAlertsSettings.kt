@@ -1,13 +1,14 @@
 package ai.antigem.ui.attention
 
+import ai.antigem.R
 import ai.antigem.data.attention.AgentNotifier
+import ai.antigem.data.attention.BannerChime
+import ai.antigem.data.attention.chatAlertDelivery
 import ai.antigem.data.attention.ChatAlertChannel
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchableSetting
-import ai.antigem.ui.components.mergedIntoRow
-import ai.antigem.ui.components.toggleRowSemantics
 import android.app.NotificationManager
 import android.content.Intent
 import ai.antigem.ui.settings.components.*
@@ -15,16 +16,12 @@ import ai.antigem.ui.settings.SettingsRowGroup
 import ai.antigem.ui.settings.SettingsRowItem
 import ai.antigem.ui.settings.home.SettingsHomeIcons
 import androidx.compose.foundation.layout.height
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,10 +29,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -59,26 +58,20 @@ fun ChatAlertsSettings() {
     val sound by AgentNotifier.notificationSound.collectAsState()
     ai.antigem.ui.settings.search.searchDependency(!on, "attention.settings.chatNotifications",
         L.attention.settings.chatNotifications) { it.startsWith("attention.settings.") }
-    val ready = ai.antigem.ui.settings.LocalSettingsReady.current
-    val owner = LocalLifecycleOwner.current
-    var resume by remember { mutableIntStateOf(0) }
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resume++
-        }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
-    val system by androidx.compose.runtime.produceState<AlertStatus?>(null, ready, on, resume) {
+    val ready = ai.antigem.ui.settings.setupForeground()
+    val system by androidx.compose.runtime.produceState<AlertStatus?>(null, ready, on) {
         if (ready && on) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val manager = NotificationManagerCompat.from(context)
+            val sys = context.getSystemService(NotificationManager::class.java)
             fun channel(type: ChatAlertChannel): ChannelStatus? {
-                if (Build.VERSION.SDK_INT < 26) return null
-                val sys = context.getSystemService(NotificationManager::class.java) ?: return null
+                if (Build.VERSION.SDK_INT < 26 || sys == null) return null
                 val c = type.existing(sys) ?: return null
                 return ChannelStatus(c.importance, c.sound != null)
             }
-            AlertStatus(manager.areNotificationsEnabled(), channel(ChatAlertChannel.NEEDS), channel(ChatAlertChannel.FINISHED))
+            runCatching {
+                AlertStatus(NotificationManagerCompat.from(context).areNotificationsEnabled(),
+                    sys != null && BannerChime.deviceAllowsSound(context, sys),
+                    channel(ChatAlertChannel.NEEDS), channel(ChatAlertChannel.FINISHED))
+            }.getOrElse { AlertStatus(null, false, null, null) }
         }
     }
     val allowed = system?.allowed
@@ -94,22 +87,6 @@ fun ChatAlertsSettings() {
             .onFailure { android.widget.Toast.makeText(context, L.common.failed, android.widget.Toast.LENGTH_SHORT).show() }
         Unit
     }
-    SettingsPreview {
-        if (!on || (!needsYou && !finished)) Text(L.settings.alpha.none)
-        else {
-            Text(if (banner) L.settings.alpha.banner else L.settings.alpha.notification,
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            if (needsYou) {
-                Text(L.settings.personal.waiting, style = MaterialTheme.typography.titleMedium)
-                Text(L.settings.eta.sampleProject + " · " + L.settings.eta.question)
-            }
-            if (finished) {
-                Text(L.settings.alpha.completed, style = MaterialTheme.typography.titleMedium)
-                Text(L.settings.personal.sampleOther + " · " + L.settings.eta.answer)
-            }
-        }
-    }
-    Spacer(Modifier.height(SettingsGap))
     SettingsGroupLabel(L.settings.personal.events)
     SettingsCardRow {
         SearchableSetting(SettingsSection.NOTIFICATIONS, L.attention.settings.chatNotifications,
@@ -132,6 +109,8 @@ fun ChatAlertsSettings() {
     }
     if (on) {
         Spacer(Modifier.height(SettingsGap))
+        AlertSample(needsYou, finished, banner, sound, system)
+        Spacer(Modifier.height(SettingsGap))
         SettingsGroupLabel(L.settings.personal.presentation)
         SettingsCardRow {
             SearchableSetting(SettingsSection.NOTIFICATIONS, L.attention.settings.banner,
@@ -151,7 +130,7 @@ fun ChatAlertsSettings() {
                 .fillMaxWidth().padding(16.dp)) {
                 Text(L.attention.settings.soundAndPopUp, style = MaterialTheme.typography.titleMedium)
                 when (allowed) {
-                    null -> Text(L.common.loading)
+                    null -> if (system != null) Text(L.settings.shell.unavailable)
                     false -> SearchableSetting(SettingsSection.NOTIFICATIONS, L.attention.settings.notificationsOff) {
                         Text(L.attention.settings.notificationsOff, color = MaterialTheme.colorScheme.error)
                     }
@@ -168,8 +147,67 @@ fun ChatAlertsSettings() {
     }
 }
 
+/** Use the delivery rules for a fresh event in another chat. Never create a channel or play a sound. */
+@Composable
+private fun AlertSample(needs: Boolean, done: Boolean, banner: Boolean, sound: Boolean, system: AlertStatus?) {
+    val type = if (banner) L.settings.alpha.banner else L.settings.alpha.notification
+    val label = L.settings.alpha.preview + " · " + type
+    if (!banner && (!needs && !done || system?.allowed == false)) {
+        SettingsPreview(label = label) {
+            Text(if (!needs && !done) L.settings.alpha.none else L.attention.settings.notificationsOff)
+        }
+        return
+    }
+    SettingsPreview(label = label) {
+        @Composable fun event(needsAction: Boolean, enabled: Boolean, channel: ChannelStatus?) {
+            val delivery = chatAlertDelivery(visible = banner, sameChat = false, banners = banner,
+                eventEnabled = enabled, fresh = true, sound = sound) ?: return
+            val title = if (needsAction) L.settings.personal.sampleTitle else L.settings.personal.sampleOther
+            val text = if (needsAction) L.attention.notifier.planReady else L.settings.alpha.completed
+            val blocked = channel?.importance == NotificationManager.IMPORTANCE_NONE
+            val permitted = if (banner) system?.bannerAudio == true else system?.allowed == true
+            val audible = delivery.audible && permitted &&
+                (channel == null || channel.sound && channel.importance >= NotificationManager.IMPORTANCE_DEFAULT)
+            val knownSound = !delivery.audible || system?.allowed != null
+            val soundLabel = if (knownSound) L.attention.settings.notificationSound + " · " +
+                (if (audible) L.common.on else L.common.off) else null
+            val kind = if (needsAction) AgentNotifier.BannerKind.NEEDS else AgentNotifier.BannerKind.DONE
+            val colors = MaterialTheme.colorScheme
+            val summary = if (!banner && blocked) L.settings.personal.blocked else text
+            Surface(Modifier.fillMaxWidth().clearAndSetSemantics {
+                contentDescription = listOfNotNull(title, summary, soundLabel).joinToString(". ")
+            }, shape = RoundedCornerShape(if (banner) 20.dp else 14.dp),
+                color = if (banner) colors.surfaceContainerHigh else colors.surface) {
+                val volume: @Composable () -> Unit = {
+                    val slot = Modifier.padding(start = 6.dp).size(16.dp)
+                    if (knownSound) Icon(if (audible) Icons.Outlined.VolumeUp else Icons.Outlined.VolumeOff,
+                        null, slot, tint = colors.onSurfaceVariant)
+                    else Spacer(slot)
+                }
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    if (banner) BannerSummary(kind, title, text, volume)
+                    else Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(if (needsAction) R.drawable.ic_notif_attention else R.drawable.ic_notif_check),
+                            null, Modifier.size(20.dp), tint = colors.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(title, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                            Text(summary, fontSize = 13.sp, lineHeight = 17.sp, color = colors.onSurfaceVariant)
+                        }
+                        volume()
+                    }
+                }
+            }
+        }
+        event(true, needs, system?.needs)
+        event(false, done, system?.done)
+    }
+}
+
 private data class ChannelStatus(val importance: Int, val sound: Boolean)
-private data class AlertStatus(val allowed: Boolean, val needs: ChannelStatus?, val done: ChannelStatus?)
+private data class AlertStatus(
+    val allowed: Boolean?, val bannerAudio: Boolean, val needs: ChannelStatus?, val done: ChannelStatus?
+)
 
 @Composable
 private fun ChannelSummary(title: String, channel: ChannelStatus?) {

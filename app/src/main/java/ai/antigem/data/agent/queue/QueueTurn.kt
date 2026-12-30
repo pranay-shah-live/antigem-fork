@@ -3,36 +3,33 @@ package ai.antigem.data.agent.queue
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatAttachment
 import kotlinx.coroutines.CompletableDeferred
+import java.util.UUID
 
-/**
- * Minimal turn and delivery types kept so live running process tracking (BridgeCommands),
- * Codex live turn tracking/steering, and upstream backend signatures compile cleanly
- * without the removed app-level message queue UI.
- */
+// The app has no message queue in this fork. These are the small types that live replies still share:
+// turn tracking, Codex steering and the backends' send signature.
+
+/** Identifies one chat on one server. */
+data class QueueKey(val agent: AgentKind, val chat: String, val server: String)
+
+/** Identity of a running reply. Never persisted. */
 data class QueueTurn(val chat: String, val id: String)
-
-data class QueueKey(val agent: AgentKind, val chat: String)
 
 data class PendingMessage(
     val text: String,
-    val attachments: List<ChatAttachment> = emptyList(),
-    val id: String = java.util.UUID.randomUUID().toString(),
+    val attachments: List<ChatAttachment>,
+    val id: String = UUID.randomUUID().toString()
 )
 
-data class ChatQueue(
-    val items: List<PendingMessage> = emptyList(),
-    val paused: Boolean = false,
-)
+internal enum class QueueDeliveryResult { ACCEPTED, UNCONFIRMED, DEFERRED }
 
-enum class QueueDeliveryResult { ACCEPTED, REJECTED, DEFERRED, UNAVAILABLE }
-
+/** How a backend reports what happened to a message it was asked to steer into a reply. */
 class QueueDelivery(
     val message: PendingMessage,
     val immediate: Boolean = false,
-    val steerTurn: QueueTurn? = null,
-    val result: CompletableDeferred<QueueDeliveryResult> = CompletableDeferred(),
+    val steerTurn: QueueTurn? = null
 ) {
+    internal val result = CompletableDeferred<QueueDeliveryResult>()
     fun accepted() { result.complete(QueueDeliveryResult.ACCEPTED) }
-    fun rejected() { result.complete(QueueDeliveryResult.REJECTED) }
-    fun defer() { result.complete(QueueDeliveryResult.DEFERRED) }
+    fun rejected() { result.complete(QueueDeliveryResult.UNCONFIRMED) }
+    internal fun defer() { result.complete(QueueDeliveryResult.DEFERRED) }
 }

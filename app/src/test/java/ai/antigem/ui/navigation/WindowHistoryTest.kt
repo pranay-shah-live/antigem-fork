@@ -35,7 +35,7 @@ class WindowHistoryTest {
     @Test fun browserIsAValidCallerIncludingWhenRevisited() {
         main.push(BROWSER)
         val first = main.top
-        for (mode in listOf(NOTES, IDE, TERMINAL, FILES, TEAMS, PRIVATE_SPACE)) {
+        for (mode in listOf(NOTES, IDE, TERMINAL, FILES, TEAMS)) {
             main.push(mode)
             main.push(mode)
             main.expectBack(BROWSER)

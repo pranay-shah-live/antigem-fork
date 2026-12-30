@@ -1,6 +1,13 @@
 package ai.antigem.ui.drawer
 
 import ai.antigem.data.attention.AttentionHub
+import ai.antigem.data.folders.FolderBook
+import ai.antigem.data.folders.FolderPreferences
+import ai.antigem.data.folders.FolderStyle
+import ai.antigem.domain.model.ChatGrouping
+import ai.antigem.domain.model.ChatFolder
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Checklist
 import ai.antigem.data.preferences.PinnedChats
 import ai.antigem.data.preferences.NavigationChat
 import ai.antigem.ui.components.LocalChatPinActions
@@ -84,6 +91,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.Conversation
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Code
@@ -170,7 +178,27 @@ internal fun ChatHistoryDrawer(
     val state = pane.search ?: history
     val searching = pane.search != null
     val searchQuery = state.query
-    val grouped = state.groupedOverride ?: groupByWorkspace
+    val folderActions = LocalFolderActions.current
+    val book = folderActions?.controller?.book?.collectAsState()?.value ?: FolderBook()
+    val folderPrefs = FolderPreferences.get(LocalContext.current)
+    val style by folderPrefs.style.collectAsState()
+    val defaultGrouping = folderActions?.controller?.grouping?.collectAsState()?.value
+        ?: if (groupByWorkspace) ChatGrouping.PROJECT else ChatGrouping.DATE
+    val grouping = when {
+        book.failed && (state.categoryGrouping == true || defaultGrouping == ChatGrouping.FOLDER) -> ChatGrouping.DATE
+        state.categoryGrouping == true -> ChatGrouping.FOLDER
+        state.groupedOverride == true -> ChatGrouping.PROJECT
+        state.groupedOverride == false -> ChatGrouping.DATE
+        else -> defaultGrouping
+    }
+    val grouped = grouping != ChatGrouping.DATE
+    val custom = grouping == ChatGrouping.FOLDER
+    val multi = folderActions != null && folderActions.selected.isNotEmpty()
+    LaunchedEffect(book.owners, isOpen) {
+        if (!isOpen || folderActions?.selected?.keys?.any { book.owners?.keys?.get(it.agent) != it.owner } == true)
+            folderActions?.selected?.clear()
+    }
+    androidx.activity.compose.BackHandler(enabled = isOpen && multi) { folderActions?.selected?.clear() }
     val archived = state.archiveOverride ?: showArchived
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -214,7 +242,14 @@ internal fun ChatHistoryDrawer(
     remember { PinnedChats.init(context) }
     val pinnedIds by PinnedChats.ids.collectAsState()
 
-    val filter = state.filter
+    // A local organization failure must never hide the underlying agent history.
+    val filter = if (book.failed) state.filter.copy(category = null) else state.filter
+    LaunchedEffect(book.index, filter.category, state, book.owners) {
+        val key = filter.category
+        if (book.owners != null && key != null && key != NO_FOLDER && key !in book.index.byId) {
+            state.changeFilter(filter.copy(category = null))
+        }
+    }
     val agentFilter = (filter.source as? HistorySource.Agent)?.kind
     val jarvisFilter = filter.source == HistorySource.Jarvis
     val teamsFilter = filter.source == HistorySource.Teams
@@ -225,7 +260,9 @@ internal fun ChatHistoryDrawer(
         ai.antigem.data.search.ChatSearchCache.revision.collectAsState().value
     } else 0
     val options = HistoryOptions(filter, searchQuery, grouped, archived, state.parents, state.groups,
-        teamsEnabled, teamVersion, promptSearchVersion = promptSearchVersion)
+        teamsEnabled, teamVersion, promptSearchVersion = promptSearchVersion,
+        categories = book.index, groupByCategory = custom,
+        collapsed = if (custom) style.collapsed else emptySet())
     val teamLookup = remember(teamsEnabled) {
         if (teamsEnabled) AndroidHistoryTeamLookup else HistoryTeamLookup.None
     }
@@ -555,7 +592,7 @@ internal fun ChatHistoryDrawer(
     }
 
     val noChats = count == 0 && ready
-    val showStatusRow = noChats && isOpen
+    val showStatusRow = noChats && isOpen && !(custom && rows.any { it is HistoryRow.Workspace && it.custom })
     val waitingForHub = agyEnabled && conversations.isEmpty() && noChats
     val warming = waitingForHub && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
         systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
@@ -578,7 +615,13 @@ internal fun ChatHistoryDrawer(
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = { HistoryHeader(state.list) { closeSearch(); onNewChat() } },
+        topBar = {
+            if (multi && folderActions != null) FolderSelectionBar(folderActions)
+            else HistoryHeader(state.list) {
+                closeSearch()
+                if (filter.category != null && folderActions != null) folderActions.newIn(filter.category) else onNewChat()
+            }
+        },
         bottomBar = {
             HistoryDock(
                 state.list, isOpen, searchQuery, searching, resultCount = count,
@@ -610,14 +653,21 @@ internal fun ChatHistoryDrawer(
                         ChatHistoryFilters(
                             agents = visibleAgents, jarvisEnabled = jarvisEnabled, teamsEnabled = teamsEnabled,
                             teamsHasUnread = teamsHasUnread, folders = folders, filter = filter,
-                            onFilter = state::changeFilter, grouped = grouped, archived = archived,
-                            onToggleGrouping = {
-                                if (searching) state.groupedOverride = !grouped else onToggleGroupByWorkspace(!grouped)
+                            onFilter = state::changeFilter, grouping = grouping, categories = book.index, style = style,
+                            archived = archived, onGrouping = { chosen ->
+                                if (searching) {
+                                    state.categoryGrouping = chosen == ChatGrouping.FOLDER
+                                    state.groupedOverride = chosen != ChatGrouping.DATE
+                                } else if (folderActions != null) folderActions.controller.group(chosen)
+                                else onToggleGroupByWorkspace(chosen == ChatGrouping.PROJECT)
                             },
                             onToggleArchive = {
                                 if (searching) state.archiveOverride = !archived else onToggleShowArchived(!archived)
                             }
                         )
+                        if (book.failed && folderActions != null) {
+                            HistoryLink(L.folders.unavailable, L.common.retry) { folderActions.controller.retry() }
+                        }
                         if (archived) {
                             HistoryLink(L.drawer.chatHistoryDrawer.archivedChatsToplevelchatscount(count), L.drawer.chatHistoryDrawer.backToChats) {
                                 if (searching) state.archiveOverride = false else onToggleShowArchived(false)
@@ -635,7 +685,16 @@ internal fun ChatHistoryDrawer(
                     is HistoryRow.Date -> HistorySection(row.section.label(), row === rows.getOrNull(1))
                     HistoryRow.Teams -> HistorySection(L.common.teams, row === rows.getOrNull(1))
                     HistoryRow.SideChats -> HistorySection(L.teams.drawer.sideChats, row === rows.getOrNull(1))
-                    is HistoryRow.Workspace -> HistorySection(
+                    is HistoryRow.Workspace -> if (row.custom && folderActions != null) {
+                        val folder = snapshot.input.options.categories.byId[row.folder]
+                        FolderHeader(row, folder, style, folderActions,
+                            toggle = {
+                                state.groups -= row.folder
+                                folderPrefs.change { old ->
+                                    old.copy(collapsed = if (row.expanded) old.collapsed + row.folder else old.collapsed - row.folder)
+                                }
+                            })
+                    } else HistorySection(
                         when (row.folder) {
                             PINNED_GROUP -> L.drawer.chatHistoryDrawer.pinned
                             NO_FOLDER -> L.drawer.chatHistoryDrawer.general
@@ -683,13 +742,18 @@ internal fun ChatHistoryDrawer(
                         ChatHistoryItemRow(
                             row = row, state = state, scope = scope, details = rowDetails,
                             isJarvis = conv.id in jarvisIds, isSelected = selected, activeInst = instance,
-                            project = folders.path(conv), showProject = !grouped && filter.folder == null,
+                            project = folders.path(conv), showProject = grouping != ChatGrouping.PROJECT && filter.folder == null,
+                            folderLabel = if (style.labels && (!custom || conv.id in pinnedIds))
+                                book.index.byId[folders.category(conv, book.index)]?.name else null,
+                            drag = custom && style.drag && topLevel && !multi && !searching && !archived,
+                            folderSelected = multi && book.owners?.key(conv.agent, conv.id)?.let { folderActions?.selected?.containsKey(it) } == true,
+                            selecting = multi,
                             running = running,
                             waiting = (selected && waitingForUser) || status?.second == true,
                             failed = status?.first == AttentionHub.FAILED,
                             background = systemConnectionState.isHubOnline && !running &&
                                 (conv.notFullyIdle || conv.hasActivity || instance != null),
-                            onSelectConversation = openChat,
+                            onSelectConversation = if (multi) ({ _ -> if (topLevel) folderActions?.toggle(conv) }) else openChat,
                             onForkConversation = forkChat,
                             onRequestDelete = { conversationToDelete = it },
                             isPinned = conv.id in pinnedIds,
@@ -714,7 +778,7 @@ internal fun ChatHistoryDrawer(
                     else -> Text(
                         when {
                             searchQuery.isNotBlank() -> L.drawer.chatHistoryDrawer.noChatsMatchQueryTryDifferent(searchQuery)
-                            filter.folder != null || agentFilter != null -> L.drawer.chatHistoryDrawer.noChatsInThisCategory
+                            filter.category != null || filter.folder != null || agentFilter != null -> L.drawer.chatHistoryDrawer.noChatsInThisCategory
                             archived -> L.drawer.chatHistoryDrawer.noArchivedChatsArchiveAChat
                             jarvisFilter -> L.drawer.chatHistoryDrawer.noJarvisChatsYetStartOne
                             teamsFilter -> L.teams.drawer.noTeamChatsYet
@@ -903,6 +967,10 @@ private fun ChatHistoryItemRow(
     activeInst: ai.antigem.data.remote.AgyActiveInstance?,
     project: String?,
     showProject: Boolean,
+    folderLabel: String?,
+    drag: Boolean,
+    selecting: Boolean,
+    folderSelected: Boolean,
     running: Boolean,
     waiting: Boolean,
     failed: Boolean,
@@ -934,10 +1002,12 @@ private fun ChatHistoryItemRow(
         ?: conv.title.ifBlank { L.drawer.chatHistoryDrawer.noTitle }
     val rowTitle = if (member != null) "${member.name} · $title" else title
     val time = formatRelativeTime(conv.updatedAt)
-    val subtitle = details.subtitle(
+    val baseSubtitle = details.subtitle(
         project?.takeIf { details.projects && showProject && !nested }?.let { ai.antigem.data.remote.HostFileUri.name(it) },
         time
     )
+    val subtitle = if (folderLabel == null) baseSubtitle else listOfNotNull(folderLabel,
+        baseSubtitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
     val status = when {
         waiting -> L.jarvis.commandCenter.waitingForYou
         failed -> L.common.failed
@@ -951,8 +1021,8 @@ private fun ChatHistoryItemRow(
     ).joinToString(", ")
     Box {
         SessionSurface(
-            state, row.key, menuAnchor, isSelected, description, showActions,
-            onOpenMenu = if (conversationHasActions(conv)) ({ showActions = true }) else null,
+            state, row.key, menuAnchor, if (selecting) folderSelected else isSelected, description, showActions,
+            onOpenMenu = if (!selecting && conversationHasActions(conv)) ({ showActions = true }) else null,
             onSelect = { onSelectConversation(conv.id) }, indent = (row.depth.coerceAtMost(4) * 14).dp
         ) {
             if (nested) {
@@ -960,6 +1030,8 @@ private fun ChatHistoryItemRow(
                     Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
             }
+            if (selecting && !nested) Checkbox(folderSelected, null)
+            if (drag) FolderDragHandle(conv)
             SessionTitle(rowTitle, isSelected, subtitle, status, dot ?: MaterialTheme.colorScheme.primary)
             if (row.children > 0) {
                 Row(
@@ -994,7 +1066,7 @@ private fun ChatHistoryItemRow(
             ChatMenuGroups(chatActionGroups(
                 conv = conv, scope = scope, isPinned = isPinned, onTogglePin = onTogglePin,
                 claudeActions = claudeActions, onForkConversation = onForkConversation,
-                onRequestDelete = onRequestDelete, onRename = { showRename = true },
+                onRequestDelete = onRequestDelete, onRename = { showRename = true }, allowMulti = true,
                 onClose = { showActions = false }
             ))
         }
@@ -1043,6 +1115,7 @@ internal fun chatActionGroups(
     onForkConversation: (String) -> Unit,
     onRequestDelete: (Conversation) -> Unit,
     onRename: () -> Unit,
+    allowMulti: Boolean = false,
     onClose: () -> Unit
 ): List<List<ChatAction>> {
     val copyText = ai.antigem.ui.components.rememberChatCopy()
@@ -1052,6 +1125,7 @@ internal fun chatActionGroups(
     // Claude Code and OpenCode chats: renamed, exported and shared through claudeActions (routed by agent)
     val isAgentConv = conv.agent != ai.antigem.domain.model.AgentKind.AGY
     val chatPins = LocalChatPinActions.current
+    val folderActions = LocalFolderActions.current
     fun action(icon: ImageVector, label: String, danger: Boolean = false, run: () -> Unit) =
         ChatAction(icon, label, danger) {
             onClose()
@@ -1059,6 +1133,10 @@ internal fun chatActionGroups(
         }
     // organize · share and export · more · delete
     val organize = buildList {
+        if (folderActions != null && onTogglePin != null) {
+            add(action(Icons.Outlined.FolderOpen, L.folders.move) { folderActions.pick(conv) })
+            if (allowMulti) add(action(Icons.Outlined.Checklist, L.folders.select) { folderActions.toggle(conv) })
+        }
         if (onTogglePin != null) add(action(Icons.Outlined.PushPin, if (isPinned) L.drawer.chatHistoryDrawer.unpin else L.drawer.chatHistoryDrawer.pinToTop) {
             onTogglePin()
             AppToastHelper.showToast(if (isPinned) L.drawer.chatHistoryDrawer.chatUnpinned else L.drawer.chatHistoryDrawer.chatPinned, ChatToastType.SUCCESS)
@@ -1101,9 +1179,8 @@ internal fun chatActionGroups(
             scope.launch(Dispatchers.IO) {
                 ConversationExportHelper.exportConversation(
                     context = context,
-                    conversationId = conv.id,
-                    title = conv.title,
-                    loadAgentMessages = claudeActions?.takeIf { isAgentConv }?.let { a -> suspend { a.loadMessages(conv.id) } },
+                    conversation = conv,
+                    loadPages = claudeActions?.exportPages,
                     format = ConversationExportHelper.ExportFormat.MARKDOWN,
                     snackbarHostState = snackbarHostState
                 )
@@ -1114,9 +1191,8 @@ internal fun chatActionGroups(
             scope.launch(Dispatchers.IO) {
                 ConversationExportHelper.exportConversation(
                     context = context,
-                    conversationId = conv.id,
-                    title = conv.title,
-                    loadAgentMessages = claudeActions?.takeIf { isAgentConv }?.let { a -> suspend { a.loadMessages(conv.id) } },
+                    conversation = conv,
+                    loadPages = claudeActions?.exportPages,
                     format = ConversationExportHelper.ExportFormat.HTML,
                     snackbarHostState = snackbarHostState
                 )
@@ -1332,7 +1408,8 @@ internal fun ChatHeaderActionsMenu(
 
 /** Claude-specific chat actions for the sidebar (Claude chats are loaded and renamed through the bridge). */
 class ClaudeDrawerActions(
-    val loadMessages: suspend (String) -> List<ai.antigem.domain.model.ChatMessage>,
+    val loadMessages: suspend (String) -> List<ChatMessage>,
+    val exportPages: suspend (Conversation, (List<ChatMessage>) -> Unit) -> Unit,
     val rename: (String, String) -> Unit,
     /** Stops the chat's process (when idle) so its next message starts one with the current provider settings; the callback gets a message. */
     val restart: (String, (String) -> Unit) -> Unit,
