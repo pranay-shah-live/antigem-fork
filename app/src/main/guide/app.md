@@ -338,3 +338,7 @@ For connection problems distinguish the IDE bridge, the agent process and the pr
 Open a PDF attachment or choose **View in AntiGem** in Files. Swipe up or down at page fit, use Previous and Next, or enter a page number and tap Go. AntiGem remembers the page on this phone. On Android 15 or later, scroll the controls sideways to find text in searchable PDFs.
 
 Tap **Ask about page** to share a picture of one page. Pinch and pan first to share only the visible area. Check the image before sending. Use the external reader button for password-protected files, unsupported documents or files larger than 256 MB.
+
+## Share into a chat
+
+From Gallery, Files or another app, share text, links or files to AntiGem. Choose **Add to chat**. Edit the message, choose the current conversation, search by chat or project, or pick an agent for a new chat. Choosing a chat starts copying attachments to its host. Review the chips and message in the composer, then send. Existing draft text stays above the shared text.

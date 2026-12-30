@@ -1129,6 +1129,25 @@ class MainActivity : ComponentActivity() {
                                 incomingFiles?.let { items ->
                                     ai.antigem.ui.files.IncomingShareDialog(
                                         items = items,
+                                        vm = chatViewModel,
+                                        onChat = { agent, chat, prompt ->
+                                            if (agent in chatViewModel.enabledAgents.value && chatViewModel.sharedDraft.value == null) {
+                                                if (chat == null) {
+                                                    nav.rememberMainChat()
+                                                    nav.open(AppViewMode.CHAT)
+                                                    nav.drawer.closeForChat()
+                                                    ai.antigem.ui.teams.TeamsNav.closeMainChat()
+                                                    chatViewModel.startNewChat(agent)
+                                                } else {
+                                                    nav.selectHistoryChat(chat.id, agent)
+                                                }
+                                                val id = chat?.id ?: chatViewModel.currentConversation.value?.takeIf { it.agent == agent }?.id
+                                                if (id != null) {
+                                                    chatViewModel.stageShare(agent, id, items, prompt)
+                                                    ai.antigem.data.files.IncomingShare.clear()
+                                                }
+                                            } else ai.antigem.ui.components.AppToastHelper.showToast("Chat unavailable or another share is pending", ai.antigem.ui.components.ChatToastType.INFO)
+                                        },
                                         onOpenInEditor = { item -> openIncomingInEditor(item) },
                                         onPreviewMarkdown = { item -> item.uri?.let { chatViewModel.loadMarkdownFromUri(context, it) } },
                                         onOpenSavedInIde = { path, name, size ->
@@ -1452,6 +1471,7 @@ class MainActivity : ComponentActivity() {
         val uris = fileUris.filter { ai.antigem.data.files.IncomingUriGuard.allowed(this, intent, it) }
         if (uris.size < fileUris.size) ai.antigem.data.files.IncomingUriGuard.toastRefused(this)
         if (fileUris.isNotEmpty() && uris.isEmpty()) return
+        incomingFileJob?.cancel()
         if (uris.isEmpty()) {
             if (action == Intent.ACTION_SEND) {
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
@@ -1459,7 +1479,6 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        incomingFileJob?.cancel()
         incomingFileJob = lifecycleScope.launch {
             val items = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 uris.map { share.describe(this@MainActivity, it, intent.type) }
@@ -1500,7 +1519,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            share.offer(items)
+            val caption = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() && action != Intent.ACTION_VIEW }
+            share.offer(if (caption == null) items else items + share.textItem(caption, null))
         }
     }
 

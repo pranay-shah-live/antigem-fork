@@ -1,6 +1,8 @@
 package ai.antigem.ui.files
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +38,7 @@ private const val MAX_EDITOR_TEXT = 20L * 1024 * 1024
 private const val MAX_EDITOR_BINARY = 2L * 1024 * 1024
 
 private sealed class ShareStep {
+    object Chat : ShareStep()
     object Choose : ShareStep()
     object ConfirmBinary : ShareStep()
     object PickFolder : ShareStep()
@@ -50,6 +53,8 @@ private sealed class ShareStep {
 @Composable
 fun IncomingShareDialog(
     items: List<IncomingItem>,
+    vm: ai.antigem.ui.chat.ChatViewModel,
+    onChat: (ai.antigem.domain.model.AgentKind, ai.antigem.domain.model.Conversation?, String) -> Unit,
     onOpenInEditor: (IncomingItem) -> Unit,
     onPreviewMarkdown: (IncomingItem) -> Unit,
     onOpenSavedInIde: (path: String, name: String, size: Long) -> Unit,
@@ -58,7 +63,7 @@ fun IncomingShareDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf<ShareStep>(ShareStep.Choose) }
+    var step by remember(items) { mutableStateOf<ShareStep>(ShareStep.Choose) }
     val single = items.singleOrNull()
     val totalSize = items.sumOf { it.size.coerceAtLeast(0) }
 
@@ -86,6 +91,7 @@ fun IncomingShareDialog(
     }
 
     when (val s = step) {
+        ShareStep.Chat -> ShareToChat(vm, items, { step = ShareStep.Choose }, onChat)
         ShareStep.PickFolder -> {
             if (single != null) {
                 FileExplorerDialog(
@@ -206,7 +212,7 @@ fun IncomingShareDialog(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 520.dp)
             ) {
-                Column(Modifier.padding(20.dp)) {
+                Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
                     Text(
                         if (single != null) L.files.incomingShare.fileReceived else L.files.incomingShare.itemscountFilesReceived(items.size),
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() }
@@ -220,6 +226,9 @@ fun IncomingShareDialog(
                         items(items) { IncomingPreview(it) }
                     }
                     Spacer(Modifier.height(14.dp))
+                    ShareOption(Icons.Outlined.Chat, "Add to chat", "Choose a conversation and review before sending", recommended = true) {
+                        step = ShareStep.Chat
+                    }
                     if (single != null) {
                         val k = single.kind
                         when {

@@ -1043,6 +1043,15 @@ fun ChatScreen(
             ai.antigem.data.audio.ChatReadAloud.stop()
         }
     }
+    val sharedDraft by viewModel.sharedDraft.collectAsState()
+    LaunchedEffect(sharedDraft, windowVisible, activeDraftKey, activeConversationKey, conversationKey, draftKey) {
+        val draft = sharedDraft ?: return@LaunchedEffect
+        if (windowVisible && draftKey == activeDraftKey && conversationKey == activeConversationKey &&
+            draft.key.chat == conversationKey && viewModel.consumeShare(draft) && draft.text.isNotEmpty()) {
+            inputState.setTextAndPlaceCursorAtEnd(listOf(inputState.text.toString(), draft.text)
+                .filter { it.isNotEmpty() }.joinToString("\n\n"))
+        }
+    }
     // A setup failure didn't reach the agent. Return the unsent text without overwriting new typing.
     if (teamDm != null && teamDm.finished &&
         (teamDm.nativeId == null || teamDm.confirmed(conversationKey, screenFeedState.value.messages))) {

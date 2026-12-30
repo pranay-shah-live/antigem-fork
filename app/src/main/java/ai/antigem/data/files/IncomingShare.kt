@@ -36,6 +36,8 @@ object IncomingShare {
         _pending.value = null
     }
 
+    fun restore(items: List<IncomingItem>) { _pending.compareAndSet(null, items) }
+
     fun offer(items: List<IncomingItem>) {
         if (items.isNotEmpty()) _pending.value = items
     }
