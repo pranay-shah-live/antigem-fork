@@ -104,7 +104,7 @@ class VoiceNoteService : Service() {
         val r = active.value
         if (r == null) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action != "start") {
-            if (intent?.getStringExtra("id") == r.file.name) when (intent.action) {
+            if (intent?.getStringExtra("id") == r.file.name) when (intent?.action) {
                 "toggle" -> toggle()
                 "save" -> finishNote(false)
                 "discard" -> finishNote(true)

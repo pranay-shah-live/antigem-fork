@@ -178,7 +178,7 @@ internal class FolderDatabase internal constructor(private val app: Context) {
 
     private fun SQLiteDatabase.insert(folder: ChatFolder, position: Int) {
         require(folder.valid())
-        execSQL("INSERT INTO folders VALUES(?,?,?,?,?)", arrayOf(folder.id, folder.name, folder.icon, folder.color, position))
+        execSQL("INSERT INTO folders VALUES(?,?,?,?,?)", arrayOf<Any>(folder.id, folder.name, folder.icon, folder.color, position))
     }
 
     private fun SQLiteDatabase.restore(data: FolderArchive) {
@@ -275,7 +275,7 @@ internal class FolderDatabase internal constructor(private val app: Context) {
             require(all.none { it.id != folder.id && it.name.equals(folder.name, true) })
             if (original == null) { require(all.size < 1000); insert(folder, all.size) }
             else execSQL("UPDATE folders SET name=?,icon=?,color=? WHERE id=?",
-                arrayOf(folder.name, folder.icon, folder.color, folder.id))
+                arrayOf<Any>(folder.name, folder.icon, folder.color, folder.id))
         }
         changed()
     }
@@ -283,7 +283,7 @@ internal class FolderDatabase internal constructor(private val app: Context) {
     suspend fun order(ids: List<String>) = access {
         write {
             require(ids.size == ids.distinct().size && ids.toSet() == folders().map { it.id }.toSet())
-            ids.forEachIndexed { n, id -> execSQL("UPDATE folders SET position=? WHERE id=?", arrayOf(n, id)) }
+            ids.forEachIndexed { n, id -> execSQL("UPDATE folders SET position=? WHERE id=?", arrayOf<Any>(n, id)) }
         }
         changed()
     }
@@ -296,7 +296,7 @@ internal class FolderDatabase internal constructor(private val app: Context) {
                 buildList { while (c.moveToNext()) add(FolderChat(c.getString(0), AgentKind.valueOf(c.getString(1)), c.getString(2))) }
             }
             execSQL("DELETE FROM folders WHERE id=?", arrayOf(folder.id))
-            folders().forEachIndexed { n, f -> execSQL("UPDATE folders SET position=? WHERE id=?", arrayOf(n, f.id)) }
+            folders().forEachIndexed { n, f -> execSQL("UPDATE folders SET position=? WHERE id=?", arrayOf<Any>(n, f.id)) }
             index to members
         }
         changed()
