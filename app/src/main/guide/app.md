@@ -127,7 +127,9 @@ In an existing chat, type **/btw** followed by a question and send it, even whil
 
 On supported Codex versions, the side chat starts from a copy of the current conversation. Follow-ups use the same temporary thread. Codex can run tools and change files under the current permissions. Review requests in the side panel. Clearing the panel does not undo changes.
 
-Use **Copy answer** to keep a reply. **Stop side question** stops only the side request. Dismiss the sheet and send **/btw** alone to reopen it. **Clear side questions** or switching chats clears the temporary panel.
+Answers support Markdown, including lists, tables and highlighted code. Tap a web link or file reference to open it. Swipe sideways to read wide code or tables. Apps and diagrams appear as code. The sheet does not run snippets or embed media.
+
+Long-press to select text, use the copy button on a code block for that snippet, or choose **Copy answer** for the original Markdown. **Stop side question** stops only the side request. Dismiss the sheet and send **/btw** alone to reopen it. **Clear side questions** or switching chats clears the temporary panel.
 
 Available for supported Antigravity hub chats, OpenCode sessions and active Claude Code sessions with a compatible bridge. In a new chat, send a regular message first. Claude can refer to recent side answers. OpenCode and Antigravity start each question from the main chat. If the command is missing, check the connected host’s agent and bridge versions. Antigravity cloud chats do not offer it.
 

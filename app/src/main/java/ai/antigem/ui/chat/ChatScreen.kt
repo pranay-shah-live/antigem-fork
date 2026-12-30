@@ -3696,7 +3696,7 @@ fun ChatScreen(
         ai.antigem.ui.claude.ClaudeContextDropdown(showClaudeContext, viewModel.claudeBackend) { showClaudeContext = false }
     }
 
-    SideQuestionSheet(viewModel.sideQuestions, currentConv, windowVisible)
+    SideQuestionSheet(viewModel.sideQuestions, currentConv, windowVisible, chatFontScale)
 
     if (windowVisible && showAccountsDialog) {
         ai.antigem.ui.agents.AccountsDialog(

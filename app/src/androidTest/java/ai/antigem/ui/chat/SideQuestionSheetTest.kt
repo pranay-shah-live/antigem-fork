@@ -14,7 +14,12 @@ import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.Conversation
 import ai.antigem.i18n.L
 import ai.antigem.theme.GeminiTheme
+import ai.antigem.ui.components.FileLinkHandler
+import ai.antigem.ui.components.LocalFileLinkHandler
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import kotlinx.coroutines.awaitCancellation
@@ -79,6 +84,54 @@ class SideQuestionSheetTest {
         compose.onNodeWithText(L.chat.btw.firstMessage).assertIsDisplayed()
         compose.runOnIdle { started.value = true }
         compose.onNodeWithText(L.chat.btw.description).assertIsDisplayed()
+    }
+
+    @Test fun sideAnswerFormatsTextAndRoutesLinksWithoutPreviewOrRun() {
+        val chat = Conversation(id = "fixture", agent = AgentKind.OPENCODE)
+        val target = SideTarget(chat.agent, chat.id, "", "fixture", AuthPreferences.currentBridgeHttpUrl,
+            AuthPreferences.currentHubUrl, AuthPreferences.pcOverride?.pcId)
+        val answer = """
+            ## **Example**
+            [Docs](https://example.com/docs)
+            [File.kt](src/File.kt)
+            ```html_app
+            <html>example</html>
+            ```
+            ```bash
+            echo example
+            ```
+        """.trimIndent()
+        val taps = mutableListOf<String>()
+        val files = FileLinkHandler(onOpenFile = { taps.add(it) })
+        val links = object : UriHandler {
+            override fun openUri(uri: String) { taps.add(uri) }
+        }
+        lateinit var controller: SideQuestionController
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            controller = androidx.compose.runtime.remember {
+                SideQuestionController(scope, { target }) { _, _, _, _ -> SideAnswer(answer) }
+            }
+            GeminiTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalUriHandler provides links, LocalFileLinkHandler provides files) {
+                    SideQuestionSheet(controller, chat, true)
+                }
+            }
+        }
+        compose.runOnIdle { controller.open(target, "Show me") }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Example").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("<html>example</html>").assertExists()
+        compose.onNodeWithText("echo example").assertExists()
+        compose.onAllNodesWithContentDescription(L.components.codeBlock.copyCode).assertCountEquals(2)
+        compose.onNodeWithContentDescription(L.components.codeBlock.showPreview).assertDoesNotExist()
+        compose.onNodeWithContentDescription(L.components.codeBlock.runInTerminal).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(taps.isEmpty())
+            assertEquals(answer, controller.state.value.history.single().answer.text)
+        }
+        compose.onNodeWithText("Docs").performScrollTo().performTouchInput { click() }
+        compose.onNodeWithText("File.kt", substring = true).performScrollTo().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf("https://example.com/docs", "src/File.kt"), taps) }
     }
 
     @Test fun askHideReopenStopClear() {

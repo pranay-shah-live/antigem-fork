@@ -186,7 +186,8 @@ fun prepareHtmlForPreview(rawCode: String, isDark: Boolean): String {
 fun CodeBlock(
     code: String,
     language: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sourceOnly: Boolean = false
 ) {
     val copyText = ai.antigem.ui.components.rememberChatCopy()
     val context = LocalContext.current
@@ -236,10 +237,10 @@ fun CodeBlock(
     val lineCount = cachedCode.lineCount
     val isLongCode = cachedCode.isLongCode
 
-    val isPreviewable = remember(code, language) {
+    val isPreviewable = !sourceOnly && remember(code, language) {
         isPreviewableCode(code, language)
     }
-    val isShellCode = remember(language) {
+    val isShellCode = !sourceOnly && remember(language) {
         language.lowercase().trim() in setOf("bash", "sh", "shell", "zsh", "console", "shellsession", "terminal")
     }
     var showRunDialog by remember { mutableStateOf(false) }
@@ -333,8 +334,8 @@ fun CodeBlock(
                 }
             }
 
-            // Fullscreen Button (always present for all code blocks and preview modes)
-            IconButton(
+            // Source-only answers keep selection and copying inside their sheet.
+            if (!sourceOnly) IconButton(
                 onClick = { isFullscreen = true },
                 modifier = Modifier.a11yMinTouchTarget(LocalTalkBackOn.current).size(28.dp)
             ) {
@@ -530,14 +531,14 @@ fun CodeBlock(
     }
 
     // Fullscreen Code & Interactive Artifact Modal
-    if (showRunDialog) {
+    if (isShellCode && showRunDialog) {
         ChatCommandRunDialog(
             command = code.trimEnd().lines().joinToString("\n") { it.removePrefix("$ ") },
             onDismiss = { showRunDialog = false }
         )
     }
 
-    if (isFullscreen) {
+    if (!sourceOnly && isFullscreen) {
         Dialog(
             onDismissRequest = { isFullscreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
