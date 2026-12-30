@@ -85,6 +85,7 @@ class VoiceNoteService : Service() {
     override fun onBind(intent: Intent?) = null
     private fun notification(r: Recording): Notification {
         fun action(value: String) = PendingIntent.getService(this, 0, Intent(this, VoiceNoteService::class.java)
+            .setData(android.net.Uri.fromParts("voice-note", r.file.name, null))
             .setAction(value).putExtra("id", r.file.name), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, "voice-notes").setSmallIcon(R.drawable.ic_notif_jarvis)
             .setContentTitle(if (r.finishing) "Saving voice note…" else if (r.paused) "Voice note paused" else "Recording voice note")
@@ -108,6 +109,7 @@ class VoiceNoteService : Service() {
             }
             return START_NOT_STICKY
         }
+        if (recorder != null || r.finishing) return START_NOT_STICKY
         VoiceNotes.service = this
         try {
             if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(
@@ -130,7 +132,7 @@ class VoiceNoteService : Service() {
             since = SystemClock.elapsedRealtime()
             sampling = scope.launch {
                 while (isActive) {
-                    delay(125)
+                    delay(if (active.value?.paused == true) 1000L else 125L)
                     val current = active.value ?: break
                     if (current.paused || current.finishing) continue
                     val ms = elapsed + SystemClock.elapsedRealtime() - since
@@ -159,7 +161,9 @@ class VoiceNoteService : Service() {
 
     fun finishNote(discard: Boolean, done: ((File, Int) -> Unit)? = null) {
         val current = active.value?.takeUnless { it.finishing } ?: return
-        active.value = current.copy(finishing = true)
+        val finalState = current.copy(finishing = true)
+        active.value = finalState
+        runCatching { notifications.notify(4914, notification(finalState)) }
         sampling?.cancel()
         val m = recorder
         recorder = null
@@ -171,12 +175,15 @@ class VoiceNoteService : Service() {
                 if (discard || file.length() == 0L) { file.delete(); null }
                 else runCatching { VoiceNotes.finalizeFile(file) }.getOrElse { file }
             }
-            if (!discard) {
-                if (saved != null && done != null) done(saved, current.seconds)
-                else Toast.makeText(this@VoiceNoteService, if (saved == null) "No audio recorded" else "Saved in Voice notes", Toast.LENGTH_SHORT).show()
+            try {
+                if (!discard) {
+                    if (saved != null && done != null) done(saved, current.seconds)
+                    else Toast.makeText(this@VoiceNoteService, if (saved == null) "No audio recorded" else "Saved in Voice notes", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                VoiceNotes.revision.value++
+                stopSelf()
             }
-            VoiceNotes.revision.value++
-            stopSelf()
         }
     }
 

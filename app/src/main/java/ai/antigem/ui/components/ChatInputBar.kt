@@ -273,14 +273,15 @@ fun ChatInputBar(
             speechSession++
             recordingJob?.cancel()
             pendingActionAfterPermission = null
-            if (isRecordingAudio || isLiveDictating) speechManager?.cancelTranscriptionSession()
+            if ((isRecordingAudio && recordMode == AudioRecordMode.TRANSCRIBE) || isLiveDictating) speechManager?.cancelTranscriptionSession()
+            recordMode = AudioRecordMode.VOICE_NOTE
             isRecordingAudio = false
             isLiveDictating = false
             originalDraft = null
         }
     }
 
-    LaunchedEffect(noteOwner, speechManager) {
+    LaunchedEffect(noteOwner, speechManager, recordMode) {
         VoiceNotes.active.collect { note ->
             if (recordMode != AudioRecordMode.VOICE_NOTE) return@collect
             if (note?.owner == noteOwner) {

@@ -55,7 +55,9 @@ class AudioService : Service() {
     private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private val notifications by lazy { getSystemService(NOTIFICATION_SERVICE) as NotificationManager }
     private var player: MediaPlayer? = null
-    private var scratch: File? = null
+    private val next = AtomicReference<ChatAttachment?>()
+    @Volatile private var generation = 0
+    private var wantPlay = true
     private var focus = false
     @Volatile private var closed = false
     private val focusListener = AudioManager.OnAudioFocusChangeListener { if (it < 0) command("pause") }
@@ -101,21 +103,31 @@ class AudioService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "open") {
             val source = AudioPlayback.pending.getAndSet(null)
-            val initial = NowPlaying(source?.id.orEmpty(), source?.name ?: "Audio")
+            // A newer tap can replace a pending request before Android delivers both start intents.
+            if (source == null) {
+                if (next.get() == null && state.value == null) stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+            val initial = NowPlaying(source.id, source.name)
             try { startForeground(4913, notification(initial)) }
-            catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
-            if (source != null) worker.post { if (!closed) open(source, initial) }
+            catch (_: Exception) { stopSelfResult(startId); return START_NOT_STICKY }
+            generation = startId
+            state.value = initial
+            next.set(source)
+            worker.post {
+                if (!closed && generation == startId) next.getAndSet(null)?.let { open(it, initial, startId) }
+            }
         } else if (state.value == null) stopSelf()
         else command(intent?.action.orEmpty())
         return START_NOT_STICKY
     }
 
-    private fun open(source: ChatAttachment, initial: NowPlaying) {
+    private fun open(source: ChatAttachment, initial: NowPlaying, id: Int) {
         release()
-        val mp = MediaPlayer()
-        player = mp
-        state.value = initial
+        wantPlay = true
         try {
+            val mp = MediaPlayer()
+            player = mp
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             val local = source.localUri?.let(Uri::parse)
@@ -128,14 +140,17 @@ class AudioService : Service() {
                 !data.isNullOrBlank() -> {
                     require(data.length <= 32 * 1024 * 1024)
                     val folder = File(cacheDir, "audio-preview").apply { mkdirs() }
-                    folder.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86400000 }?.forEach { it.delete() }
+                    ai.antigem.data.files.CacheJanitor.trim(folder, 32L * 1024 * 1024)
                     val ext = source.name.substringAfterLast('.', "").takeIf { it.matches(Regex("[A-Za-z0-9]{2,5}")) } ?: "m4a"
                     val f = File.createTempFile("playing-", ".$ext", folder)
-                    scratch = f
                     f.outputStream().use { out ->
                         var i = 0
                         val block = StringBuilder(32768)
                         while (i < data.length) {
+                            if (closed || generation != id) {
+                                f.delete()
+                                return
+                            }
                             val ch = data[i++]
                             if (!ch.isWhitespace()) block.append(ch)
                             if (block.length == 32768 || i == data.length) {
@@ -153,8 +168,10 @@ class AudioService : Service() {
                 val shareUri = if (uri.scheme == "file") runCatching {
                     androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", File(uri.path!!))
                 }.getOrNull() else uri
+                if (closed || generation != id) return
                 state.value = initial.copy(uri = shareUri)
             } else {
+                check(path.isNotBlank() || !source.url.isNullOrBlank())
                 val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
                 val url = source.url?.takeIf { it.toHttpUrlOrNull() != null }?.let { AuthPreferences.rebaseBridgeUrl(it) }
                     ?: path.takeIf { it.toHttpUrlOrNull() != null }
@@ -169,23 +186,24 @@ class AudioService : Service() {
                     })
                 } else mp.setDataSource(url)
             }
-            mp.setOnErrorListener { p, _, _ -> if (player === p) fail(); true }
+            if (closed || generation != id) return
+            mp.setOnErrorListener { p, _, _ -> if (player === p && generation == id) fail(id); true }
             mp.setOnPreparedListener { p ->
-                if (player === p && !closed) {
+                if (player === p && generation == id && !closed) {
                     state.value = state.value?.copy(duration = p.duration.coerceAtLeast(0), loading = false)
-                    command("play")
+                    command(if (wantPlay) "play" else "pause")
                 }
             }
             mp.setOnCompletionListener { p ->
-                if (player === p) { p.seekTo(0); command("pause") }
+                if (player === p && generation == id) { command("seek", 0); command("pause") }
             }
             mp.prepareAsync()
             worker.postDelayed(timeout, 30000)
-        } catch (_: Exception) { fail() }
+        } catch (_: Exception) { fail(id) }
     }
 
-    private val timeout = Runnable { if (state.value?.loading == true) fail() }
-    private val idle = Runnable { if (state.value?.playing == false) stopSelf() }
+    private val timeout = Runnable { if (state.value?.loading == true && next.get() == null) fail(generation) }
+    private val idle = Runnable { if (state.value?.playing == false && state.value?.loading == false) stopSelf() }
     private val tick = object : Runnable {
         override fun run() {
             val mp = player ?: return
@@ -196,12 +214,16 @@ class AudioService : Service() {
     }
 
     fun command(action: String, value: Int = 0) {
+        val id = generation
         worker.post {
-            if (closed) return@post
+            if (closed || id != generation) return@post
             if (action == "close") { stopSelf(); return@post }
             val s = state.value ?: return@post
             val mp = player ?: return@post
-            if (s.loading) return@post
+            if (s.loading) {
+                if (action == "pause" || action == "toggle") wantPlay = false
+                return@post
+            }
             try {
                 var next = s
                 when (action) {
@@ -227,7 +249,7 @@ class AudioService : Service() {
                         next = s.copy(speed = speed)
                     }
                 }
-                if (closed) return@post
+                if (closed || generation != id) return@post
                 state.value = next
                 worker.removeCallbacks(tick)
                 worker.removeCallbacks(idle)
@@ -239,7 +261,11 @@ class AudioService : Service() {
                     .setState(if (next.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                         next.position.toLong(), next.speed).build())
                 notifications.notify(4913, notification(next))
-            } catch (_: Exception) { fail() }
+            } catch (_: Exception) {
+                if (action == "speed") Handler(Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(this, "Speed unavailable for this recording", android.widget.Toast.LENGTH_SHORT).show()
+                } else fail(id)
+            }
         }
     }
 
@@ -254,13 +280,12 @@ class AudioService : Service() {
         player?.release()
         player = null
         abandon()
-        // A pending share or the external player may still hold the content URI.
-        scratch = null
     }
-    private fun fail() {
+    private fun fail(id: Int) {
+        if (closed || id != generation) return
         release()
         Handler(Looper.getMainLooper()).post {
-            if (!closed) {
+            if (!closed && id == generation) {
                 android.widget.Toast.makeText(this, "Audio unavailable. Try opening externally.", android.widget.Toast.LENGTH_LONG).show()
                 stopSelf()
             }
@@ -268,6 +293,7 @@ class AudioService : Service() {
     }
     override fun onDestroy() {
         closed = true
+        next.set(null)
         AudioPlayback.service = null
         state.value = null
         unregisterReceiver(unplugged)

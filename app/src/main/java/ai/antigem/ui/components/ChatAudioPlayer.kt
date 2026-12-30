@@ -92,7 +92,11 @@ fun AudioOverlay() {
                             fun share(prompt: String) {
                                 scope.launch {
                                     val item = withContext(Dispatchers.IO) { IncomingShare.describe(context, uri, "audio/*") }
-                                    IncomingShare.offer(if (prompt.isEmpty()) listOf(item) else listOf(item, IncomingShare.textItem(prompt, null)))
+                                    val files = if (prompt.isEmpty()) listOf(item) else listOf(item, IncomingShare.textItem(prompt, null))
+                                    if (!IncomingShare.offerIfFree(files)) {
+                                        AppToastHelper.showToast("Finish the pending share first", ChatToastType.INFO)
+                                        return@launch
+                                    }
                                     context.startActivity(android.content.Intent(context, ai.antigem.MainActivity::class.java))
                                 }
                             }

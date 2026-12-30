@@ -24,6 +24,8 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -31,7 +33,8 @@ fun VoiceNoteLibrary() {
     val visible by VoiceNotes.library.collectAsState()
     if (!visible) return
     val context = LocalContext.current
-    val active by VoiceNotes.active.collectAsState()
+    val active by remember { VoiceNotes.active.map { it?.copy(amplitude = 0f) }.distinctUntilChanged() }
+        .collectAsState(initial = VoiceNotes.active.value)
     val revision by VoiceNotes.revision.collectAsState()
     var delete by remember { mutableStateOf<File?>(null) }
     val files by produceState(emptyList<File>(), revision, active?.file) {
@@ -78,8 +81,9 @@ fun VoiceNoteLibrary() {
                             Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 TextButton({ AudioPlayback.open(context, uri, file.name); close() }) { Text("Play") }
                                 TextButton({
-                                    IncomingShare.offer(listOf(IncomingItem(uri, file.name, if (file.extension == "aac") "audio/aac" else "audio/mp4", file.length())))
-                                    close()
+                                    val item = IncomingItem(uri, file.name, if (file.extension == "aac") "audio/aac" else "audio/mp4", file.length())
+                                    if (IncomingShare.offerIfFree(listOf(item))) close()
+                                    else AppToastHelper.showToast("Finish the pending share first", ChatToastType.INFO)
                                 }) { Text("Attach or save") }
                                 TextButton({ FileOpener.share(context, listOf(uri to file.name))?.let { AppToastHelper.showToast(it, ChatToastType.ERROR) } }) { Text("Share") }
                                 TextButton({ delete = file }) { Text("Delete") }
