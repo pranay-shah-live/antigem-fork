@@ -128,7 +128,7 @@ fun NativeDialogHost(d: NativeDialog) {
         is NativeDialog.Confirm -> AlertDialog(
             onDismissRequest = { d.result.complete(false) },
             title = d.title.takeIf { it.isNotBlank() }?.let { { Text(it) } },
-            text = d.message.takeIf { it.isNotBlank() }?.let { { Text(it) } },
+            text = d.message.takeIf { it.isNotBlank() }?.let { { Text(it, Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) } },
             confirmButton = {
                 TextButton(onClick = { d.result.complete(true) }) {
                     Text(d.ok, color = if (d.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)

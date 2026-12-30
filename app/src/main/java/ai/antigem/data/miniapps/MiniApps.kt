@@ -72,7 +72,7 @@ object MiniApps {
     const val DOMAIN = "antigem.invalid"
     private val ID_RE = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 
-    val KNOWN_PERMISSIONS = listOf("network", "localhost", "storage", "notifications", "background", "clipboard", "camera", "microphone")
+    val KNOWN_PERMISSIONS = listOf("network", "localhost", "storage", "notifications", "background", "clipboard", "camera", "microphone", "chat.draft", "chat.ask")
 
     fun home(context: Context): File = LocalEnvironmentManager.getHomeDir(context)
     fun appsDir(context: Context) = File(home(context), "mini-apps")

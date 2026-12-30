@@ -57,6 +57,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import ai.antigem.ui.chat.sideTarget
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -77,6 +79,18 @@ import ai.antigem.i18n.L
  */
 @SuppressLint("SetJavaScriptEnabled")
 /** A background task run in this page: [onDone] gets (ok, error) when the app's handler finishes. */
+// Accessed on the main dispatcher. Closing a page does not reset the app's request allowance.
+private val recentQuestions = mutableMapOf<String, MutableList<Long>>()
+private fun reserveQuestion(id: String): Boolean {
+    val now = android.os.SystemClock.elapsedRealtime()
+    recentQuestions.values.forEach { times -> times.removeAll { now - it >= 600000L } }
+    recentQuestions.values.removeAll { it.isEmpty() }
+    val times = recentQuestions.getOrPut(id) { mutableListOf() }
+    if (times.size >= 5) return false
+    times.add(now)
+    return true
+}
+
 class BackgroundTask(val name: String, val reason: String, val runId: String, val data: String? = null, val onDone: (Boolean, String) -> Unit)
 
 class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path: String, private val task: BackgroundTask? = null) : MiniAppPageHandle {
@@ -469,7 +483,92 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
 
     private fun require(name: String) = MiniAppPermissions.require(ctx, app, name)
 
+    private var document = 0L
+    private var chatBusy = false
+    private var chatJob: kotlinx.coroutines.Job? = null
+
+    /** Private native review at both trust boundaries. Never ship a transcript to JavaScript. */
+    private suspend fun chatCall(method: String, p: JSONObject): Any {
+        if (chatBusy || !isForeground || !webView.hasWindowFocus() || !touch.recent())
+            throw MiniAppError("NotAllowedError", "Tap the visible page to request chat access")
+        require(method)
+        val epoch = document
+        val origin = app
+        val prompt = p.optString("prompt").trim()
+        val paths = p.optJSONArray("files") ?: JSONArray()
+        if (paths.length() > 8 || prompt.length > 12000 || (prompt.isBlank() && paths.length() == 0))
+            throw MiniAppError("TypeError", "Provide up to 12000 characters and eight files")
+        fun ensurePage() {
+            if (!isForeground || epoch != document || origin !== app)
+                throw MiniAppError("AbortError", "Page changed")
+            require(method)
+        }
+        suspend fun confirm(title: String, body: String, ok: String) {
+            if (host.showDialog(NativeDialog.Confirm(title, body, ok, "Cancel", false)) != true)
+                throw MiniAppError("AbortError", "Declined")
+            ensurePage()
+        }
+        chatBusy = true
+        chatJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        try {
+            if (method == "chat.draft") {
+                val files = withContext(Dispatchers.IO) {
+                    (0 until paths.length()).map { i ->
+                        val raw = paths.getString(i)
+                        if (raw.contains("://")) throw MiniAppError("TypeError", "Local files only")
+                        val f = mediaItems(JSONArray().put(raw)).singleOrNull()?.file?.canonicalFile
+                            ?.takeIf { it.isFile } ?: throw MiniAppError("NotFoundError", "File unavailable")
+                        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+                        ai.antigem.data.files.IncomingItem(uri, f.name, ai.antigem.data.files.FileKinds.mimeOf(f.name), f.length())
+                    }
+                }
+                ensurePage()
+                confirm("Draft from ${origin.name}", listOf(prompt, files.joinToString("\n") { it.name })
+                    .filter { it.isNotBlank() }.joinToString("\n\n"), "Choose chat")
+                val incoming = ai.antigem.data.files.IncomingShare
+                val items = if (prompt.isBlank()) files else files + incoming.textItem(prompt, null)
+                if (!incoming.offerIfFree(items)) throw MiniAppError("InvalidStateError", "Another share is pending")
+                ctx.startActivity(Intent(ctx, ai.antigem.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            }
+            if (paths.length() > 0 || prompt.isBlank()) throw MiniAppError("TypeError", "Use chat.draft for files")
+            val vm = ai.antigem.ui.chat.ChatViewModelHolder.peek()
+            val target = vm?.sideTarget()
+            if (vm == null || target == null || target.agent == ai.antigem.domain.model.AgentKind.CODEX)
+                throw MiniAppError("NotSupportedError", "Open an eligible conversation or use chat.draft")
+            val title = vm.currentConversation.value?.title.orEmpty()
+            confirm("Ask ${target.agent.name} once?", "${origin.name} · $title\n${target.model}\n\nThis uses the current chat context and may cost tokens. Review the answer before returning it to this Mini App.\n\n$prompt", "Ask once")
+            if (vm.sideTarget() != target || !target.sameHost()) throw MiniAppError("AbortError", "Chat changed")
+            if (!reserveQuestion(origin.id)) throw MiniAppError("QuotaExceededError", "Five requests per ten minutes per Mini App")
+            val answer = try {
+                kotlinx.coroutines.withTimeoutOrNull(120000L) {
+                    kotlinx.coroutines.coroutineScope {
+                        val waiting = async { host.showDialog(NativeDialog.Confirm("Asking ${target.agent.name}",
+                            "Waiting for a reply for ${origin.name}…", "Stop request", "Cancel", false)) }
+                        val request = async {
+                            ai.antigem.data.agent.side.SideQuestions.ask(target, prompt, emptyList()) {
+                                document == epoch && target.sameHost() && vm.currentConversation.value?.id == target.chat
+                            }.text
+                        }
+                        kotlinx.coroutines.selects.select<String> {
+                            waiting.onAwait { request.cancel(); throw MiniAppError("AbortError", "Cancelled") }
+                            request.onAwait { waiting.cancel(); it }
+                        }
+                    }
+                } ?: throw MiniAppError("TimeoutError", "Request timed out")
+            } catch (e: CancellationException) { throw e }
+            catch (e: MiniAppError) { throw e }
+            catch (_: Exception) { throw MiniAppError("OperationError", "Agent request failed") }
+            ensurePage()
+            if (vm.sideTarget() != target || answer.length > 32000) throw MiniAppError("AbortError", "Chat changed or reply too long")
+            confirm("Share this reply with ${origin.name}?", "The app can store or transmit everything below.\n\n$answer", "Share reply")
+            if (vm.sideTarget() != target) throw MiniAppError("AbortError", "Chat changed")
+            return answer
+        } finally { chatBusy = false; chatJob = null }
+    }
+
     private suspend fun handle(m: String, p: JSONObject): Any? = when (m) {
+        "chat.draft", "chat.ask" -> chatCall(m, p)
         // ---- storage
         "kv" -> { kv(p); null }
         "idb.exec" -> suspendCancellableCoroutine { c -> MiniAppRuntime.state(ctx, app.id).idb.exec(pageId, p) { r -> if (c.isActive) c.resumeWith(r) } }
@@ -506,7 +605,7 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
         "intent.send" -> sendIntent(p)
         "device.status" -> JSONObject().put("network", MiniAppDeviceStatus.network(ctx)).put("battery", MiniAppDeviceStatus.battery(ctx))
         "ui.viewFile" -> {
-            if (!touch.recent()) throw MiniAppError("NotAllowedError", "Tap to preview a file")
+            if (!isForeground || !touch.recent()) throw MiniAppError("NotAllowedError", "Tap to preview a file")
             val src = p.optString("src")
             if (src.contains("://")) throw MiniAppError("TypeError", "Use a local file")
             val file = withContext(Dispatchers.IO) { mediaItems(JSONArray().put(src)).singleOrNull()?.file }
@@ -844,7 +943,11 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
             return true
         }
 
-        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { ready = false }
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            document++
+            chatJob?.cancel()
+            ready = false
+        }
         override fun onPageCommitVisible(view: WebView, url: String) = host.onPageVisible(this@MiniAppPage)
         override fun onPageFinished(view: WebView, url: String) {
             host.onPageVisible(this@MiniAppPage)

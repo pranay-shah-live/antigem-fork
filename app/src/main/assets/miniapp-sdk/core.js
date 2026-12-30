@@ -455,6 +455,10 @@
       backHandlers.push(fn);
       return function () { var i = backHandlers.indexOf(fn); if (i >= 0) backHandlers.splice(i, 1); };
     },
+    chat: {
+      draft: function (options) { return call('chat.draft', options || {}); },
+      ask: function (prompt) { return call('chat.ask', { prompt: String(prompt) }); }
+    },
     mcp: {
       list: function (server) { return call('mcp.list', { server: String(server) }); },
       call: function (server, tool, args) { return call('mcp.call', { server: String(server), tool: String(tool), args: args || {} }); }

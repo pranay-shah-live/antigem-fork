@@ -281,3 +281,24 @@ In workers, `Date` values are converted to epoch milliseconds as in pages: `noti
 | `AbortError` | A request or thread pool job was aborted |
 | `OperationError` | An MCP server returned an error |
 | `DataCloneError` | A value can't be stored in IndexedDB or sent back from a thread |
+
+## Chat access from a visible Mini App
+
+Declare only the capabilities needed in the manifest, e.g. `"permissions": {"chat.draft": true, "chat.ask": true}`. Ask for them through the normal permissions flow before the action. Each call requires a recent user tap on the visible page. A background task cannot use either capability.
+
+```js
+draftButton.onclick = async () => {
+  await AntiGem.chat.draft({prompt: "Explain this chart", files: ["data/chart.png"]})
+}
+askButton.onclick = async () => {
+  try {
+    output.textContent = await AntiGem.chat.ask("Summarize our last decision in one sentence.")
+  } catch (error) {
+    output.textContent = error.message
+  }
+}
+```
+
+Draft accepts up to eight independently readable local files and 12,000 characters. It returns true on handoff, with no delivery receipt or access to chat history. The user chooses the chat and reviews the draft.
+
+Ask accepts text only. It uses a supported open Antigravity, Claude Code or OpenCode side session. The user must approve the request and separately release the resulting text. A page change, unavailable chat, denied permission, timeout, cancellation or reply longer than 32,000 characters can prevent delivery. The process allows five approved requests per app in ten minutes, one outstanding call per page. Cancellation cannot undo model usage. Treat returned text as data and never execute it. Offer draft as a separate user action for other agents.
