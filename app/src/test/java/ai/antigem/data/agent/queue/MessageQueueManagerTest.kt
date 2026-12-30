@@ -57,6 +57,88 @@ class MessageQueueManagerTest {
     }
     private fun TestScope.tick(ms: Long = 1000) { advanceTimeBy(ms); runCurrent() }
 
+    private fun offline(mode: ReconnectMode = ReconnectMode.NOTIFY) = PendingMessage(
+        "explain", emptyList(), offline = OfflineDestination(
+            owner = "hostA", host = "Phone", project = "file:///app", model = "test",
+            permission = "ask", mode = mode, savedAt = 123, title = "Draft"
+        )
+    )
+
+    @Test fun notifyDoesNotSendOnReconnectOrWhenChatAutoModeChanges() = runTest {
+        target = target.copy(available = false, busy = false)
+        val m = manager()
+        val item = offline()
+        assertTrue(m.saveOffline(a, item))
+        assertEquals(item, saves.single().items.single())
+        target = target.copy(available = true)
+        m.mode(a, true)
+        tick(5000)
+        assertTrue(sent.isEmpty())
+        m.send(a, item.id)
+        runCurrent()
+        assertEquals(item, sent.single().message)
+        sent.single().accepted()
+        runCurrent()
+        assertTrue(m.offlineQueues.value.isEmpty())
+    }
+
+    @Test fun offlineAutoRequiresOriginalSelectedTargetAndRecordsReservationFirst() = runTest {
+        target = target.copy(available = false, busy = false)
+        val m = manager()
+        val item = offline(ReconnectMode.AUTO)
+        assertTrue(m.saveOffline(a, item))
+        target = QueueTarget(b, busy = false, available = true)
+        m.refresh()
+        tick(3000)
+        assertTrue(sent.isEmpty())
+        target = target.copy(key = a)
+        m.refresh()
+        tick()
+        assertEquals(item.id, saves.single().sending)
+        assertEquals(item.id, sent.single().message.id)
+        m.refresh()
+        tick(3000)
+        assertEquals(1, sent.size)
+        sent.single().rejected()
+        runCurrent()
+        assertEquals(QueuePause.UNCONFIRMED, m.view.value?.queue?.paused)
+        tick(3000)
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun offlineStorageFailureLeavesNothingEligibleToSend() = runTest {
+        val m = manager()
+        fail = true
+        assertFalse(m.saveOffline(a, offline(ReconnectMode.AUTO)))
+        target = target.copy(busy = false)
+        m.refresh()
+        tick()
+        assertTrue(sent.isEmpty())
+        assertTrue(m.offlineQueues.value.isEmpty())
+    }
+
+    @Test fun recoveryPreservesMediaAndRequiresManualSendOnTheSameHost() = runTest {
+        val item = offline(ReconnectMode.AUTO).copy(
+            attachments = listOf(ChatAttachment(name = "image", path = "", isImage = true)),
+            media = mapOf(0 to 24)
+        )
+        saves = listOf(ChatQueue(a, listOf(item)))
+        val restored = manager()
+        val newKey = a.copy(chat = "another")
+        target = QueueTarget(newKey, busy = false, available = true)
+        val dest = checkNotNull(item.offline)
+        assertFalse(restored.recoverOffline(a, item.id, newKey, dest.copy(owner = "hostB")))
+        assertFalse(restored.recoverOffline(a, item.id, newKey, dest.copy(project = "file:///other")))
+        assertTrue(restored.recoverOffline(a, item.id, newKey, dest))
+        tick(3000)
+        assertTrue(sent.isEmpty())
+        val moved = saves.single().items.single()
+        assertEquals(newKey, saves.single().key)
+        assertEquals(item.id, moved.id)
+        assertEquals(item.media, moved.media)
+        assertEquals(ReconnectMode.MANUAL, moved.offline?.mode)
+    }
+
     @Test fun agyArrowSteersExactlyOneRowWithoutEnablingCodexComposerSteering() = runTest {
         settings = settings.copy(steerCodex = true)
         target = target.copy(turn = turn, canSendNow = true, canSteer = true)
