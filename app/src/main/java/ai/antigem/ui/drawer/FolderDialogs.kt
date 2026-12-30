@@ -90,10 +90,11 @@ internal fun FolderDialogs(actions: FolderActions) {
                 if (actions.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (draft != null) {
                     FolderEditor(draft, folders, available, moving, ::back) { folder ->
-                        actions.save(req, folder, draft.id !in book.index.byId)
+                        actions.save(req, folder, draft.takeIf { it.name.isNotEmpty() })
                     }
                 } else {
-                    if (moving) Text(L.folders.moveHint, style = MaterialTheme.typography.bodySmall)
+                    Text(if (moving) L.folders.moveHint else L.folders.selectedProject,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (folders.size > 6) OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
                         label = { Text(L.folders.find) }, singleLine = true)
                     TextButton({

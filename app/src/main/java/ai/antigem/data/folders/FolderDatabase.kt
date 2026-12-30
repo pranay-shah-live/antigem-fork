@@ -79,8 +79,8 @@ internal class FolderDatabase internal constructor(private val app: Context) {
         } finally { endTransaction() }
     }
 
-    private fun open(): SQLiteDatabase {
-        val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.CREATE_IF_NECESSARY) {
+    private fun open(source: File = file): SQLiteDatabase {
+        val db = SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.CREATE_IF_NECESSARY) {
             // Quarantine explicitly below. Never let the default handler erase this file.
             runCatching { it.close() }
         }
@@ -98,28 +98,43 @@ internal class FolderDatabase internal constructor(private val app: Context) {
         } catch (e: Exception) { db.close(); throw e }
     }
 
-    private suspend fun <T> access(block: SQLiteDatabase.() -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> access(replacement: FolderArchive? = null, block: SQLiteDatabase.() -> T): T = withContext(Dispatchers.IO) {
         lock.withLock {
             try {
                 (handle ?: open().also { handle = it }).block()
             } catch (e: SQLiteDatabaseCorruptException) {
                 runCatching { handle?.close() }
                 handle = null
-                val saved = recovery.openRead().use { Json.decodeFromStream<FolderArchive>(it) }
+                val saved = replacement ?: recovery.openRead().use { Json.decodeFromStream<FolderArchive>(it) }
                 saved.validate()
-                val suffix = ".damaged-${System.currentTimeMillis()}"
-                for (ext in listOf("-journal", "-shm", "-wal", "")) {
-                    val from = File(file.path + ext)
-                    if (from.exists()) check(from.renameTo(File(from.path + suffix)))
-                }
-                val db = open()
+                // Construct the replacement before moving the damaged original. Invalid imports, storage
+                // exhaustion or a failed rebuild leave the original files available for recovery.
+                val temporary = File.createTempFile("folder-rebuild-", ".db", file.parentFile)
                 try {
-                    db.write { restore(saved) }
-                    handle = db
-                    revision.value++
-                } catch (failure: Exception) { db.close(); throw failure }
-                // The interrupted edit might have been destructive. Do not replay it.
-                throw e
+                    open(temporary).use { db -> db.write { restore(saved) } }
+                    val suffix = ".damaged-${System.currentTimeMillis()}"
+                    val moved = mutableListOf<Pair<File, File>>()
+                    try {
+                        for (ext in listOf("-journal", "-shm", "-wal", "")) {
+                            val from = File(file.path + ext)
+                            if (from.exists()) {
+                                val preserved = File(from.path + suffix)
+                                check(from.renameTo(preserved))
+                                moved.add(from to preserved)
+                            }
+                        }
+                        check(temporary.renameTo(file))
+                    } catch (failure: Exception) {
+                        for ((from, preserved) in moved.asReversed()) preserved.renameTo(from)
+                        throw failure
+                    }
+                } finally { temporary.delete() }
+                val fresh = open()
+                handle = fresh
+                revision.value++
+                // Never replay the interrupted user action. Explicit restore is idempotent.
+                if (replacement == null) throw e
+                fresh.block()
             }
         }
     }
@@ -197,7 +212,7 @@ internal class FolderDatabase internal constructor(private val app: Context) {
                 })
             }.also { it.validate() }
         }
-        access {
+        access(replacement = archive) {
             write { restore(archive) }
             changed()
         }
@@ -251,13 +266,14 @@ internal class FolderDatabase internal constructor(private val app: Context) {
         }
     }
 
-    suspend fun save(folder: ChatFolder, created: Boolean) = access {
+    suspend fun save(folder: ChatFolder, original: ChatFolder? = null) = access {
         require(folder.valid())
         write {
             val all = folders()
-            require(created == all.none { it.id == folder.id })
+            // A second window must not recreate a deleted folder or overwrite a more recent edit.
+            require(original == all.firstOrNull { it.id == folder.id })
             require(all.none { it.id != folder.id && it.name.equals(folder.name, true) })
-            if (all.none { it.id == folder.id }) { require(all.size < 1000); insert(folder, all.size) }
+            if (original == null) { require(all.size < 1000); insert(folder, all.size) }
             else execSQL("UPDATE folders SET name=?,icon=?,color=? WHERE id=?",
                 arrayOf(folder.name, folder.icon, folder.color, folder.id))
         }

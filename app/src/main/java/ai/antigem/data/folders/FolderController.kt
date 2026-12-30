@@ -67,7 +67,11 @@ internal class FolderController(private val vm: ChatViewModel, private val scope
         check(expected == book.value.owners && expected == withContext(Dispatchers.IO) { capture() }) { L.folders.changed }
     }
 
-    fun group(mode: ChatGrouping) = scope.launch { auth.saveChatGrouping(mode) }
+    fun group(mode: ChatGrouping) = scope.launch {
+        try { auth.saveChatGrouping(mode) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { AppToastHelper.showToast(L.folders.failed, ChatToastType.ERROR) }
+    }
 
     fun adopted(agent: AgentKind, old: String, new: String, nextAgent: AgentKind) {
         scope.launch { beforePublish(agent, old, new, nextAgent) }

@@ -106,12 +106,12 @@ internal class FolderActions(
         report(L.folders.moved(req.chats.size), token)
     }
 
-    fun save(req: FolderRequest, folder: ChatFolder, created: Boolean) {
+    fun save(req: FolderRequest, folder: ChatFolder, original: ChatFolder?) {
         if (req.chats.isNotEmpty()) return move(req, folder.id, folder)
         write(req.owners) {
-            db.save(folder, created)
+            db.save(folder, original)
             request = null
-            if (created) controller.group(ChatGrouping.FOLDER)
+            if (original == null) controller.group(ChatGrouping.FOLDER)
         }
     }
 

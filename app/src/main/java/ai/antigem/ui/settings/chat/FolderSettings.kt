@@ -40,7 +40,13 @@ internal fun FolderDisplaySettings(prefs: ai.antigem.data.preferences.AuthPrefer
                     SettingsChoice(L.folders.grouping, grouping, listOf(
                         ChatGrouping.DATE to L.folders.byDate, ChatGrouping.PROJECT to L.folders.byProject,
                         ChatGrouping.FOLDER to L.folders.byFolder
-                    )) { mode -> scope.launch { prefs.saveChatGrouping(mode) } }
+                    )) { mode ->
+                        scope.launch {
+                            try { prefs.saveChatGrouping(mode) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { AppToastHelper.showToast(L.folders.failed, ChatToastType.ERROR) }
+                        }
+                    }
                 }
                 SettingsRule()
                 SearchableSetting(SettingsSection.CHAT_SIDEBAR, L.folders.filter, keywords = "custom categories projects organizer sidebar filter row") {

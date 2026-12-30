@@ -62,11 +62,21 @@ class FolderDatabaseTest {
         assertTrue(runCatching { db.undo(deletion) }.isFailure)
     }
 
+    @Test fun stalePickerCannotRecreateDeletedFolderOrOverwriteAnEdit() = isolated { db, _ ->
+        db.save(first)
+        val renamed = first.copy(name = "Renamed")
+        db.save(renamed, first)
+        assertTrue(runCatching { db.save(first.copy(color = 5), first) }.isFailure)
+        db.delete(renamed)
+        assertTrue(runCatching { db.save(renamed, renamed) }.isFailure)
+        assertTrue(db.read(host).folders.isEmpty())
+    }
+
     @Test fun malformedImportDoesNotReplaceCurrentData() = isolated { db, context ->
         val backup = File(context.noBackupFilesDir, "backup.json")
         val uri = Uri.fromFile(backup)
         db.move(setOf(host.key(agent, "one")), first.id, first)
-        db.save(second, created = true)
+        db.save(second)
         db.order(listOf(second.id, first.id))
         db.export(uri)
         db.delete(first)
