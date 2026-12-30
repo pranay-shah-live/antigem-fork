@@ -1,5 +1,9 @@
 # Eta UI progress
 
+### 2026-12-30 · Selection inside completed thinking steps
+
+Phase 4 adaptation. Compared the pinned [Eta ChatMessageItem](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/ChatMessageItem.kt) streaming tail and expanded static Markdown. Keep the existing heading, animation, clipped preview and manual expansion state. AntiGem uses its tool-card selection behavior for each finished, fully expanded thought. Reuse the existing background parse and register the displayed paragraphs, code or plain fallback only once the final text matches. A selection in the reply continues to skip the thought. Compilation, the new Android interaction case and device performance checks are pending.
+
 ### 2026-12-29 · Android side questions
 
 Phase 5 adaptation. Compared the pinned [Eta input](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/AgentChatInputBar.kt), AgentChatBody and GlassBackdrop. Keep AntiGem’s taller main composer, project and agent controls, footer and separate main Stop. A leading `/btw` uses the ordinary send glyph even while busy. The independent sheet uses AntiGem’s existing IME handling, agent header and a rounded editor. Plain selectable answers avoid executing embedded content. Codex uses the current permission mode and its own approval and question cards. The other three integrations use their native text answers.

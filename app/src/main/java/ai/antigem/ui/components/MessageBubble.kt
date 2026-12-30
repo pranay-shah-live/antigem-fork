@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.data.clipboard.SafeClipboard
 import ai.antigem.theme.ChatType
+import ai.antigem.ui.components.feedselect.FeedBlock
 import ai.antigem.ui.components.feedselect.isInFeedSelection
 import ai.antigem.ui.components.feedselect.rememberFeedText
 import android.content.Context
@@ -144,11 +145,14 @@ fun MessageBubble(
         // Thinking block (for assistant responses)
         val thoughtText = message.thoughtText
         if (!isUser && !thoughtText.isNullOrEmpty()) {
-            ThinkingAccordion(
-                thoughtText = thoughtText,
-                durationMs = message.thoughtDurationMs,
-                isStreaming = message.isStreaming && !hasActiveRunningTool
-            )
+            // The standalone thought precedes MarkdownContent's zero-based body blocks.
+            FeedBlock(index = -1, island = true) {
+                ThinkingAccordion(
+                    thoughtText = thoughtText,
+                    durationMs = message.thoughtDurationMs,
+                    isStreaming = message.isStreaming && message.content.isBlank() && !hasActiveRunningTool
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
         }
 

@@ -66,10 +66,10 @@ data class FeedRange(val start: FeedAnchor, val end: FeedAnchor)
 /** The chat feed's selection; null outside the feed (dialogs, sheets, other screens keep Compose's own selection). */
 val LocalFeedSelection = staticCompositionLocalOf<FeedSelectionState?> { null }
 
-/** The key of the feed item being drawn; null = its texts take no part (thinking, media and other non-text items). */
+/** The key of the feed item being drawn; null = its texts take no part (live previews, media and other non-text items). */
 val LocalFeedItem = staticCompositionLocalOf<String?> { null }
 
-/** The tool card the texts belong to (its own selection island); null = the reply's flowing text. */
+/** The tool card or thinking block the texts belong to (its own selection island); null = the reply's flowing text. */
 val LocalFeedIsland = staticCompositionLocalOf<String?> { null }
 
 /** The part number the current block's texts start at, and the shift for blocks nested in it (see [FeedBlock]). */
@@ -82,8 +82,9 @@ fun isInFeedSelection(): Boolean = LocalFeedSelection.current != null && LocalFe
 
 /**
  * Wraps the [index]-th block of a block list drawn inside one feed item (a streaming reply, a details block's body), so
- * its texts get part numbers after the previous block's and before the next one's. [island]: the block is a tool card,
- * a selection island of its own. Outside the feed: just [content].
+ * its texts get part numbers after the previous block's and before the next one's. [island]: the block is a tool card or thought,
+ * a selection island of its own. Index -1 reserves the prefix before a message's Markdown body.
+ * Outside the feed: just [content].
  */
 @Composable
 fun FeedBlock(index: Int, island: Boolean = false, content: @Composable () -> Unit) {
@@ -279,7 +280,7 @@ class FeedSelectionState internal constructor(
     /** The selection; null = none. */
     var range by mutableStateOf<FeedRange?>(null)
         internal set
-    /** The tool card the selection is in (it stays inside it); null = the reply's text (tool cards skipped). */
+    /** The tool card or thought the selection is in (it stays inside it); null = the reply's text (tool cards skipped). */
     var island: String? = null
         private set
     /** Touch selections show the drag handles; mouse ones don't. */
@@ -344,6 +345,8 @@ class FeedSelectionState internal constructor(
     }
 
     private fun remember(node: FeedTextNode) {
+        // A selection confined to one card never needs snapshots of other rows or the streaming reply.
+        if (island != null && node.island != island) return
         val text = node.layout?.layoutInput?.text?.text ?: return
         seen.getOrPut(node.item) { TreeMap() }[node.part] = SeenText(text, node.join, node.island, node.handle.gutter)
     }
@@ -416,7 +419,7 @@ class FeedSelectionState internal constructor(
         if (index(r.start.item) < 0 || index(r.end.item) < 0) clear()
     }
 
-    /** Select all: the whole tool card the selection is in, else the whole reply (or user message), tool cards skipped. */
+    /** Select all: the whole tool card or thought the selection is in, else the whole reply (or user message), tool cards skipped. */
     fun selectAll() {
         val r = range ?: return
         val isl = island

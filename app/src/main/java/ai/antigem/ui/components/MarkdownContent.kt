@@ -635,11 +635,11 @@ fun MarkdownContent(
                 )
             }
             if (inFeed) {
-                // the chat's text selection: text, code and details blocks flow together; a tool card is an island of
-                // its own; thinking, media and the rest take no part
+                // Nested tools and thoughts each have a separate selection within the same feed row.
                 when {
                     block.isFeedText -> FeedBlock(index) { blockView() }
-                    block is MarkdownBlock.AgentTool -> FeedBlock(index, island = true) { blockView() }
+                    block is MarkdownBlock.AgentTool || block is MarkdownBlock.AgentThought ->
+                        FeedBlock(index, island = true) { blockView() }
                     else -> CompositionLocalProvider(LocalFeedItem provides null) { blockView() }
                 }
             } else {

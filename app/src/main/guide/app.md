@@ -114,6 +114,10 @@ An approval, question, completed reply or error in another chat can play a short
 
 If alerts stay silent, check notification volume, silent mode and Do Not Disturb. Tap **Android notification settings** on the same page to check the sound assigned to each channel. AntiGem keeps your existing channel choices.
 
+## Copy part of a thinking block
+
+Once a thinking step finishes, tap its heading to expand it. Long-press a word and drag the handles to include paragraphs or code. **Select all** stays inside that step. Selecting the surrounding reply skips thinking and tool cards. Live previews become selectable after the step finishes and you expand it.
+
 ## Model, thinking, permissions and context
 Tap the model name in the composer to search models, filter providers and see usage when the provider reports it. A missing model can mean the wrong agent, provider, account or an unfinished download. If an agent is busy, it may require waiting for the reply to finish before switching.
 Tap the sliders beside the model name for thinking, effort, mode, permissions, context or prompts. Available controls depend on the agent and model. A two-way choice may be a switch. For agent setup use Settings at the bottom of this menu, equivalent to Settings → Agents → the current agent. Back returns to chat.

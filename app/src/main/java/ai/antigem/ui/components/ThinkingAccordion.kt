@@ -2,6 +2,11 @@
 package ai.antigem.ui.components
 
 import ai.antigem.i18n.L
+import ai.antigem.ui.components.feedselect.FeedBlock
+import ai.antigem.ui.components.feedselect.LocalFeedIsland
+import ai.antigem.ui.components.feedselect.LocalFeedItem
+import ai.antigem.ui.components.feedselect.LocalFeedSelection
+import ai.antigem.ui.components.feedselect.rememberFeedText
 import ai.antigem.theme.ChatType
 import ai.antigem.theme.LocalChatType
 import androidx.compose.animation.AnimatedVisibility
@@ -44,6 +49,13 @@ fun ThinkingAccordion(
     val expanded = manual ?: (step?.active ?: running)
     val tail = manual == null && !LocalTalkBackOn.current
     val expandOnTap = !expanded || tail
+    // An automatically clipped tail is a moving preview, even during the exit animation.
+    val selectable = expanded && !tail && !isStreaming
+    val island = LocalFeedIsland.current
+    val selection = LocalFeedSelection.current
+    if (!selectable && island != null && selection != null && selection.island == island) {
+        SideEffect { if (selection.island == island) selection.clear() }
+    }
     val title = when {
         running -> L.components.thinkingAccordion.thinking
         durationMs != null && durationMs > 0 ->
@@ -81,7 +93,7 @@ fun ThinkingAccordion(
                 .thoughtWindow(tail)) {
                 Column(Modifier.fillMaxWidth().wrapContentHeight(align = Alignment.Bottom, unbounded = tail)) {
                     CompositionLocalProvider(LocalChatType provides ChatType.thinking, LocalRevealBlock provides null) {
-                        ThoughtContent(thoughtText)
+                        ThoughtContent(thoughtText, selectable && island != null)
                     }
                 }
             }
@@ -105,40 +117,59 @@ private fun Modifier.thoughtWindow(enabled: Boolean): Modifier {
         }
 }
 
+// Keep the source reference alongside the existing parse so a stale streaming layout cannot be selected.
+private class ParsedThought(val source: String, val parts: List<MarkdownBlock>?)
+
 // Never instantiate a tool, media player, browser, or interactive preview from reasoning.
 @Composable
-private fun ThoughtContent(text: String) {
-    val type = ChatType.thinking
-    val ink = messageInk() ?: return
+private fun ThoughtContent(text: String, selectable: Boolean) {
     val latest by rememberUpdatedState(text)
-    val blocks by produceState<List<MarkdownBlock>?>(null) {
+    val parsed by produceState<ParsedThought?>(null) {
         snapshotFlow { latest }.conflate().collect { source ->
             value = withContext(Dispatchers.Default) {
-                parseMarkdownBlocks(source).takeIf { parts ->
+                ParsedThought(source, parseMarkdownBlocks(source).takeIf { parts ->
                     parts.isNotEmpty() && parts.all {
                         it.isSelectableText || it is MarkdownBlock.Code || it is MarkdownBlock.HorizontalRule
                     }
-                }
+                })
             }
         }
     }
-    val parts = blocks
+    val result = parsed
+    val item = LocalFeedItem.current.takeIf { selectable && result?.source == text }
+    CompositionLocalProvider(LocalFeedItem provides item) {
+        ThoughtBlocks(text, result?.parts)
+    }
+}
+
+@Composable
+private fun ThoughtBlocks(text: String, parts: List<MarkdownBlock>?) {
+    val type = ChatType.thinking
+    val ink = messageInk() ?: return
     if (parts == null) {
-        Text(text, style = type.body, color = ink.body, modifier = Modifier.fillMaxWidth())
+        val feed = rememberFeedText(0L)
+        Text(text, style = type.body, color = ink.body,
+            modifier = Modifier.fillMaxWidth().then(feed?.modifier ?: Modifier),
+            onTextLayout = { feed?.onTextLayout?.invoke(it) })
         return
     }
     parts.forEachIndexed { index, block ->
         if (index != 0) Spacer(Modifier.height(blockGap(parts[index - 1], block)))
-        if (block is MarkdownBlock.Code) {
-            Column(Modifier.fillMaxWidth().messagePanel(MaterialTheme.colorScheme.surfaceContainer, ink.border)) {
-                Text(block.language.ifBlank { L.common.code }, style = type.code, color = ink.secondary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp))
-                HorizontalDivider(thickness = .5.dp, color = ink.border)
-                Text(block.code, style = type.code, color = ink.base, softWrap = false,
-                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 11.dp))
+        FeedBlock(index) {
+            if (block is MarkdownBlock.Code) {
+                Column(Modifier.fillMaxWidth().messagePanel(MaterialTheme.colorScheme.surfaceContainer, ink.border)) {
+                    Text(block.language.ifBlank { L.common.code }, style = type.code, color = ink.secondary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp))
+                    HorizontalDivider(thickness = .5.dp, color = ink.border)
+                    val feed = rememberFeedText(0L)
+                    Text(block.code, style = type.code, color = ink.base, softWrap = false,
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 11.dp)
+                            .then(feed?.modifier ?: Modifier),
+                        onTextLayout = { feed?.onTextLayout?.invoke(it) })
+                }
+            } else {
+                MarkdownBlockView(block)
             }
-        } else {
-            MarkdownBlockView(block)
         }
     }
 }

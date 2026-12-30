@@ -3389,11 +3389,16 @@ fun ChatScreen(
                                             .fillMaxWidth()
                                             .padding(horizontal = 20.dp, vertical = 2.dp)
                                     ) {
-                                        ThinkingAccordion(
-                                            thoughtText = feedItem.thoughtText,
-                                            durationMs = feedItem.durationMs,
-                                            isStreaming = feedItem.isStreaming
-                                        )
+                                        CompositionLocalProvider(
+                                            LocalFeedItem provides feedItem.key,
+                                            LocalFeedIsland provides feedItem.key
+                                        ) {
+                                            ThinkingAccordion(
+                                                thoughtText = feedItem.thoughtText,
+                                                durationMs = feedItem.durationMs,
+                                                isStreaming = feedItem.isStreaming
+                                            )
+                                        }
                                     }
                                 }
                                 is ChatFeedItem.AssistantBlock -> {
@@ -3418,11 +3423,9 @@ fun ChatScreen(
                                                 onSkipChoices = if (isTool) { { toolCall, responses -> viewModel.skipUserChoices(toolCall, feedItem.messageId, responses) } } else null
                                             )
                                         }
-                                        // The chat's text selection (feedselect): text, code and details blocks flow
-                                        // together across blocks and messages; a tool card is an island of its own (a
-                                        // selection in the reply skips it, one started in it stays in it); thinking,
-                                        // media and the rest take no part.
-                                        val island = feedItem.block is MarkdownBlock.AgentTool
+                                        // Only reply text flows across rows. ThinkingAccordion registers its
+                                        // body inside its own island once the individual thought has finished.
+                                        val island = isTool || feedItem.block is MarkdownBlock.AgentThought
                                         CompositionLocalProvider(
                                             LocalRevealBlock provides reveal,
                                             ai.antigem.ui.components.LocalWorkStep provides if (feedItem.block.isWork) {
