@@ -1,12 +1,13 @@
 {
-  "version_code": 2810001,
-  "version_name": "L2.8.1",
+  "version_code": 2820001,
+  "version_name": "L2.8.2",
   "min_supported_version_code": 2,
   "changelog": [
-    "Chat jump button now reverses to a jump-to-top arrow when scrolling up (works in regular and Team chats), with smooth rotation and a fork lock to preserve it across merges",
-    "Re-distilled Antigem Lite on vF2.8.0 (antigem.lt, non-debuggable release with R8 + AOT)",
-    "Kept: Netcap, on-device LLM, DeepSeek Harness (DSH), Codex realtime voice, and all Lite core features",
-    "Removed: Ubuntu chroot, Pets, Web Sync, REA, androiddev, Mini Apps, STEM rendering, EGM, Private Space, X11, and non-English translation runtime (English only)"
+    "/btw side questions show Markdown: lists, tables and highlighted code",
+    "Imported upstream updates: chat folders with project filters and bulk moves, PDF reading mode and search, voice notes that keep recording in the background, and fewer microphone beeps in hands-free Jarvis",
+    "A sent message stays marked as pending until the agent accepts it",
+    "Phone tools stay connected: when you connect to a server, its agent settings are updated, including after switching between Antigem Lite and the full app",
+    "Antigravity MCP changes say when they could not be confirmed, with a refresh to retry"
   ],
   "is_critical": false,
   "beta": {
