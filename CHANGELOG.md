@@ -7,6 +7,14 @@ edit it by hand.
 For what the app can do today, see the [README](README.md) and the [docs](https://antigem.github.io/docs/). The whole
 documentation as one text file, for AI tools: [llms-full.txt](https://antigem.github.io/llms-full.txt).
 
+## L2.8.2 · 2026-12-30
+
+1. /btw side questions show Markdown: lists, tables and highlighted code
+2. Imported upstream updates: chat folders with project filters and bulk moves, PDF reading mode and search, voice notes that keep recording in the background, and fewer microphone beeps in hands-free Jarvis
+3. A sent message stays marked as pending until the agent accepts it
+4. Phone tools stay connected: when you connect to a server, its agent settings are updated, including after switching between Antigem Lite and the full app
+5. Antigravity MCP changes say when they could not be confirmed, with a refresh to retry
+
 ## L2.8.1 · 2026-12-26
 
 1. Chat jump button now reverses to a jump-to-top arrow when scrolling up (works in regular and Team chats), with smooth rotation and a fork lock to preserve it across merges
@@ -188,7 +196,7 @@ documentation as one text file, for AI tools: [llms-full.txt](https://antigem.gi
 38. Fixed an error when the connection to the agent bridge closed while a request was finishing
 39. Security hardening: prevented git argument injection and diff path traversal in the bridge, added size limits and staged extraction for archive installs and conversation restores, and updated the bridge and netcap Go toolchain to 1.26.12
 
-## 2.0.9-beta.7 (beta) · 2026-12-26
+## 2.0.9-beta.7 (beta) · 2026-12-30
 
 1. Removed the app message queue: follow-up messages now go straight to the agent while it is working
 2. Fixed crashes that could happen when AntiGem ran out of memory while loading long Antigravity chats, displaying large images or using the browser
