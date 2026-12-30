@@ -33,6 +33,8 @@ enum class HomeAction(
     FLOATING_CHAT("float", { L.homescreen.homeAction.floatChat }, { L.homescreen.homeAction.theChatInAFloatingWindow }, 0xFF14B8A6, R.drawable.ic_home_float),
     VOICE_CALL("voice", { L.homescreen.homeAction.voiceCall }, { L.homescreen.homeAction.callAntigravityInTheLastChat }, 0xFF3E6FE0, R.drawable.ic_voice_call),
     JARVIS("jarvis", { "Jarvis" }, { L.homescreen.homeAction.talkToJarvis }, 0xFF0F172A, R.drawable.ic_jarvis_mic),
+    QUICK("quick", { "Quick actions" }, { "Chat, screenshot or voice note" }, 0xFF2962CC, R.drawable.ic_home_add_chat),
+    VOICE_NOTES("voice_notes", { "Voice notes" }, { "Record or play a saved note" }, 0xFF00796B, R.drawable.ic_jarvis_mic),
     MINI_APPS("miniapps", { L.homescreen.homeAction.miniApps }, { L.homescreen.homeAction.yourMiniApps }, 0xFFA855F7, R.drawable.ic_home_apps),
     SETTINGS("settings", { L.homescreen.homeAction.settings }, { L.homescreen.homeAction.antigemsSettings }, 0xFF64748B, R.drawable.ic_home_settings);
     val label: String get() = labelText()
@@ -51,6 +53,8 @@ enum class HomeAction(
         FLOATING_CHAT -> HomeLinks.Target.FloatingChat
         VOICE_CALL -> HomeLinks.Target.VoiceCall
         JARVIS -> HomeLinks.Target.Jarvis
+        QUICK -> HomeLinks.Target.Quick("menu")
+        VOICE_NOTES -> HomeLinks.Target.Quick("voice")
         MINI_APPS -> HomeLinks.Target.MiniApps
         SETTINGS -> HomeLinks.Target.Settings()
     }

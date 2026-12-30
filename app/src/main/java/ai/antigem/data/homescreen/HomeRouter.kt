@@ -64,7 +64,7 @@ object HomeRouter {
             }
             // these open without the app (HomeLaunchActivity); reaching here means the app was asked to show itself
             HomeLinks.Target.FloatingChat -> vm.requestViewMode("CHAT")
-            HomeLinks.Target.TerminalWindow, HomeLinks.Target.VoiceCall, HomeLinks.Target.Jarvis, HomeLinks.Target.MiniApps -> Unit
+            is HomeLinks.Target.Quick, HomeLinks.Target.TerminalWindow, HomeLinks.Target.VoiceCall, HomeLinks.Target.Jarvis, HomeLinks.Target.MiniApps -> Unit
         }
     }
 

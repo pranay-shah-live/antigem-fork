@@ -202,14 +202,19 @@ class WidgetConfigActivity : SafeComponentActivity() {
 
     @Composable
     private fun ActionsSetup() {
-        val chosen = remember { mutableStateListOf<HomeAction>() }
+        val chosen = remember { mutableStateListOf<WidgetAction>() }
         var labels by remember { mutableStateOf(true) }
         var loaded by remember { mutableStateOf(false) }
-        val available = HomeAction.entries.filter { it.availableFor(enabledAgents()) }
+        val available = remember { mutableStateListOf<WidgetAction>() }
         LaunchedEffect(Unit) {
             val st = currentState()
+            available.addAll(HomeAction.entries.filter { it.availableFor(enabledAgents()) }.map { WidgetAction(it) })
+            val apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { ai.antigem.data.miniapps.MiniApps.scan(this@WidgetConfigActivity) }.getOrDefault(emptyList())
+            }
+            available.addAll(apps.filterNot { it.tampered }.map { WidgetAction(HomeAction.MINI_APPS, "mini", it.id, it.name.take(48)) })
             chosen.clear()
-            chosen.addAll(actionsOf(st).filter { it in available })
+            chosen.addAll(actionsOf(st).mapNotNull { saved -> available.firstOrNull { it.target == saved.target } })
             labels = st?.get(WidgetKeys.LABELS) != "0"
             loaded = true
         }
@@ -221,7 +226,7 @@ class WidgetConfigActivity : SafeComponentActivity() {
                         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                             chosen.take(6).forEach { a ->
                                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    ActionDisc(a, 42)
+                                    ActionDisc(a.base, 42)
                                     if (labels) Text(a.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                                 }
                             }
@@ -274,14 +279,14 @@ class WidgetConfigActivity : SafeComponentActivity() {
     }
 
     @Composable
-    private fun ActionRow(a: HomeAction, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit) {
+    private fun ActionRow(a: WidgetAction, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ActionDisc(a, 38)
+            ActionDisc(a.base, 38)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.label, fontWeight = FontWeight.Medium)

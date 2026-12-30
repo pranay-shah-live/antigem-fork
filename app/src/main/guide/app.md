@@ -364,3 +364,7 @@ Saved and attached recordings stay in Voice notes on this device until deleted. 
 Add AntiGem’s **Quick actions** tile in Android Quick Settings. Open it, then choose what the tile opens. To change it later, use **+ → Quick actions** in chat or long-press the Jarvis orb and choose **Quick actions**. Voice notes opens the recorder without starting the microphone.
 
 Use **Screenshot & ask** on an unlocked phone with Android 11 or later and the AntiGem Android Automation accessibility service already active. Check the preview before choosing **Add to chat**. Protected windows may be blank or unavailable. Without that service, take an Android screenshot and share it to AntiGem.
+
+## Add a Mini App or voice shortcut to a widget
+
+Add the **Quick actions** widget from the launcher. Choose individual Mini Apps, **Voice notes** or **Quick actions** in its setup. Move frequent buttons to the front. Resize the widget to fit more buttons. Reconfigure after renaming or removing a Mini App. Buttons open the selected destination and never grant permissions.
