@@ -135,10 +135,11 @@ class QuickCapture : SafeComponentActivity() {
                 delay(500)
                 if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
                     (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked) return@launch
-                val image = withTimeout(3500) { svc.screenshot().getOrThrow() }
+                val image = withTimeout(3500) { svc.screenshot(maxPixels = 9_000_000L).getOrThrow() }
                 val item = try {
                     withContext(Dispatchers.IO) {
                         val dir = File(cacheDir, "screen-shares").apply { mkdirs() }
+                        ai.antigem.data.files.CacheJanitor.trim(dir, 32L * 1024 * 1024)
                         dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 3600000 }?.forEach { it.delete() }
                         val f = File.createTempFile("Screenshot-", ".png", dir)
                         f.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }

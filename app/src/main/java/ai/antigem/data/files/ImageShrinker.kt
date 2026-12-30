@@ -44,8 +44,18 @@ object ImageShrinker {
         val h = bounds.outHeight
         val type = mimeType.lowercase()
         if (type in KEEP_TYPES && size in 1..KEEP_BYTES && w in 1..MAX_SIDE && h in 1..MAX_SIDE) {
-            val bytes = input.open()?.use { it.readBytes() } ?: return null
-            return Shrunk(bytes, type)
+            // OpenableColumns.SIZE is a hint. A provider may stream far more on the second open.
+            val bytes = input.open()?.use { stream ->
+                val buffer = ByteArray(size.toInt())
+                var written = 0
+                while (written < buffer.size) {
+                    val n = stream.read(buffer, written, buffer.size - written)
+                    if (n <= 0) break
+                    written += n
+                }
+                if (written == buffer.size && stream.read() == -1) buffer else null
+            }
+            if (bytes != null) return Shrunk(bytes, type)
         }
         val bitmap = (if (Build.VERSION.SDK_INT >= 28) decodeScaled(input) else decodeSampled(input, w, h)) ?: return null
         return try {
@@ -78,7 +88,8 @@ object ImageShrinker {
     private fun decodeSampled(input: Input, w: Int, h: Int): Bitmap? {
         if (w <= 0 || h <= 0) return null
         var sample = 1
-        while (max(w, h) / (sample * 2) >= MAX_SIDE) sample *= 2
+        // Avoid a full 4095 × 4095 intermediate on low-memory pre-28 devices.
+        while (max(w, h) / sample > MAX_SIDE) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = runCatching { input.open()?.use { BitmapFactory.decodeStream(it, null, opts) } }.getOrNull() ?: return null
         val big = max(decoded.width, decoded.height)

@@ -15,7 +15,7 @@ import kotlin.coroutines.resume
 
 /**
  * The system binds this once the user turns on "AntiGem Android Automation" in Accessibility settings.
- * It only does what the android_automation_mcp tools ask; it never acts on events by itself.
+ * Acts on explicit automation requests and the user’s Screenshot & ask action.
  */
 class AutomationAccessibilityService : AccessibilityService() {
 
@@ -92,14 +92,14 @@ class AutomationAccessibilityService : AccessibilityService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    suspend fun screenshot(displayId: Int = Display.DEFAULT_DISPLAY): Result<Bitmap> {
+    suspend fun screenshot(displayId: Int = Display.DEFAULT_DISPLAY, maxPixels: Long = Long.MAX_VALUE): Result<Bitmap> {
         repeat(3) { attempt ->
             val result = suspendCancellableCoroutine<Result<Bitmap>> { cont ->
                 takeScreenshot(displayId, mainExecutor, object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
                         val buffer = screenshot.hardwareBuffer
                         val bitmap = try {
-                            if (cont.isActive && buffer.width.toLong() * buffer.height <= 16_000_000L) {
+                            if (cont.isActive && buffer.width.toLong() * buffer.height <= maxPixels) {
                                 val wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
                                 try { wrapped?.copy(Bitmap.Config.ARGB_8888, false) } finally { wrapped?.recycle() }
                             } else null

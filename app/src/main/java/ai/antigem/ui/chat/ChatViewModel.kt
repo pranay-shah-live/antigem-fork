@@ -50,6 +50,8 @@ import java.io.File
 import okio.buffer
 import okio.source
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
@@ -1924,6 +1926,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Files being copied to the bridge machine: attachment id → 0..1, shown on their chips. Sending waits for them. */
     private val _attachmentProgress = store.attachmentProgress
     val attachmentProgress: StateFlow<Map<String, Float>> = _attachmentProgress.asStateFlow()
+    private val attachmentTransfers = Semaphore(2)
+    private val attachmentDecodes = Semaphore(1)
     private val uploadJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     /** The copy folder made for each attachment picked here (deleted if the chip is removed before sending). */
     private val uploadFolders = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -1989,9 +1993,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 ?: "application/octet-stream"
 
             if (mimeType.startsWith("image/")) {
-                val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
+                val shrunk = attachmentDecodes.withPermit {
+                    withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
+                }
                 if (deleted) return
                 if (shrunk != null) {
+                    val occupied = items.value.sumOf { it.base64.orEmpty().length.toLong() }
+                    val encodedSize = (shrunk.bytes.size.toLong() + 2L) / 3L * 4L
+                    if (occupied + encodedSize > 16L * 1024 * 1024) {
+                        // Keep using the scaled image. Never fall back to uploading an original photo with EXIF.
+                        val copy = withContext(Dispatchers.IO) {
+                            val dir = File(context.cacheDir, "scaled-images").apply { mkdirs() }
+                            ai.antigem.data.files.CacheJanitor.trim(dir, 96L * 1024 * 1024)
+                            File.createTempFile("scaled-", ".image", dir).apply { writeBytes(shrunk.bytes) }
+                        }
+                        if (!deleted) startCopy(Uri.fromFile(copy), context,
+                            ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
+                            shrunk.bytes.size.toLong(), shrunk.mimeType)
+                        return
+                    }
                     items.value = items.value + ChatAttachment(
                         id = newAttachmentId(),
                         name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
@@ -2033,7 +2053,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val id = retryId ?: newAttachmentId()
         val folder = "${ai.antigem.data.files.AttachedFiles.UPLOADS_DIR}/${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val safeName = fileName.replace('/', '_').replace('\u0000', '_').trim().ifBlank { "attachment" }.take(200)
+        val safeName = fileName.replace('/', '_').replace('\\', '_').replace('\u0000', '_').trim().take(200)
+            .takeUnless { it.isBlank() || it == "." || it == ".." } ?: "attachment"
         if (retryId == null) items.value = items.value + ChatAttachment(
             id = id,
             name = fileName,
@@ -2045,22 +2066,39 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
         uploadFolders[id] = folder
         _attachmentProgress.update { it + (id to 0f) }
+        val bridge = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        val pc = AuthPreferences.pcOverride?.pcId
+        val place = GlobalContext.runPlace
+        fun sameHost() = bridge == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+            pc == AuthPreferences.pcOverride?.pcId && place == GlobalContext.runPlace
         val job = viewModelScope.launch {
             var sentTotal = 0L
             var lastPercent = -1
-            val result = ai.antigem.data.files.FileExplorerApi.upload(
-                input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the file cannot be read") },
-                length = -1,
-                targetPath = "$folder/$safeName"
-            ) { sent ->
-                sentTotal = sent
-                if (fileSize > 0) {
-                    val percent = (sent * 100 / fileSize).toInt().coerceIn(0, 100)
-                    if (percent != lastPercent) {
-                        lastPercent = percent
-                        _attachmentProgress.update { m -> if (id in m) m + (id to percent / 100f) else m }
+            val result = attachmentTransfers.withPermit {
+                if (!sameHost()) {
+                    uploadFolders.remove(id)
+                    AppToastHelper.showToast(L.capture.originalHost, ChatToastType.ERROR)
+                    return@launch
+                }
+                ai.antigem.data.files.FileExplorerApi.upload(
+                    input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the file cannot be read") },
+                    length = -1, expectedBridge = bridge,
+                    targetPath = "$folder/$safeName"
+                ) { sent ->
+                    sentTotal = sent
+                    if (fileSize > 0) {
+                        val percent = (sent * 100 / fileSize).toInt().coerceIn(0, 100)
+                        if (percent != lastPercent) {
+                            lastPercent = percent
+                            _attachmentProgress.update { m -> if (id in m) m + (id to percent / 100f) else m }
+                        }
                     }
                 }
+            }
+            if (!sameHost()) {
+                uploadFolders.remove(id)
+                AppToastHelper.showToast(L.capture.originalHost, ChatToastType.ERROR)
+                return@launch
             }
             val path = result.path
             if (result.ok && !path.isNullOrBlank()) {
