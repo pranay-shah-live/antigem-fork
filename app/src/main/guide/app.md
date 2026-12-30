@@ -227,6 +227,8 @@ If Codex runs in Termux and reports a missing `libssl.so.4` or `libcrypto.so.4`,
 ## Sending and revisiting work
 After Send, the outgoing message and Stop can appear while the app is still preparing the request. To cancel, tap **Stop** and confirm. If preparation was cancelled before submission, check the message box for your returned draft and files. If delivery was uncertain, check the conversation before sending again.
 
+Your sent message shows as pending until the agent accepts it. Then the pending mark clears and the message stays in the chat.
+
 To see an image Codex inspected, expand the group of steps and then the file tool. Close either to hide the preview. Generated images remain visible on their own.
 
 Tap **+** to open **Add to chat**. Choose **Camera** to take a picture or **Photos** to pick one. **Files** copies a file from your phone to the agent’s machine. Wait for the upload to finish. **From workspace** shares a reference to the original file, which the agent can read or change if it has access. You can also type @ to find a project file.
@@ -249,6 +251,8 @@ Open **Settings → Agents → Antigravity → MCP Servers** and turn off the se
 
 If a sign-in keeps opening, check that the bridge on the agent host is up to date. Also check for another copy of the server in a workspace or plugin. After active work finishes, restart the agent host’s bridge if a previous connection is still running.
 
+
+If AntiGem reports that Antigravity could not confirm a change, check the connection, tap refresh and try again.
 ## Examples of common requests
 “Where can I change Codex approvals?” For the current chat use the sliders menu and look for Permissions. For new chats open Settings → Agents → Codex → Permissions → Approvals.
 “How can I get a different default answer style?” For shared instructions see Settings → Agents → Global context. For one tool or agent, check its own instructions and defaults first. For a reusable prompt you choose when to run, create a custom command.
@@ -302,6 +306,9 @@ For Termux, open Installed packages. Clear package downloads removes cached arch
 Long press an item in Files or Storage Analyzer, select items and tap Delete. Save open edits and stop work using the files. Move to Recycle bin keeps the items on the same drive. It does not free space. Tap Undo after the move or open Files → Places → Recycle bin and select items to Restore. If the original folder is missing or a name is taken, use Restore to… and pick another folder on the same drive.
 Ubuntu, each connected PC and each server have separate bins. Reconnect to the same machine and open its Recycle bin to recover files. Items there stay until you restore them or empty that bin.
 For phone storage, reconnect removable drives to access their items. The phone bin defaults to 30 days. Choose 7, 15 or 30 days or Never. The choice applies to existing items too. Empty Recycle bin affects all listed items in the current bin. Restore shared files before clearing AntiGem data or uninstalling. Delete permanently skips recovery. A failed move never switches to permanent deletion. Files removed by terminal commands, remote tools or other apps bypass this bin.
+
+## Keep phone tools connected to a server
+When you connect to a server, AntiGem updates the server’s agent settings so its phone tools reach this phone with the current key. Each AntiGem build (full or Antigem Lite) uses its own phone-tool port, and the server’s settings switch to the port of the build you use. If a server agent still reports a phone tool as refused or unauthorized, reconnect the server from Settings → Servers.
 
 ## Android device tools
 Open Settings → Device tools for ADB Connect, Android Automation, Android Development, Network Interceptor and REA. Availability depends on the build and device. ADB Connect concerns shell access. Android Automation has its own permission and setup steps. Prefer the least access required for the task.
