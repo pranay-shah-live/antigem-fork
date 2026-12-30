@@ -513,6 +513,7 @@ class MiniAppPage(private val host: MiniAppHost, app: MiniApp, override val path
                 ?: throw MiniAppError("NotFoundError", "File unavailable")
             val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
             when (ai.antigem.data.files.FileKinds.of(file.name)) {
+                ai.antigem.data.files.FileKind.AUDIO -> ai.antigem.data.audio.AudioPlayback.open(ctx, uri, file.name)
                 ai.antigem.data.files.FileKind.PDF -> ai.antigem.ui.reader.PdfActivity.open(ctx, uri, file.name)
                 else -> throw MiniAppError("TypeError", "Unsupported preview type")
             }

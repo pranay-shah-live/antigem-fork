@@ -342,3 +342,9 @@ Tap **Ask about page** to share a picture of one page. Pinch and pan first to sh
 ## Share into a chat
 
 From Gallery, Files or another app, share text, links or files to AntiGem. Choose **Add to chat**. Edit the message, choose the current conversation, search by chat or project, or pick an agent for a new chat. Choosing a chat starts copying attachments to its host. Review the chips and message in the composer, then send. Existing draft text stays above the shared text.
+
+## Listen to an audio file
+
+Tap a voice attachment or choose **Play in AntiGem** for an audio file in Files. Tap the player title to expand it. Drag it vertically to move it. Scrub, skip ten seconds or change speed during playback. Use the notification to pause or close background playback. A paused player closes after five minutes.
+
+For a local file, **Ask AI** and **Transcribe** prepare a share for review. Transcribe asks your chosen agent and requires a model or tool that can read audio. For streamed audio, open the file through Files for those actions.

@@ -242,6 +242,11 @@ fun IncomingShareDialog(
                                     ShareOption(Icons.Outlined.Visibility, L.common.preview, L.files.incomingShare.renderedMarkdown) { onPreviewMarkdown(single); onDismiss() }
                                 }
                             }
+                            (k == FileKind.AUDIO || single.mime.startsWith("audio/")) && single.uri != null ->
+                                ShareOption(Icons.Outlined.MusicNote, L.files.explorerDialogs.playInAntigem, "Listen in the background") {
+                                    ai.antigem.data.audio.AudioPlayback.open(context, single.uri, single.name)
+                                    onDismiss()
+                                }
                             (k == FileKind.PDF || single.mime == "application/pdf") && single.uri != null ->
                                 ShareOption(Icons.Outlined.PictureAsPdf, L.files.explorerDialogs.viewInAntigem, "Read, zoom and ask about a page") {
                                     ai.antigem.ui.reader.PdfActivity.open(context, single.uri, single.name)

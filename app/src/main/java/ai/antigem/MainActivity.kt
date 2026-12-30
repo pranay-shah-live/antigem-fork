@@ -1175,6 +1175,7 @@ class MainActivity : ComponentActivity() {
 
                                 // Floating Video Player Overlay for active background/in-app playback controls
                                 ai.antigem.ui.components.FloatingVideoPlayerOverlay()
+                                ai.antigem.ui.components.AudioOverlay()
 
                                 // Jarvis: voice orb (only when Jarvis is turned on in Settings)
                                 ai.antigem.ui.jarvis.JarvisOverlay()

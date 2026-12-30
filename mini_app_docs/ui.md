@@ -313,3 +313,5 @@ hidden; back leaves full screen.
 ### Local document preview
 
 Call `await AntiGem.ui.viewFile("data/report.pdf")` directly from a tap. The native reader opens a local PDF with the app's existing read permissions. The promise resolves on launch. It does not return document content. Network URLs are not supported.
+
+`AntiGem.ui.viewFile("data/note.m4a")` also starts the system-backed AntiGem audio player. Playback may continue after leaving the Mini App. The user controls playback and any sharing.

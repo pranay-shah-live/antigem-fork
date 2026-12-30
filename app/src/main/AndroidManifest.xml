@@ -85,6 +85,7 @@
                 tools:node="remove" />
         </provider>
         <!-- Crash screen: its own process, so it has fresh memory (works after an out-of-memory crash too) -->
+        <service android:name="ai.antigem.data.audio.AudioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name="ai.antigem.ui.reader.PdfWorker" android:exported="false"
             android:isolatedProcess="true" android:process=":pdf_reader" />
         <activity android:name="ai.antigem.ui.reader.PdfActivity" android:exported="false" />
