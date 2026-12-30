@@ -1,5 +1,13 @@
 # Eta UI progress
 
+### 2026-12-30 · Chat fades and saved Antigravity accounts
+
+[Issue #510](https://github.com/antigem/antigem/issues/510) · Phases 2, 3, 5 and 8.8. Compared Mangi-11/Eta [0fbbd4b](https://github.com/Mangi-11/Eta/tree/0fbbd4b0b1a3559815bbc3f2cb830db529775e95) (GPL-3.0), AgentAppShell, TopBarBackdrop, AgentModelPicker, GlassBackdrop, AgentChatBody and AgentChatInputBar. Android conversations use a translucent gradient without progressive blur. The empty chat gets a lighter wash. Keep the wallpaper mask behind the taller composer and soften the flat editor fill and plain footer. Other headers retain their opaque fallback. Live blur, project and agent controls are unchanged.
+
+The Android dialog and Settings share one account row layout with aligned Switch, active check and Delete slots. The icon replaces Switch when the translated label crowds the identity. Retain separate TalkBack actions, busy state and existing confirmations. Compare with the earlier AntiGem row before `77f47736`.
+
+Compilation, Android tests and phone review pending. Check wallpaper and plain chat with glass off, 0% and live blur, scrolling under the project line, keyboard and expanded input. Check both account entry points with large text, RTL and long addresses.
+
 ### 2026-12-30 · Selection inside completed thinking steps
 
 Phase 4 adaptation. Compared the pinned [Eta ChatMessageItem](https://github.com/Mangi-11/Eta/blob/0fbbd4b0b1a3559815bbc3f2cb830db529775e95/app/src/main/kotlin/io/github/mangi/eta/ui/components/chat/ChatMessageItem.kt) streaming tail and expanded static Markdown. Keep the existing heading, animation, clipped preview and manual expansion state. AntiGem uses its tool-card selection behavior for each finished, fully expanded thought. Reuse the existing background parse and register the displayed paragraphs, code or plain fallback only once the final text matches. A selection in the reply continues to skip the thought. Compilation, the new Android interaction case and device performance checks are pending.

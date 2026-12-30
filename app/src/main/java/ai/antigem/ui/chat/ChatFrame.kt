@@ -8,6 +8,7 @@ import ai.antigem.ui.components.pageImeTarget
 import ai.antigem.ui.components.embeddedTabHeight
 import android.os.Build
 import android.view.RoundedCorner
+import ai.antigem.theme.LocalUiSurfaceConfig
 import ai.antigem.theme.chatWallpaper
 import ai.antigem.theme.hasChatWallpaper
 import ai.antigem.ui.components.LocalChatPage
@@ -85,6 +86,21 @@ internal class ChatViewport(private val top: Dp, private val bottom: Dp, private
     fun emptyPageModifier(): Modifier = Modifier.fillMaxSize().then(listModifier()).padding(top = top, bottom = bottom)
 }
 
+// Keep the title and project legible over unblurred messages. A blank conversation
+// only needs a light wash over its wallpaper. The fade includes the band overhang.
+@Composable
+internal fun conversationHeaderFade(empty: Boolean = false): Brush {
+    val surface = MaterialTheme.colorScheme.surface
+    return remember(surface, empty) {
+        Brush.verticalGradient(
+            0f to surface.copy(alpha = if (empty) .52f else .86f),
+            .52f to surface.copy(alpha = if (empty) .36f else .82f),
+            .72f to surface.copy(alpha = if (empty) .20f else .72f),
+            1f to surface.copy(alpha = 0f)
+        )
+    }
+}
+
 @Composable
 internal fun ChatFrame(
     expanded: Boolean,
@@ -96,8 +112,12 @@ internal fun ChatFrame(
     body: @Composable BoxScope.(ChatViewport) -> Unit
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    val fade = remember(surface) {
-        Brush.verticalGradient(
+    val dim = !expanded && (LocalChatPage.current == null || LocalUiSurfaceConfig.current.blurPercent == 0)
+    val fade = remember(surface, dim) {
+        if (dim) Brush.verticalGradient(
+            0f to surface.copy(alpha = 0f), .26f to surface.copy(alpha = .64f),
+            .55f to surface.copy(alpha = .80f), 1f to surface.copy(alpha = .90f)
+        ) else Brush.verticalGradient(
             0f to Color.Transparent, .26f to surface.copy(alpha = .86f),
             .55f to surface.copy(alpha = .98f), 1f to surface
         )

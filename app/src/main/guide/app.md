@@ -58,6 +58,8 @@ Open the image and pinch or double-tap to zoom. Drag to inspect details. Tap onc
 Chat starts with no wallpaper. Open Settings → Appearance → Chat wallpaper and scroll below Fade. Tap a scene to apply it immediately. The selected scene has a checkmark. Choose None for a plain chat or Follow light and dark mode for Mountain Mist in light mode and Nebula in dark mode.
 Use Choose picture to pick a photo. AntiGem keeps a local copy that you can select again with My picture. Adjust Fade below the preview to make text easier to read. Photos and built-in scenes have separate fade settings. Soften the picture blurs the whole photo. For blur behind the chat controls, use Settings → Appearance → Glass & motion → Glass effects on a supported device.
 
+With **Glass effects** off, blur at 0%, or Android 12 and earlier, the chat header and composer use a translucent tint. The header dims more once messages appear so the title stays readable.
+
 ## Menu expansion
 
 Open Settings → Appearance → Glass & motion. Turn off **Menu expansion** for a lighter fade and zoom, then tap **Try menu** to preview it. Devices without full expansion support use the lighter effect automatically. Turning off animations in Android skips both effects.
@@ -140,6 +142,9 @@ In a non-cloud Antigravity chat, open the sliders and tap **Browser**. Turn on a
 Open Settings → Agents → Global context. Under Your context, tap Add or open an entry. Place the cursor in the title or instructions, then tap Insert variable to see built-in examples and saved variables. Tap a name to insert it or replace selected text. You can also type `{{` and start a name for suggestions.
 Choose Add variable in the picker to create text or a Bash script reference. Save and insert saves the variable for all entries, even if you later discard the draft. Edit or delete saved variables under Context variables.
 Fill context variables applies to all regular chats. With it off, placeholders stay as written. Jarvis keeps placeholders. Tap Preview draft to see current values before saving the entry. Scripts run on send when enabled. To include a script’s output in the preview, tap Run script preview only for a script you trust. Tap Close, then Save to keep the entry.
+
+## Switch Antigravity accounts
+Open Settings → Agents → Antigravity → Saved accounts. The checkmark and **Signed in now** identify the active account. Tap **Switch** beside another account to use it immediately. On narrow screens the account switch icon replaces the label. The trash icon deletes the saved copy. Deleting the active copy leaves you signed in.
 
 ## Which agent to configure
 Antigravity uses the agy hub. Check the account, CLI and connection. Its cloud chats run on a separate machine. A phone file path alone cannot give that machine a file.

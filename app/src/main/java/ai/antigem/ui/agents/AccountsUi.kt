@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.SubcomposeAsyncImage
 
 /**
@@ -216,17 +217,23 @@ fun AccountsDialog(
         }
     }
     if (!customAgy && showAgyAccounts && agy != null) {
-        Dialog(onDismissRequest = { showAgyAccounts = false }) {
-            Card(
+        Dialog(
+            onDismissRequest = { showAgyAccounts = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-                modifier = Modifier.fillMaxWidth()
+                color = ai.antigem.ui.settings.components.settingsCardColor(),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp).widthIn(max = 480.dp).fillMaxWidth()
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp)) {
-                    // same card as Settings > Antigravity > Account & CLI: save, switch, add, delete, with its prompts
-                    AgyAccountsCard(agy, agyAuth)
-                    TextButton(onClick = { showAgyAccounts = false }, modifier = Modifier.align(Alignment.End)) { Text(L.common.close) }
+                Column {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        AgyAccountsCard(agy, agyAuth)
+                    }
+                    TextButton(
+                        onClick = { showAgyAccounts = false },
+                        modifier = Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 8.dp)
+                    ) { Text(L.common.close) }
                 }
             }
         }

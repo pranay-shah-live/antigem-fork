@@ -162,7 +162,7 @@ Proposed groups for [DL10](../device_link_guide/DL10.md) and later capability ph
 | `COMMANDS` | [24](24.md) | Global Turbo and its optional MCP rule affect the selected AGY host, environment and active profile. Require a live settings read, explicit choice and confirmed hub write. Each Android installation remembers the decision locally for that owner. Chat has the same choice on non-cloud AGY sessions. [Source](../../app/src/main/java/ai/antigem/data/agent/agy/AgySecuritySettingsManager.kt), checks pending. | Pending |
 | `ANTIGRAVITY` | [23](23.md) | Pending | Pending |
 | `AGY_ACCOUNT` | [23](23.md) | Pending | Pending |
-| `AGY_ACCOUNTS` | [23](23.md) | Pending | Pending |
+| `AGY_ACCOUNTS` | [23](23.md) | Android client. The selected Antigravity host and environment own saved logins. Requires the existing bridge and account storage support. Local custom provider restrictions still apply. | Pending |
 | `AGY_PRIVACY` | [23](23.md) | Pending | Pending |
 | `AGY_RULES` | [23](23.md) | Inherits the AGY host and active profile from `COMMANDS`. Manual edits and removals take priority over the Turbo offer. Project presets and artifact review never create a global MCP grant. [Source](../../app/src/main/java/ai/antigem/data/agent/agy/AgyTurboMcp.kt), checks pending. | Pending |
 | `AGY_PROJECTS` | [23](23.md) | Pending | Pending |

@@ -111,7 +111,10 @@ internal fun chatHeaderOverhang() =
     if (LocalChatPage.current == null) GlassTopAppBarDefaults.BandOverhang else 20.dp
 
 @Composable
-internal fun ChatHeaderBand(content: @Composable (Backdrop?) -> Unit) {
+internal fun ChatHeaderBand(
+    fallbackBrush: Brush? = null,
+    content: @Composable (Backdrop?) -> Unit
+) {
     // Eta HomeTopBar samples the already softened band for the buttons. Its own
     // underlay comes from the page, never from the controls or the popup scene.
     val page = LocalChatPage.current
@@ -127,21 +130,20 @@ internal fun ChatHeaderBand(content: @Composable (Backdrop?) -> Unit) {
         .onGloballyPositioned { coordinates = it }
         .layerBackdrop(band)
     Box {
-        ChatBand(capture)
+        ChatBand(capture, fallbackBrush)
         content(band)
     }
 }
 
 @Composable
-private fun BoxScope.ChatBand(capture: Modifier) {
+private fun BoxScope.ChatBand(capture: Modifier, fallbackBrush: Brush?) {
     val surface = MaterialTheme.colorScheme.surface
     val page = LocalChatPage.current
     val overhang = chatHeaderOverhang()
     val blurPercent = LocalUiSurfaceConfig.current.blurPercent
     val paint = if (page == null || blurPercent == 0) {
-        // Without progressive blur, the feed would be legible through the project
-        // and title. Keep the entire measured header opaque and fade only below it.
-        Modifier.drawWithCache {
+        // Other surfaces (including video) still need an opaque backing up to the overhang.
+        if (fallbackBrush != null) Modifier.background(fallbackBrush) else Modifier.drawWithCache {
             val fade = Brush.verticalGradient(
                 colors = listOf(surface, surface.copy(alpha = 0f)),
                 startY = (size.height - overhang.roundToPx()).coerceAtLeast(0f),

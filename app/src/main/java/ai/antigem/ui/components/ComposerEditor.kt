@@ -4,6 +4,7 @@ package ai.antigem.ui.components
 import ai.antigem.AppViewMode
 import ai.antigem.i18n.L
 import ai.antigem.theme.ChatType
+import ai.antigem.theme.LocalUiSurfaceConfig
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -54,7 +55,7 @@ internal fun ComposerPanel(
     Column(
         modifier.padding(start = side, end = side, top = topPadding,
             bottom = if (tabs) BottomBarVerticalPadding else 10.dp)
-            .composerPanel(voice, cancelling)
+            .composerPanel(voice, cancelling, translucent = !expanded)
     ) {
         // Preserve the editor and action row's original 14 + 10 dp side inset.
         val inner = 24.dp - side
@@ -69,8 +70,9 @@ internal fun ComposerPanel(
 
 /** Keep the fine glass rim and recording state without darkening the wallpaper outside the editor. */
 @Composable
-internal fun Modifier.composerPanel(voice: Boolean, cancelling: Boolean): Modifier {
-    val page = LocalChatPage.current
+internal fun Modifier.composerPanel(voice: Boolean, cancelling: Boolean, translucent: Boolean = false): Modifier {
+    // At zero blur use the footer's masked wallpaper instead of sampling sharp messages.
+    val page = if (translucent && LocalUiSurfaceConfig.current.blurPercent == 0) null else LocalChatPage.current
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .5f
     val shape = remember { GlassShape(24.dp) }
@@ -86,7 +88,7 @@ internal fun Modifier.composerPanel(voice: Boolean, cancelling: Boolean): Modifi
     if (page == null) {
         val fill = if (!dark && colors.surfaceContainer == colors.surface) Color(0xFFF5F6F8)
             else colors.surfaceContainer
-        return clip(shape).background(fill).border(width, rim, shape)
+        return clip(shape).background(if (translucent) fill.copy(alpha = .78f) else fill).border(width, rim, shape)
     }
     return appGlassPanel(
         backdrop = page, shape = shape, style = GlassDefaults.style(dark),

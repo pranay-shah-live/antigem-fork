@@ -195,7 +195,7 @@ internal fun ToolHeader(
         }
     }
     // Only a header drawn over scrolling content needs the overhanging band.
-    if (overContent) ChatHeaderBand(body) else body(null)
+    if (overContent) ChatHeaderBand(content = body) else body(null)
 }
 
 @Composable
